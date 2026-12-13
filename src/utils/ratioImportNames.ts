@@ -75,6 +75,42 @@ export const compareImportNames = (aliasName: string, candidateName: string): Ca
   return getNameGrammage(aliasName) === getNameGrammage(candidateName) ? 'same' : 'grammageDiffers';
 };
 
+// Mots d'emballage ou de conditionnement, sans valeur pour reconnaître un produit.
+const GENERIC_WORDS = new Set([
+  'bouteille', 'bouteilles', 'bte', 'btl', 'pet', 'vp', 'vc', 'vr', 'fut', 'canette',
+  'pot', 'carton', 'piece', 'pieces', 'sachet', 'boite', 'bac', 'sac', 'x', 'kg', 'g', 'l', 'cl',
+]);
+
+const significantWords = (value: string): string[] =>
+  Array.from(new Set(getNameWords(value).filter((word) => !GENERIC_WORDS.has(word))));
+
+// Mots du libellé + concaténations de mots voisins (« fuze tea » ~ « fuzetea »).
+const wordBag = (words: string[]): Set<string> => {
+  const bag = new Set(words);
+  for (let i = 0; i < words.length - 1; i += 1) bag.add(words[i] + words[i + 1]);
+  return bag;
+};
+
+export const MIN_SIMILARITY = 0.6;
+export const MIN_SHARED_WORDS = 2;
+
+// Proximité (0 à 1) de deux libellés, utilisée UNIQUEMENT pour proposer un
+// rapprochement à confirmer : elle ne déclenche jamais de liaison automatique.
+export const getNameSimilarity = (aName: string, bName: string): number => {
+  const a = significantWords(aName);
+  const b = significantWords(bName);
+  if (a.length === 0 || b.length === 0) return 0;
+
+  const bagA = wordBag(a);
+  const bagB = wordBag(b);
+  const sharedA = a.filter((word) => bagB.has(word)).length;
+  const sharedB = b.filter((word) => bagA.has(word)).length;
+  const scoreA = sharedA >= MIN_SHARED_WORDS ? sharedA / a.length : 0;
+  const scoreB = sharedB >= MIN_SHARED_WORDS ? sharedB / b.length : 0;
+  const score = Math.max(scoreA, scoreB);
+  return score >= MIN_SIMILARITY ? score : 0;
+};
+
 export const parseAliases = (searchName: string | undefined): string[] =>
   String(searchName || '')
     .split('||')

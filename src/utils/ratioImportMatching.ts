@@ -12,6 +12,7 @@ import {
   cleanImportName,
   compareImportNames,
   getAliasKeys,
+  getNameSimilarity,
   parseAliases,
   readWeightsInKg,
 } from './ratioImportNames';
@@ -32,7 +33,12 @@ export interface ReconcilableProduct {
 export interface ImportCandidates {
   same: string[];
   near: string[];
+  // Noms proches (mots en commun) proposés quand aucun candidat strict n'existe.
+  // Jamais liés automatiquement : le choix revient toujours à l'utilisateur.
+  similar: string[];
 }
+
+const MAX_SIMILAR_SUGGESTIONS = 3;
 
 export interface ReconcileOptions<P extends ReconcilableProduct> {
   month: string;
@@ -153,6 +159,7 @@ const computeCandidates = (
   const seen = new Set<string>();
   const same: string[] = [];
   const near: string[] = [];
+  const scored: { name: string; score: number }[] = [];
 
   rows.forEach((row) => {
     if (claimedKeys.has(row.key) || seen.has(row.key)) return;
@@ -165,10 +172,23 @@ const computeCandidates = (
     } else if (matches.includes('grammageDiffers')) {
       seen.add(row.key);
       near.push(row.name);
+    } else {
+      const score = Math.max(0, ...aliases.map((alias) => getNameSimilarity(alias, row.name)));
+      if (score > 0) {
+        seen.add(row.key);
+        scored.push({ name: row.name, score });
+      }
     }
   });
 
-  return { same, near };
+  const similar = same.length + near.length > 0
+    ? []
+    : scored
+      .sort((a, b) => b.score - a.score)
+      .slice(0, MAX_SIMILAR_SUGGESTIONS)
+      .map((entry) => entry.name);
+
+  return { same, near, similar };
 };
 
 export const getImportCandidates = <P extends ReconcilableProduct>(
@@ -247,7 +267,7 @@ export const reconcileRatioProducts = <P extends ReconcilableProduct>(
       return;
     }
 
-    const { same, near } = plan.candidates;
+    const { same, near, similar } = plan.candidates;
     const isUnique = same.length === 1
       && near.length === 0
       && candidateUsage.get(cleanImportName(same[0])) === 1;
@@ -266,7 +286,7 @@ export const reconcileRatioProducts = <P extends ReconcilableProduct>(
       return;
     }
 
-    if (same.length + near.length > 0) {
+    if (same.length + near.length + similar.length > 0) {
       updates.set(product.id, withLink(product, month, { status: 'toConfirm' }));
       return;
     }

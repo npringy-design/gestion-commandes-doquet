@@ -31,7 +31,11 @@ vide : elle ne peut pas servir de clé.
      autre produit : liaison automatique, alias ajouté, statut `auto` ;
    - plusieurs candidats, grammage différent ou candidat visé par deux produits :
      statut `toConfirm` (aucun alias ajouté) ;
-   - aucun candidat : `noMovement` (vente = 0, violet, sans alerte) si le produit a
+   - aucun candidat strict mais des noms proches (au moins deux mots significatifs
+     en commun, au moins 60 % des mots du libellé, emballages ignorés, « fuze tea »
+     = « fuzetea ») : jusqu'à trois propositions, statut `toConfirm`. Ces noms ne
+     sont jamais liés automatiquement ;
+   - aucun candidat ni nom proche : `noMovement` (vente = 0, violet, sans alerte) si le produit a
      déjà eu des ventes, sinon `unlinked` (reste à lier, ambre).
 5. **Recherche approchée supprimée** pour Calcul vente ratio. Seules les pages
    production gardent leur repli (paramètre explicite `approximateFallback`).

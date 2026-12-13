@@ -15,7 +15,7 @@ import { useAuth } from '../auth/AuthProvider';
 import { canEditRatios } from '../lib/permissions';
 import RatiosReviewPanel, { type RatioReviewItem } from '../components/RatiosReviewPanel';
 import { getImportedValueForProduct, hasAliasInImport } from '../utils/csvHelpers';
-import { cleanImportName, getAliasKeys, parseAliases } from '../utils/ratioImportNames';
+import { cleanImportName, getAliasKeys, getNameGrammage, parseAliases } from '../utils/ratioImportNames';
 import { getImportCandidates, getRatioImportLink } from '../utils/ratioImportMatching';
 import { sortVisibleItemsAlphabetically } from '../utils/productOrder';
 import { getOrderTemplateSupplierOptions } from '../utils/orderTemplateCatalog';
@@ -502,6 +502,10 @@ const RatiosPage: React.FC<RatiosPageProps> = ({
         candidates: [
           ...found.same.map((name) => ({ name, grammageDiffers: false })),
           ...found.near.map((name) => ({ name, grammageDiffers: true })),
+          ...found.similar.map((name) => ({
+            name,
+            grammageDiffers: getNameGrammage(name) !== getNameGrammage(expectedName),
+          })),
         ],
       }];
     });
