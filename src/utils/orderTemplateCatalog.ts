@@ -55,7 +55,9 @@ export const resolveTemplateRowsForSupplier = (
   supplierId: string,
 ): OrderTemplateRow[] => {
   const savedRows = catalog[supplierId];
-  const rows = savedRows?.length ? savedRows : buildTemplateRowsFromProducts(products, supplierId);
+  // Une trame enregistrée vide (« Vider la trame », dernière ligne supprimée) est un
+  // état voulu : seule une trame jamais enregistrée est reconstruite depuis les produits.
+  const rows = Array.isArray(savedRows) ? savedRows : buildTemplateRowsFromProducts(products, supplierId);
   return rows.map(row => ({ ...row }));
 };
 

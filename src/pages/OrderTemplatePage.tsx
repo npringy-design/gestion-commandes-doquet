@@ -186,6 +186,18 @@ const OrderTemplatePage: React.FC<OrderTemplatePageProps> = ({
 
   const currentSupplierHasProducts = !!selectedSupplierId
     && products.some(product => product.supplierId === selectedSupplierId);
+  // Produits du catalogue absents de la trame affichée : ils restent dans Calcul vente ratio
+  // tant que la trame n'est pas enregistrée avec « Créer les nouveaux produits ».
+  const catalogOnlyProductCount = useMemo(() => {
+    if (!selectedSupplierId) return 0;
+    return synchronizeOrderTemplateProducts({
+      rows: orderTemplateRows,
+      products,
+      supplierId: selectedSupplierId,
+      makeProductId: index => `preview-${index}`,
+    }).removals.length;
+  }, [orderTemplateRows, products, selectedSupplierId]);
+
   const hasRowsToCreate = !!selectedSupplierId && orderTemplateRows.some(row => {
     if (!row.article.trim()) return false;
     return !row.productId || !products.some(product => (
@@ -230,6 +242,7 @@ const OrderTemplatePage: React.FC<OrderTemplatePageProps> = ({
     } else {
       setOrderTemplateRows(resolveTemplateRowsForSupplier(orderTemplatesBySupplier, products, selectedSupplierId));
     }
+    userEditedTemplateRef.current = false;
     setHydratedSupplierId(selectedSupplierId);
   }, [hydratedSupplierId, orderTemplateRows, orderTemplatesBySupplier, products, selectedSupplierId, setOrderTemplateRows, setOrderTemplatesBySupplier, supabaseLoaded, templateSupplierIds]);
 
@@ -237,6 +250,10 @@ const OrderTemplatePage: React.FC<OrderTemplatePageProps> = ({
   // annulait la sauvegarde différée : à son retour, l'ancienne trame était rechargée
   // avec les produits censés disparaître. La trame en cours est donc écrite au
   // catalogue au démontage de la page.
+  // Vrai dès que l'utilisateur vide la trame ou supprime une ligne : une trame vide n'est
+  // alors enregistrée que parce qu'il l'a voulue (sinon, une page ouverte sur un fournisseur
+  // sans produit n'écrirait pas « trame vide » à la place d'une trame jamais créée).
+  const userEditedTemplateRef = useRef(false);
   const latestDraftRef = useRef<{ supplierId: SupplierId | ''; rows: OrderTemplateRow[]; canSave: boolean }>({
     supplierId: '',
     rows: [],
@@ -250,9 +267,11 @@ const OrderTemplatePage: React.FC<OrderTemplatePageProps> = ({
   useEffect(() => () => {
     const { supplierId, rows, canSave } = latestDraftRef.current;
     if (!canSave || !supplierId) return;
-    setOrderTemplatesBySupplier(prev => (
-      prev[supplierId] === rows ? prev : { ...prev, [supplierId]: rows }
-    ));
+    setOrderTemplatesBySupplier(prev => {
+      if (prev[supplierId] === rows) return prev;
+      if (rows.length === 0 && !Array.isArray(prev[supplierId]) && !userEditedTemplateRef.current) return prev;
+      return { ...prev, [supplierId]: rows };
+    });
   }, [setOrderTemplatesBySupplier]);
 
   // Les lignes déjà rattachées sont enregistrées automatiquement après une
@@ -265,6 +284,7 @@ const OrderTemplatePage: React.FC<OrderTemplatePageProps> = ({
       setOrderTemplatesBySupplier(prev => {
         const savedRows = prev[selectedSupplierId];
         if (savedRows === orderTemplateRows) return prev;
+        if (orderTemplateRows.length === 0 && !Array.isArray(savedRows) && !userEditedTemplateRef.current) return prev;
         return { ...prev, [selectedSupplierId]: orderTemplateRows };
       });
 
@@ -305,11 +325,12 @@ const OrderTemplatePage: React.FC<OrderTemplatePageProps> = ({
   const openSupplierTemplate = useCallback((supplierId: SupplierId) => {
     if (supplierId === selectedSupplierId) return;
 
-    if (selectedSupplierId && orderTemplateRows.length > 0) {
+    if (selectedSupplierId && (orderTemplateRows.length > 0 || userEditedTemplateRef.current)) {
       const linkedCurrentRows = linkTemplateRowsToExistingProducts(orderTemplateRows, products, selectedSupplierId);
       setOrderTemplatesBySupplier(prev => ({ ...prev, [selectedSupplierId]: linkedCurrentRows }));
     }
 
+    userEditedTemplateRef.current = false;
     setRatioTab(supplierId);
     setOrderTemplateRows(resolveTemplateRowsForSupplier(orderTemplatesBySupplier, products, supplierId));
     setHydratedSupplierId(supplierId);
@@ -685,6 +706,7 @@ const OrderTemplatePage: React.FC<OrderTemplatePageProps> = ({
   };
 
   const deleteRow = (id: string) => {
+    userEditedTemplateRef.current = true;
     setOrderTemplateRows((prev) => prev.filter((row) => row.id !== id));
   };
 
@@ -695,6 +717,7 @@ const OrderTemplatePage: React.FC<OrderTemplatePageProps> = ({
   const clearAll = () => {
     if (orderTemplateRows.length === 0) return;
     if (!window.confirm('Vider entièrement la trame de commande ?')) return;
+    userEditedTemplateRef.current = true;
     setOrderTemplateRows([]);
     disposeRasterSession();
     setImportQualityReport(null);
@@ -935,15 +958,21 @@ const OrderTemplatePage: React.FC<OrderTemplatePageProps> = ({
               <button
                 type="button"
                 onClick={handleCreateProducts}
-                disabled={!canImport || !selectedSupplierId || orderTemplateRows.length === 0}
+                disabled={!canImport || !selectedSupplierId || (orderTemplateRows.length === 0 && !currentSupplierHasProducts)}
                 className={`rounded-lg px-4 py-2 text-sm font-semibold transition ${
-                  canImport && selectedSupplierId && orderTemplateRows.length > 0
+                  canImport && selectedSupplierId && (orderTemplateRows.length > 0 || currentSupplierHasProducts)
                     ? 'bg-[#C86F24] text-white shadow-[0_4px_0_#8B431C] hover:bg-[#B85F1D]'
                     : 'cursor-not-allowed bg-[#F4E8D8] text-[#9A806A]'
                 }`}
               >
                 {currentSupplierHasProducts ? 'Créer les nouveaux produits' : 'Créer les produits'}
               </button>
+
+              {catalogOnlyProductCount > 0 ? (
+                <span className="rounded-full bg-amber-100 px-3 py-2 text-xs font-black text-amber-900">
+                  {catalogOnlyProductCount} produit{catalogOnlyProductCount > 1 ? 's' : ''} de Calcul vente ratio {catalogOnlyProductCount > 1 ? 'ne figurent' : 'ne figure'} plus dans la trame : « {currentSupplierHasProducts ? 'Créer les nouveaux produits' : 'Créer les produits'} » {catalogOnlyProductCount > 1 ? 'les retire' : 'le retire'} (confirmation demandée).
+                </span>
+              ) : null}
 
               {!hasRowsToCreate && selectedSupplierId && orderTemplateRows.length > 0 ? (
                 <span className="rounded-full bg-[#E8F0DE] px-3 py-2 text-xs font-black text-[#4D613C]">

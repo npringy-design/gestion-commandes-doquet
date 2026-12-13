@@ -371,9 +371,29 @@ try {
 
   assert.match(
     pageSource,
-    /latestDraftRef.current[\s\S]{0,400}setOrderTemplatesBySupplier\(prev => \(\s*prev\[supplierId\] === rows/,
+    /latestDraftRef.current[\s\S]{0,400}setOrderTemplatesBySupplier\(prev => \{\s*if \(prev\[supplierId\] === rows\) return prev;/,
     'La trame en cours doit être écrite au catalogue au démontage de la page',
   );
+  // --- Trame vidée / ligne supprimée : l'état voulu est conservé --------------
+  const catalogProducts = [{ id: 'k1', supplierId: 'c10', name: 'Nectar orange', packaging: 6, salesHistory: {} }];
+  assert.deepEqual(
+    catalog.resolveTemplateRowsForSupplier({ c10: [] }, catalogProducts, 'c10'),
+    [],
+    'Une trame vidée volontairement ne doit pas être reconstruite depuis les produits',
+  );
+  assert.equal(
+    catalog.resolveTemplateRowsForSupplier({}, catalogProducts, 'c10').length,
+    1,
+    'Une trame jamais enregistrée reste reconstruite depuis les produits',
+  );
+  const clearedSync = catalog.synchronizeOrderTemplateProducts({
+    rows: [], products: catalogProducts, supplierId: 'c10', makeProductId: index => `n-${index}`,
+  });
+  assert.deepEqual(clearedSync.removals.map(product => product.id), ['k1'], 'Une trame vide propose de retirer tous les produits du fournisseur');
+  assert.match(pageSource, /userEditedTemplateRef\.current = true;\s*setOrderTemplateRows\(\[\]\)/, 'Vider la trame est une modification voulue');
+  assert.match(pageSource, /orderTemplateRows\.length === 0 && !currentSupplierHasProducts/, 'Avec des produits à retirer, le bouton reste actif sur une trame vide');
+  assert.match(pageSource, /catalogOnlyProductCount > 0/, 'Les produits encore présents dans Calcul vente ratio sont signalés');
+
   assert.match(pageSource, /TemplateSavePlanDialog/, 'La confirmation passe par l’écran de reprise d’historique');
   assert.doesNotMatch(
     pageSource,
