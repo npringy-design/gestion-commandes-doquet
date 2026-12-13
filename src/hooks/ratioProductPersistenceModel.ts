@@ -120,6 +120,28 @@ export const reconstructGranularRatioProducts = (
   return { products: result, orphanIds: hasGranularOrder ? orphans.map(product => product.id) : [] };
 };
 
+// Une reprise cloud (retour d'onglet, reconnexion) reconstruit la liste des produits depuis
+// l'instantané du cloud, qui écarte les clés dont l'écriture locale est plus récente ou
+// pas encore enregistrée. Sans ce complément, ces produits disparaissaient de l'écran
+// alors qu'ils venaient d'être créés. On conserve donc les produits locaux dont la clé
+// a été écrite par ce poste et n'est pas dans l'instantané (jamais ceux qu'un autre poste
+// a supprimés : leur marqueur de suppression est dans l'instantané).
+export const keepLocallyNewerRatioProducts = (
+  cloudProducts: ProductWithHistory[],
+  localProducts: ProductWithHistory[],
+  snapshotValues: Record<string, unknown>,
+  localTsByKey: Record<string, string>,
+): ProductWithHistory[] => {
+  const present = new Set(cloudProducts.map(product => product.id));
+  const kept = localProducts.filter(product => {
+    if (present.has(product.id)) return false;
+    const key = getRatioProductStateKey(product.id);
+    return Boolean(localTsByKey[key])
+      && !Object.prototype.hasOwnProperty.call(snapshotValues, key);
+  });
+  return kept.length > 0 ? [...cloudProducts, ...kept] : cloudProducts;
+};
+
 export const mergeGranularRatioProducts = (
   values: Record<string, unknown>,
 ): ProductWithHistory[] | undefined => reconstructGranularRatioProducts(values).products;

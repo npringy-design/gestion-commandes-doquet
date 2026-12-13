@@ -12,6 +12,7 @@
 // =============================================================
 
 import {
+  useCallback,
   useMemo,
   useRef,
   type Dispatch,
@@ -133,6 +134,9 @@ export const useCloudSync = ({
   const localTsByKey = useRef<Record<string, string>>({});
   const lastPersistedSignatureByKey = useRef<Record<string, string>>({});
   const repairRatioProductOrderRef = useRef<((order: string[]) => boolean) | null>(null);
+  const localProductsRef = useRef<ProductWithHistory[]>(products);
+  localProductsRef.current = products;
+  const getLocalProducts = useCallback(() => localProductsRef.current, []);
 
   const {
     syncStatus,
@@ -210,6 +214,7 @@ export const useCloudSync = ({
     localTsByKey,
     lastPersistedSignatureByKey,
     repairRatioProductOrderRef,
+    getLocalProducts,
   });
 
   const {

@@ -139,6 +139,45 @@ try {
   assert.match(persistenceSource, /persistAppState\(RATIO_PRODUCT_ORDER_KEY, order, 0\)/,
     'La liste d’ordre reconstituée doit être réécrite sans délai');
 
+  // --- Reprise cloud (retour d'onglet) : les produits qui viennent d'être créés restent ---
+  const freshA = product('fresh-a', 'Beurre');
+  const freshB = product('fresh-b', 'Crème');
+  const cloudOnly = product('cloud-only', 'Fromage');
+  const deletedElsewhere = product('gone', 'Supprimé ailleurs');
+  const kA = model.getRatioProductStateKey(freshA.id);
+  const kB = model.getRatioProductStateKey(freshB.id);
+  const kGone = model.getRatioProductStateKey(deletedElsewhere.id);
+  // Instantané du cloud : ne contient ni fresh-a (écriture locale plus récente) ni fresh-b (pas encore enregistré).
+  const snapshotValues = {
+    [model.getRatioProductStateKey(cloudOnly.id)]: cloudOnly,
+    [kGone]: model.createRatioProductTombstone(deletedElsewhere.id),
+    [model.RATIO_PRODUCT_ORDER_KEY]: [cloudOnly.id],
+  };
+  const cloudList = model.reconstructGranularRatioProducts(snapshotValues).products;
+  assert.deepEqual(cloudList.map(p => p.id), ['cloud-only']);
+  const kept = model.keepLocallyNewerRatioProducts(
+    cloudList,
+    [freshA, freshB, cloudOnly, deletedElsewhere],
+    snapshotValues,
+    { [kA]: '2026-12-13T14:12:00.000Z', [kB]: '2026-12-13T14:12:01.000Z' },
+  );
+  assert.deepEqual(
+    kept.map(p => p.id),
+    ['cloud-only', 'fresh-a', 'fresh-b'],
+    'Les produits créés ici et absents de l’instantané sont conservés',
+  );
+  assert.equal(
+    model.keepLocallyNewerRatioProducts(cloudList, [freshA], snapshotValues, {}).length,
+    1,
+    'Un produit jamais écrit par ce poste (chargement initial) n’est pas ajouté',
+  );
+  assert.ok(!kept.some(p => p.id === 'gone'), 'Un produit supprimé par un autre poste n’est jamais ressuscité');
+  assert.match(
+    readFileSync(join(root, 'src', 'hooks', 'useAppStateHydration.ts'), 'utf8'),
+    /keepLocallyNewerRatioProducts\(cloudProducts, getLocalProducts\(\)/,
+    'La reprise cloud complète la liste avec les produits locaux plus récents',
+  );
+
   console.log('Persistance vente ratio OK : une ligne par produit, ordre séparé et ancien bloc compatible.');
 } finally {
   rmSync(tempDir, { recursive: true, force: true });

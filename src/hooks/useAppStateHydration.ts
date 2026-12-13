@@ -5,8 +5,10 @@ import {
   type AppStateCloudRow,
   type AppStateSetterRegistry,
 } from './appStateSyncModel';
+import type { ProductWithHistory } from '../data';
 import {
   RATIO_PRODUCT_ORDER_KEY,
+  keepLocallyNewerRatioProducts,
   reconstructGranularRatioProducts,
   runRatioOrderRepair,
 } from './ratioProductPersistenceModel';
@@ -20,6 +22,8 @@ type UseAppStateHydrationParams = {
   // Renseignée par la persistance : réécrit la liste d'ordre des produits ratio
   // et retourne false tant que l'écriture n'est pas possible.
   repairRatioProductOrderRef: MutableRefObject<((order: string[]) => boolean) | null>;
+  // Produits actuellement affichés : ceux écrits ici et absents de l'instantané cloud sont conservés.
+  getLocalProducts: () => ProductWithHistory[];
 };
 
 export const useAppStateHydration = ({
@@ -29,6 +33,7 @@ export const useAppStateHydration = ({
   localTsByKey,
   lastPersistedSignatureByKey,
   repairRatioProductOrderRef,
+  getLocalProducts,
 }: UseAppStateHydrationParams) => {
   const applyValues = useCallback((values: Record<string, unknown>, releaseDelayMs: number) => {
     if (Object.keys(values).length === 0) return [];
@@ -62,7 +67,10 @@ export const useAppStateHydration = ({
 
   const hydrateAppStateRows = useCallback((rows: AppStateCloudRow[] | null | undefined) => {
     const snapshot = buildAppStateSnapshot(rows, localTsByKey.current);
-    const { products, orphanIds } = reconstructGranularRatioProducts(snapshot.values);
+    const { products: cloudProducts, orphanIds } = reconstructGranularRatioProducts(snapshot.values);
+    const products = cloudProducts
+      ? keepLocallyNewerRatioProducts(cloudProducts, getLocalProducts(), snapshot.values, localTsByKey.current)
+      : cloudProducts;
     const values = products ? { ...snapshot.values, products } : snapshot.values;
 
     Object.assign(lastCloudUpdatedAtByKey.current, snapshot.updatedAtByKey);
@@ -81,7 +89,7 @@ export const useAppStateHydration = ({
     }
 
     return values;
-  }, [applyValues, lastCloudUpdatedAtByKey, lastPersistedSignatureByKey, localTsByKey, repairRatioProductOrderRef]);
+  }, [applyValues, getLocalProducts, lastCloudUpdatedAtByKey, lastPersistedSignatureByKey, localTsByKey, repairRatioProductOrderRef]);
 
   return {
     applyCloudAppStateValue,
