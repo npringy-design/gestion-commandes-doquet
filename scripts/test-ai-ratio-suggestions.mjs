@@ -116,6 +116,10 @@ try {
   assert.match(indexSource, /Deno\.env\.get\('AI_TEST_USER_ID'\)/);
   assert.match(indexSource, /Deno\.env\.get\('ANTHROPIC_API_KEY'\)/);
   assert.match(indexSource, /claude-sonnet-5-5/);
+  assert.match(indexSource, /tool_choice: \{ type: 'auto' \}/, 'tool_choice forcé incompatible avec le thinking de sonnet-5-5');
+  assert.match(indexSource, /console\.error\('anthropic_error', response\.status, text\.slice\(0, 500\)\)/, 'Corps d’erreur tronqué journalisé');
+  assert.doesNotMatch(indexSource, /console\.(error|log)\([^)]*(apiKey|headers)/, 'Ni clé ni en-têtes dans les journaux');
+  assert.match(indexSource, /!toolUse\?\.input\) return failure\(502, 'invalid_response'\)/, 'Sans tool_use : invalid_response');
   assert.match(indexSource, /AbortController/, 'Un délai maximal est prévu côté fonction');
   assert.doesNotMatch(indexSource, /sk-ant-/, 'Aucune clé en dur');
   assert.match(read('supabase', 'config.toml'), /\[functions\.suggest-ratio-links\]\s*verify_jwt = true/);

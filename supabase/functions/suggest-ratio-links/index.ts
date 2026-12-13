@@ -99,14 +99,15 @@ Deno.serve(async (request: Request): Promise<Response> => {
         max_tokens: MAX_OUTPUT_TOKENS,
         system: SYSTEM_PROMPT,
         tools: [SUGGESTIONS_TOOL],
-        tool_choice: { type: 'tool', name: SUGGESTIONS_TOOL.name },
+        tool_choice: { type: 'auto' },
         messages: [{ role: 'user', content: buildUserPrompt(parsed.value) }],
       }),
     });
 
     if (!response.ok) {
       const text = await response.text();
-      console.error('anthropic_error', response.status);
+      // Corps de l'erreur tronqué à 500 caractères pour le diagnostic : jamais la clé ni les en-têtes.
+      console.error('anthropic_error', response.status, text.slice(0, 500));
       const code = classifyAnthropicFailure(response.status, text);
       return failure(code === 'credits' ? 402 : code === 'rate_limit' ? 429 : 502, code);
     }
