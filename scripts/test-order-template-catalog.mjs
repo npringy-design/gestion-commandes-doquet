@@ -11,24 +11,31 @@ const pageSource = readFileSync(join(process.cwd(), 'src', 'pages', 'OrderTempla
 const tempDir = mkdtempSync(join(tmpdir(), 'gestion-order-template-catalog-'));
 
 try {
-  const { outputText, diagnostics = [] } = ts.transpileModule(source, {
-    fileName: sourcePath,
-    reportDiagnostics: true,
-    compilerOptions: {
-      module: ts.ModuleKind.ES2022,
-      target: ts.ScriptTarget.ES2022,
-      verbatimModuleSyntax: false,
-    },
-  });
-  assert.equal(
-    diagnostics.length,
-    0,
-    diagnostics.map(diagnostic => ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n')).join('\n'),
-  );
-
-  const compiledPath = join(tempDir, 'orderTemplateCatalog.mjs');
-  writeFileSync(compiledPath, outputText, 'utf8');
-  const catalog = await import(pathToFileURL(compiledPath).href);
+  const transpileUtil = (fileName) => {
+    const utilPath = join(process.cwd(), 'src', 'utils', `${fileName}.ts`);
+    const { outputText, diagnostics = [] } = ts.transpileModule(readFileSync(utilPath, 'utf8'), {
+      fileName: utilPath,
+      reportDiagnostics: true,
+      compilerOptions: {
+        module: ts.ModuleKind.ES2022,
+        target: ts.ScriptTarget.ES2022,
+        verbatimModuleSyntax: false,
+      },
+    });
+    assert.equal(
+      diagnostics.length,
+      0,
+      diagnostics.map(diagnostic => ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n')).join('\n'),
+    );
+    writeFileSync(
+      join(tempDir, `${fileName}.mjs`),
+      outputText.replace(/from '\.\/(\w+)'/g, "from './$1.mjs'"),
+      'utf8',
+    );
+  };
+  ['orderTemplateCatalog', 'templateHistoryTransfer', 'ratioImportNames'].forEach(transpileUtil);
+  const catalog = await import(pathToFileURL(join(tempDir, 'orderTemplateCatalog.mjs')).href);
+  const transferModule = await import(pathToFileURL(join(tempDir, 'templateHistoryTransfer.mjs')).href);
 
   const supplierOptions = catalog.getOrderTemplateSupplierOptions({
     historique: { id: 'historique', name: 'Historique', isArchived: true },
@@ -212,6 +219,167 @@ try {
   const epiRows = catalog.resolveTemplateRowsForSupplier(emptyCatalog, [], 'epi');
   assert.deepEqual(epiRows, episaveursRows);
   assert.notEqual(epiRows[0], episaveursRows[0], 'Le tableau de travail doit être une copie du catalogue');
+
+  // --- Rattachement par alias (étape 4) ------------------------------------
+  const aliasProduct = {
+    id: 'old-orange', supplierId: 'c10', name: 'Nectar orange', searchName: 'Jus orange nectar 100cl',
+    packaging: 6, salesHistory: { jan: 12 },
+  };
+  const byAlias = catalog.synchronizeOrderTemplateProducts({
+    rows: [{ id: 'r1', article: 'jus ORANGE nectar 100 cl', storageUnit: 'pièce', packagingUnit: 'carton x 6' }],
+    products: [aliasProduct],
+    supplierId: 'c10',
+    makeProductId: index => `new-${index}`,
+  });
+  assert.equal(byAlias.creations.length, 0, 'Une ligne dont le nom égale un alias ne doit pas créer de doublon');
+  assert.equal(byAlias.removals.length, 0, 'Le produit rattaché par alias ne doit pas être supprimé');
+  assert.equal(byAlias.linkedRows[0].productId, 'old-orange');
+  assert.deepEqual(byAlias.productIdsToOpen, [], 'Un rattachement par alias ne rouvre pas les mois figés du produit');
+  assert.equal(
+    catalog.linkTemplateRowsToExistingProducts(
+      [{ id: 'r1', article: 'Jus orange nectar 100cl', storageUnit: '', packagingUnit: '' }],
+      [aliasProduct],
+      'c10',
+    )[0].productId,
+    'old-orange',
+  );
+  const sharedAlias = catalog.synchronizeOrderTemplateProducts({
+    rows: [{ id: 'r1', article: 'Jus orange nectar 100cl', storageUnit: '', packagingUnit: 'pièce' }],
+    products: [aliasProduct, { ...aliasProduct, id: 'other-orange', name: 'Orange bis' }],
+    supplierId: 'c10',
+    makeProductId: index => `new-${index}`,
+  });
+  assert.equal(sharedAlias.creations.length, 1, 'Un alias porté par deux produits est ambigu : aucun rattachement');
+  const nameWins = catalog.synchronizeOrderTemplateProducts({
+    rows: [
+      { id: 'r1', article: 'Nectar orange', storageUnit: '', packagingUnit: 'pièce' },
+      { id: 'r2', article: 'Jus orange nectar 100cl', storageUnit: '', packagingUnit: 'pièce' },
+    ],
+    products: [aliasProduct],
+    supplierId: 'c10',
+    makeProductId: index => `new-${index}`,
+  });
+  assert.equal(nameWins.linkedRows[0].productId, 'old-orange', 'L’égalité de nom reste prioritaire sur l’alias');
+  assert.equal(nameWins.creations.length, 1, 'Une autre ligne ne peut pas capter le produit déjà reconnu par son nom');
+
+  // --- Reprise d'historique ------------------------------------------------
+  const oldAnanas = {
+    id: 'old-ananas', supplierId: 'c10', name: 'Nectar ananas Granini PET L', searchName: 'Nectar ananas bouteille 100 cl || Nectar ananas VP',
+    packaging: 6, storageUnit: 'carton', packagingUnit: 'carton x 6', importDivisor: 0.5,
+    salesHistory: { jan: 30, feb: 25 },
+    ratioSnapshots: { jan: { salesValue: 30, ratio: 0.1, searchName: 'Nectar ananas bouteille 100 cl' } },
+    ratioImportLinks: { jan: { status: 'ok', alias: 'Nectar ananas bouteille 100 cl' } },
+  };
+  const oldFuze = {
+    id: 'old-fuze', supplierId: 'c10', name: 'Fuze Tea pêche 25 cl', searchName: 'Fuze Tea pêche 25 cl',
+    packaging: 24, salesHistory: { jan: 5 },
+  };
+  const oldVinaigre = {
+    id: 'old-vinaigre', supplierId: 'c10', name: 'Vinaigre balsamique', searchName: 'Vinaigre balsamique',
+    packaging: 1, salesHistory: {},
+  };
+  const keptJus = {
+    id: 'kept-jus', supplierId: 'c10', name: 'Jus pomme', searchName: 'Jus pomme 100cl PET',
+    packaging: 6, salesHistory: { jan: 9 },
+  };
+  const otherSupplier = { id: 'autre', supplierId: 'vins', name: 'Nectar ananas', searchName: 'Nectar ananas', packaging: 1, salesHistory: { jan: 1 } };
+  const newAnanas = {
+    id: 'new-ananas', supplierId: 'c10', name: 'Nectar ananas bouteille 100 cl', searchName: 'Nectar ananas bouteille 100 cl',
+    packaging: 12, storageUnit: 'bouteille', packagingUnit: 'carton x 12', salesHistory: {},
+  };
+  const newFuze = {
+    id: 'new-fuze', supplierId: 'c10', name: 'Fuze Tea pêche 50 cl', searchName: 'Fuze Tea pêche 50 cl',
+    packaging: 12, salesHistory: {},
+  };
+  const newPomme = {
+    id: 'new-pomme', supplierId: 'c10', name: 'Jus de pomme bouteille 100 cl', searchName: 'Jus de pomme bouteille 100 cl',
+    packaging: 6, salesHistory: {},
+  };
+  const analysis = transferModule.analyzeTemplateChanges({
+    removals: [oldAnanas, oldFuze, oldVinaigre],
+    creations: [newAnanas, newFuze, newPomme],
+    keptProducts: [keptJus],
+  });
+  assert.deepEqual(
+    analysis.proposals.map(proposal => [proposal.removedId, proposal.createdId]),
+    [['old-ananas', 'new-ananas']],
+    'Seul le produit renommé est proposé ; un grammage différent (25 cl / 50 cl) élimine le candidat',
+  );
+  assert.deepEqual(
+    analysis.duplicates.map(duplicate => [duplicate.createdId, duplicate.existingId]),
+    [['new-pomme', 'kept-jus']],
+    'Un nouveau produit dont un produit conservé porte déjà l’alias est signalé comme doublon probable',
+  );
+  const competing = transferModule.analyzeTemplateChanges({
+    removals: [
+      { ...oldAnanas, id: 'a', name: 'Nectar ananas', searchName: 'Nectar ananas' },
+      { ...oldAnanas, id: 'b', name: 'Nectar ananas bouteille 100 cl', searchName: 'Nectar ananas bouteille 100 cl' },
+    ],
+    creations: [newAnanas],
+    keptProducts: [],
+  });
+  assert.equal(competing.proposals.length, 1, 'Un nouveau produit ne reprend l’historique que d’un seul ancien produit');
+  assert.equal(competing.proposals[0].removedId, 'b', 'Le meilleur score est attribué en premier');
+
+  const baseProducts = [otherSupplier, oldFuze, oldAnanas, keptJus, oldVinaigre];
+  const mergeWith = transfers => catalog.mergeTemplateProductChanges({
+    products: baseProducts,
+    updates: [],
+    creations: [newAnanas, newFuze],
+    removals: [oldFuze, oldAnanas, oldVinaigre],
+    supplierId: 'c10',
+    transfers,
+  });
+
+  const withoutAnswer = mergeWith([]);
+  assert.deepEqual(
+    withoutAnswer.map(product => product.id),
+    ['autre', 'new-fuze', 'kept-jus', 'new-ananas'],
+    'Sans réponse, le comportement actuel est conservé : produit différent, ancien supprimé',
+  );
+  assert.deepEqual(withoutAnswer.find(product => product.id === 'new-ananas').salesHistory, {});
+
+  const reused = mergeWith([{ removedId: 'old-ananas', createdId: 'new-ananas' }]);
+  assert.deepEqual(
+    reused.map(product => product.id),
+    ['autre', 'new-fuze', 'new-ananas', 'kept-jus'],
+    'Le produit repris prend la place de l’ancien ; l’ancien disparaît',
+  );
+  const taken = reused.find(product => product.id === 'new-ananas');
+  assert.deepEqual(taken.salesHistory, { jan: 30, feb: 25 }, 'L’historique des ventes est repris');
+  assert.deepEqual(taken.ratioSnapshots, oldAnanas.ratioSnapshots, 'Les snapshots figés sont repris');
+  assert.equal(taken.searchName, 'Nectar ananas bouteille 100 cl || Nectar ananas VP', 'Les alias sont repris');
+  assert.equal(taken.importDivisor, 0.5, 'Le diviseur est repris');
+  assert.deepEqual(taken.ratioImportLinks, oldAnanas.ratioImportLinks, 'Les statuts de liaison sont repris');
+  assert.equal(taken.name, 'Nectar ananas bouteille 100 cl', 'Le nouveau produit garde son nom');
+  assert.equal(taken.packaging, 12, 'Le nouveau produit garde son conditionnement');
+  assert.equal(taken.packagingUnit, 'carton x 12', 'Le nouveau produit garde ses unités');
+  assert.equal(taken.storageUnit, 'bouteille');
+  assert.equal(taken.id, 'new-ananas');
+  assert.equal(reused.find(product => product.id === 'autre'), otherSupplier, 'Les autres fournisseurs ne sont pas touchés');
+
+  const invalidTransfer = mergeWith([
+    { removedId: 'kept-jus', createdId: 'new-ananas' },
+    { removedId: 'old-ananas', createdId: 'unknown' },
+  ]);
+  assert.deepEqual(
+    invalidTransfer.map(product => product.id),
+    withoutAnswer.map(product => product.id),
+    'Une reprise qui ne vise ni un produit supprimé ni un produit créé est ignorée',
+  );
+  assert.ok(invalidTransfer.some(product => product.id === 'kept-jus') === true);
+
+  assert.match(pageSource, /TemplateSavePlanDialog/, 'La confirmation passe par l’écran de reprise d’historique');
+  assert.doesNotMatch(
+    pageSource,
+    /window\.confirm\(\s*`\$\{result\.removals\.length\} produit\(s\) absent/,
+    'La confirmation de suppression est intégrée à l’écran de reprise',
+  );
+  assert.match(
+    pageSource,
+    /result\.productIdsToOpen\.filter\(id => !transferredCreatedIds\.has\(id\)\)/,
+    'Un produit qui reprend un historique ne doit pas être rouvert sur ses douze mois',
+  );
 
   console.log('Catalogue trames OK : réactivation ciblée, sauvegarde automatique, création et paramètres ratio conservés.');
 } finally {

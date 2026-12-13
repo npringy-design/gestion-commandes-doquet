@@ -78,27 +78,47 @@ Champ optionnel `ratioImportLinks` sur chaque produit
 (`{ [mois]: { status, alias?, manual? } }`), dans le blob produits existant.
 Aucune table, aucune migration Supabase.
 
-## Constat : création d'un produit depuis une trame (aucune modification faite)
+## Reprise d'historique à l'enregistrement d'une trame
 
-Code : `synchronizeOrderTemplateProducts` (`src/utils/orderTemplateCatalog.ts`) et
-`OrderTemplatePage.tsx`.
+Code : `synchronizeOrderTemplateProducts` et `mergeTemplateProductChanges`
+(`src/utils/orderTemplateCatalog.ts`), `src/utils/templateHistoryTransfer.ts`,
+`src/components/TemplateSavePlanDialog.tsx`, `OrderTemplatePage.tsx`.
 
-- Une ligne de trame est rattachée à un produit existant **uniquement** par
-  `productId` de la ligne, ou par l'égalité du nom d'article avec `product.name`
-  (clé normalisée par fournisseur). Les alias de `searchName` ne sont jamais
-  consultés.
-- Sinon, un produit est créé avec `name = searchName = nom de l'article`, sans
-  historique de ventes.
-- Tout produit du fournisseur absent de la nouvelle trame est supprimé
-  définitivement (après confirmation qui liste les noms), avec son historique.
+**Constat de départ.** Une ligne de trame n'était rattachée à un produit existant que
+par `productId` ou par l'égalité du nom d'article avec `product.name`. Sinon un produit
+vierge était créé, et tout produit absent de la nouvelle trame était supprimé avec son
+historique. Un article renommé perdait donc son historique et ses alias.
 
-Conséquence : un article renommé dans la trame crée un produit vierge et supprime
-l'ancien. Un produit existant qui porte déjà un alias valide pour un nom de l'import
-n'est pas détecté, et le nouveau produit ne peut pas recevoir cet alias, puisqu'il est
-déjà revendiqué (il sort des candidats). Proposition à valider : à l'enregistrement
-d'une trame, signaler (sans bloquer) les créations dont le nom est proche d'un produit
-supprimé ou déjà lié du même fournisseur, et proposer de reprendre son historique et
-ses alias. Rien n'est modifié tant que cette proposition n'est pas validée.
+**Rattachement d'une ligne.** Dans l'ordre : `productId`, égalité avec `product.name`,
+puis égalité (après nettoyage) avec l'un des alias de `searchName`. Un alias porté par
+deux produits est ambigu et ignoré ; un produit déjà reconnu par son nom dans une autre
+ligne n'est pas capté par alias ; un rattachement par alias ne rouvre pas les mois
+figés du produit.
+
+**Écran avant enregistrement.** S'il y a des suppressions ou des doublons probables,
+l'enregistrement passe par un écran unique, avant toute écriture :
+
+- *Reprise d'historique* : pour chaque produit supprimé, le meilleur nouveau produit du
+  même fournisseur (même score que les suggestions du rapprochement : mots
+  significatifs, emballages ignorés, grammage converti, grammage différent = éliminé ;
+  deux noms identiques après nettoyage passent en premier ; un produit n'est apparié
+  qu'une fois). « Ancien : X → Nouveau : Y ? » avec « Même produit, reprendre » ou
+  « Produit différent ». Par défaut, rien n'est repris.
+- *Produits supprimés* : les suppressions sans correspondance ou sans reprise restent
+  listées, comme la confirmation précédente.
+- *Doublons probables* : un nouveau produit sans liaison dont un produit conservé du même
+  fournisseur porte déjà un alias proche est signalé, sans fusion automatique.
+
+**« Reprendre ».** Le nouveau produit reçoit l'historique des ventes, les snapshots
+figés, les alias de `searchName`, le diviseur, les statuts de liaison et la position de
+l'ancien (il prend sa place dans la liste). Il garde son nom, son conditionnement et
+ses unités de la nouvelle trame. L'ancien est supprimé ensuite. Le nouveau produit
+n'est pas rouvert sur ses douze mois : il suit l'état figé de son fournisseur, sinon les
+snapshots repris seraient masqués.
+
+**Rien de bloquant.** « Annuler » abandonne l'enregistrement comme avant ; sinon « Enregistrer
+la trame » fonctionne même sans réponse (produit sans réponse = « Produit différent »).
+Formule du ratio, mois figés des autres produits et cloisonnement par site inchangés.
 
 ## Périmètre non touché
 

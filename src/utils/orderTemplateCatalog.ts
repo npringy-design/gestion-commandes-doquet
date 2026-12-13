@@ -1,5 +1,7 @@
 import type { ProductWithHistory } from '../data';
 import type { OrderTemplateRow, SupplierConfig } from '../types';
+import { cleanImportName, getAliasKeys } from './ratioImportNames';
+import { transferProductHistory, type HistoryTransfer } from './templateHistoryTransfer';
 
 // Ordre d'affichage choisi dans Paramètres fournisseurs (displayOrder) en
 // priorité ; les fournisseurs sans ordre défini (nouveaux, ou migrés avant
@@ -64,6 +66,30 @@ export const shouldMigrateLegacyTemplate = (
   supplierIds: string[],
 ): boolean => !supplierIds.some(supplierId => catalog[supplierId]?.length);
 
+// Index des produits d'un fournisseur par alias d'import nettoyé. Un alias porté
+// par plusieurs produits est ambigu : il n'est jamais utilisé pour rattacher une ligne.
+// Un produit déjà reconnu par son nom dans une autre ligne de la trame est exclu.
+const buildAliasIndex = (
+  supplierId: string,
+  supplierProducts: ProductWithHistory[],
+  rows: OrderTemplateRow[],
+): Map<string, ProductWithHistory> => {
+  const rowKeys = new Set(rows.map(row => normalizeTemplateProductKey(supplierId, row.article)));
+  const index = new Map<string, ProductWithHistory>();
+  const ambiguous = new Set<string>();
+
+  supplierProducts.forEach(product => {
+    if (rowKeys.has(normalizeTemplateProductKey(supplierId, product.name))) return;
+    getAliasKeys(product.searchName).forEach(key => {
+      const known = index.get(key);
+      if (known && known.id !== product.id) ambiguous.add(key);
+      else index.set(key, product);
+    });
+  });
+  ambiguous.forEach(key => index.delete(key));
+  return index;
+};
+
 export const linkTemplateRowsToExistingProducts = (
   rows: OrderTemplateRow[],
   products: ProductWithHistory[],
@@ -76,9 +102,16 @@ export const linkTemplateRowsToExistingProducts = (
       .map(product => [normalizeTemplateProductKey(supplierId, product.name), product]),
   );
 
+  const productsByAlias = buildAliasIndex(
+    supplierId,
+    products.filter(product => String(product.supplierId || '') === supplierId),
+    rows,
+  );
+
   return rows.map(row => {
     const linked = (row.productId ? productsById.get(row.productId) : undefined)
-      || productsByKey.get(normalizeTemplateProductKey(supplierId, row.article));
+      || productsByKey.get(normalizeTemplateProductKey(supplierId, row.article))
+      || productsByAlias.get(cleanImportName(row.article));
     return linked ? { ...row, productId: linked.id } : row;
   });
 };
@@ -160,21 +193,42 @@ export const mergeTemplateProductChanges = ({
   creations,
   removals,
   supplierId,
+  transfers = [],
 }: {
   products: ProductWithHistory[];
   updates: ProductUpdate[];
   creations: ProductWithHistory[];
   removals: ProductWithHistory[];
   supplierId: string;
+  // Reprises d'historique confirmées : le nouveau produit prend la place de l'ancien
+  // (ordre conservé) avec son historique ; l'ancien disparaît ensuite.
+  transfers?: HistoryTransfer[];
 }): ProductWithHistory[] => {
   const updatesById = new Map(updates.map(update => [update.id, update]));
   const removedIds = new Set(removals.map(product => product.id));
-  const nextProducts = products.filter(product => !removedIds.has(product.id)).map(product => {
-    const update = updatesById.get(product.id);
-    return update ? { ...product, ...update } : product;
+  const creationsById = new Map(creations.map(creation => [creation.id, creation]));
+  const replacements = new Map<string, ProductWithHistory>();
+  const replacedCreationIds = new Set<string>();
+
+  transfers.forEach(transfer => {
+    const removed = products.find(product => product.id === transfer.removedId);
+    const created = creationsById.get(transfer.createdId);
+    if (!removed || !created || !removedIds.has(removed.id)) return;
+    if (replacements.has(removed.id) || replacedCreationIds.has(created.id)) return;
+    replacements.set(removed.id, transferProductHistory(removed, created));
+    replacedCreationIds.add(created.id);
   });
 
-  [...creations].sort(compareProductNames).forEach(creation => {
+  const nextProducts = products.flatMap(product => {
+    if (removedIds.has(product.id)) {
+      const replacement = replacements.get(product.id);
+      return replacement ? [replacement] : [];
+    }
+    const update = updatesById.get(product.id);
+    return [update ? { ...product, ...update } : product];
+  });
+
+  [...creations].filter(creation => !replacedCreationIds.has(creation.id)).sort(compareProductNames).forEach(creation => {
     const firstFollowingProductIndex = nextProducts.findIndex(product => (
       String(product.supplierId || '') === supplierId
       && compareProductNames(creation, product) < 0
@@ -210,6 +264,7 @@ export const synchronizeOrderTemplateProducts = ({
   const productsByKey = new Map(
     supplierProducts.map(product => [normalizeTemplateProductKey(supplierId, product.name), product]),
   );
+  const productsByAlias = buildAliasIndex(supplierId, supplierProducts, rows);
   const usedProductIds = new Set<string>();
   const usedKeys = new Set<string>();
   const linkedRows: OrderTemplateRow[] = [];
@@ -223,7 +278,11 @@ export const synchronizeOrderTemplateProducts = ({
     if (!article) return;
     const key = normalizeTemplateProductKey(supplierId, article);
     const explicitlyLinkedProduct = row.productId ? productsById.get(row.productId) : undefined;
-    const existing = explicitlyLinkedProduct || productsByKey.get(key);
+    const byNameOrId = explicitlyLinkedProduct || productsByKey.get(key);
+    // Rattachement par alias d'import (après nettoyage) : le produit existant garde
+    // son historique ; il n'est pas rouvert sur ses douze mois.
+    const byAlias = byNameOrId ? undefined : productsByAlias.get(cleanImportName(article));
+    const existing = byNameOrId || byAlias;
 
     if (usedKeys.has(key) || (existing && usedProductIds.has(existing.id))) {
       duplicateCount += 1;
@@ -240,7 +299,7 @@ export const synchronizeOrderTemplateProducts = ({
       // Une ligne nouvellement ajoutée peut retrouver par son nom un produit
       // créé lors d'un essai précédent mais encore masqué par les mois figés.
       // Elle doit alors le réactiver comme une création, sans ouvrir les autres.
-      if (!explicitlyLinkedProduct) productIdsToOpen.add(existing.id);
+      if (!explicitlyLinkedProduct && !byAlias) productIdsToOpen.add(existing.id);
       // Nom affiché non réécrit pour un produit déjà existant (voir
       // getLinkedTemplateProductUpdates) : seul un nouveau produit reçoit
       // son nom depuis le texte de la trame (ci-dessous, dans `creations`).
