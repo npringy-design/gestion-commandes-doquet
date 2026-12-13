@@ -58,6 +58,7 @@ import {
   shouldMigrateLegacyTemplate,
   getLinkedTemplateProductUpdates,
   getOrderTemplateSupplierOptions,
+  buildTemplateRowsFromProducts,
   linkTemplateRowsToExistingProducts,
   mergeTemplateProductChanges,
   synchronizeOrderTemplateProducts,
@@ -69,6 +70,7 @@ import {
   type TemplateChangeAnalysis,
 } from '../utils/templateHistoryTransfer';
 import TemplateSavePlanDialog from '../components/TemplateSavePlanDialog';
+import TemplateChoiceDialog from '../components/TemplateChoiceDialog';
 
 GlobalWorkerOptions.workerSrc = pdfWorkerSrc;
 
@@ -187,16 +189,22 @@ const OrderTemplatePage: React.FC<OrderTemplatePageProps> = ({
   const currentSupplierHasProducts = !!selectedSupplierId
     && products.some(product => product.supplierId === selectedSupplierId);
   // Produits du catalogue absents de la trame affichée : ils restent dans Calcul vente ratio
-  // tant que la trame n'est pas enregistrée avec « Créer les nouveaux produits ».
-  const catalogOnlyProductCount = useMemo(() => {
-    if (!selectedSupplierId) return 0;
+  // tant que l'utilisateur ne choisit pas de les retirer ou de les remettre dans la trame.
+  const catalogOnlyProducts = useMemo(() => {
+    if (!selectedSupplierId) return [];
     return synchronizeOrderTemplateProducts({
       rows: orderTemplateRows,
       products,
       supplierId: selectedSupplierId,
       makeProductId: index => `preview-${index}`,
-    }).removals.length;
+    }).removals;
   }, [orderTemplateRows, products, selectedSupplierId]);
+  const catalogOnlyProductCount = catalogOnlyProducts.length;
+  const [choicePrompt, setChoicePrompt] = useState<
+    | { kind: 'clear' }
+    | { kind: 'row'; rowId: string; productId: string; productName: string }
+    | null
+  >(null);
 
   const hasRowsToCreate = !!selectedSupplierId && orderTemplateRows.some(row => {
     if (!row.article.trim()) return false;
@@ -718,6 +726,14 @@ const OrderTemplatePage: React.FC<OrderTemplatePageProps> = ({
     }));
   };
 
+  const performDeleteRow = (id: string, productToRemove?: ProductWithHistory) => {
+    userEditedTemplateRef.current = true;
+    if (productToRemove) removeCatalogProducts([productToRemove]);
+    setOrderTemplateRows((prev) => prev.filter((row) => row.id !== id));
+  };
+
+  // Une ligne liée à un produit de Calcul vente ratio : on demande s'il faut aussi retirer
+  // le produit (avec ses ratios et son historique) ou le garder.
   const deleteRow = (id: string) => {
     const row = orderTemplateRows.find((candidate) => candidate.id === id);
     const linkedId = row && selectedSupplierId
@@ -726,37 +742,49 @@ const OrderTemplatePage: React.FC<OrderTemplatePageProps> = ({
     const linkedProduct = linkedId
       ? products.find((product) => product.id === linkedId && product.supplierId === selectedSupplierId)
       : undefined;
-    if (linkedProduct && !window.confirm(
-      `« ${linkedProduct.name} » est dans Calcul vente ratio avec ses ratios et son historique. `
-      + 'Supprimer cette ligne retire aussi ce produit de Calcul vente ratio, définitivement. Continuer ?',
-    )) return;
-
-    userEditedTemplateRef.current = true;
-    if (linkedProduct) removeCatalogProducts([linkedProduct]);
-    setOrderTemplateRows((prev) => prev.filter((row) => row.id !== id));
+    if (linkedProduct) {
+      setChoicePrompt({ kind: 'row', rowId: id, productId: linkedProduct.id, productName: linkedProduct.name });
+      return;
+    }
+    performDeleteRow(id);
   };
 
   const addEmptyRow = () => {
     setOrderTemplateRows((prev) => [...prev, { id: makeRowId(), article: '', storageUnit: '', packagingUnit: '' }]);
   };
 
-  const clearAll = () => {
-    if (orderTemplateRows.length === 0) return;
+  const performClear = (alsoCatalog: boolean) => {
     const removals = selectedSupplierId
       ? products.filter((product) => product.supplierId === selectedSupplierId)
       : [];
-    const message = removals.length > 0
-      ? `Vider la trame retire aussi les ${removals.length} produit(s) de ce fournisseur de Calcul vente ratio, avec leurs ratios et leur historique, définitivement. Continuer ?`
-      : 'Vider entièrement la trame de commande ?';
-    if (!window.confirm(message)) return;
     userEditedTemplateRef.current = true;
-    removeCatalogProducts(removals);
+    if (alsoCatalog) removeCatalogProducts(removals);
     setOrderTemplateRows([]);
     disposeRasterSession();
     setImportQualityReport(null);
     setFlaggedRowIds(new Set());
     setFlaggedRowReasons({});
     setPendingImport(null);
+  };
+
+  const clearAll = () => {
+    if (orderTemplateRows.length === 0) return;
+    const hasCatalogProducts = !!selectedSupplierId
+      && products.some((product) => product.supplierId === selectedSupplierId);
+    if (hasCatalogProducts) {
+      setChoicePrompt({ kind: 'clear' });
+      return;
+    }
+    if (!window.confirm('Vider entièrement la trame de commande ?')) return;
+    performClear(false);
+  };
+
+  // Remet dans la trame les produits de Calcul vente ratio qui n'y figurent plus.
+  const restoreCatalogProductsInTemplate = () => {
+    if (!selectedSupplierId || catalogOnlyProducts.length === 0) return;
+    userEditedTemplateRef.current = true;
+    const restoredRows = buildTemplateRowsFromProducts(catalogOnlyProducts, selectedSupplierId);
+    setOrderTemplateRows((prev) => [...prev, ...restoredRows]);
   };
 
   return (
@@ -1003,8 +1031,26 @@ const OrderTemplatePage: React.FC<OrderTemplatePageProps> = ({
 
               {catalogOnlyProductCount > 0 ? (
                 <span className="rounded-full bg-amber-100 px-3 py-2 text-xs font-black text-amber-900">
-                  {catalogOnlyProductCount} produit{catalogOnlyProductCount > 1 ? 's' : ''} {catalogOnlyProductCount > 1 ? 'restent' : 'reste'} dans Calcul vente ratio alors que {catalogOnlyProductCount > 1 ? 'ils ne sont' : 'il n\'est'} plus dans la trame. Cliquez sur « {currentSupplierHasProducts ? 'Créer les nouveaux produits' : 'Créer les produits'} » pour {catalogOnlyProductCount > 1 ? 'les retirer' : 'le retirer'} (confirmation demandée).
+                  {catalogOnlyProductCount} produit{catalogOnlyProductCount > 1 ? 's' : ''} {catalogOnlyProductCount > 1 ? 'restent' : 'reste'} dans Calcul vente ratio alors que {catalogOnlyProductCount > 1 ? 'ils ne sont' : 'il n\'est'} plus dans la trame.
                 </span>
+              ) : null}
+              {catalogOnlyProductCount > 0 && canImport ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={handleCreateProducts}
+                    className="rounded-lg border-2 border-[#8B431C] bg-white px-3 py-2 text-xs font-black text-[#8B431C] hover:bg-[#FFF7EA]"
+                  >
+                    Les retirer de Calcul vente ratio
+                  </button>
+                  <button
+                    type="button"
+                    onClick={restoreCatalogProductsInTemplate}
+                    className="rounded-lg border-2 border-[#D8AE77] bg-white px-3 py-2 text-xs font-black text-[#6A432D] hover:bg-[#FFF7EA]"
+                  >
+                    Les garder et les remettre dans la trame
+                  </button>
+                </>
               ) : null}
 
               {!hasRowsToCreate && selectedSupplierId && orderTemplateRows.length > 0 ? (
@@ -1145,6 +1191,42 @@ const OrderTemplatePage: React.FC<OrderTemplatePageProps> = ({
           </section>
         </main>
       </div>
+      {choicePrompt?.kind === 'clear' && (
+        <TemplateChoiceDialog
+          title="Vider la trame"
+          message="Des produits de ce fournisseur existent dans Calcul vente ratio, avec leurs ratios et leur historique. Faut-il les supprimer aussi (définitif) ou les garder ?"
+          onClose={() => setChoicePrompt(null)}
+          actions={[
+            { label: 'Vider la trame ET Calcul vente ratio (définitif)', variant: 'danger', onClick: () => { setChoicePrompt(null); performClear(true); } },
+            { label: 'Vider seulement la trame, garder Calcul vente ratio', variant: 'neutral', onClick: () => { setChoicePrompt(null); performClear(false); } },
+            { label: 'Annuler', variant: 'cancel', onClick: () => setChoicePrompt(null) },
+          ]}
+        />
+      )}
+      {choicePrompt?.kind === 'row' && (
+        <TemplateChoiceDialog
+          title="Supprimer la ligne"
+          message={`« ${choicePrompt.productName} » est dans Calcul vente ratio avec ses ratios et son historique. Faut-il le supprimer aussi (définitif) ou le garder ?`}
+          onClose={() => setChoicePrompt(null)}
+          actions={[
+            {
+              label: 'Supprimer la ligne ET le produit de Calcul vente ratio (définitif)',
+              variant: 'danger',
+              onClick: () => {
+                const prompt = choicePrompt;
+                setChoicePrompt(null);
+                performDeleteRow(prompt.rowId, products.find((product) => product.id === prompt.productId));
+              },
+            },
+            {
+              label: 'Supprimer seulement la ligne, garder le produit',
+              variant: 'neutral',
+              onClick: () => { const prompt = choicePrompt; setChoicePrompt(null); performDeleteRow(prompt.rowId); },
+            },
+            { label: 'Annuler', variant: 'cancel', onClick: () => setChoicePrompt(null) },
+          ]}
+        />
+      )}
       {savePlan && (
         <TemplateSavePlanDialog
           removals={savePlan.result.removals}

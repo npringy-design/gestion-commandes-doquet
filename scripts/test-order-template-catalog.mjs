@@ -390,8 +390,10 @@ try {
     rows: [], products: catalogProducts, supplierId: 'c10', makeProductId: index => `n-${index}`,
   });
   assert.deepEqual(clearedSync.removals.map(product => product.id), ['k1'], 'Une trame vide propose de retirer tous les produits du fournisseur');
-  assert.match(pageSource, /userEditedTemplateRef\.current = true;\s*removeCatalogProducts\(removals\);\s*setOrderTemplateRows\(\[\]\)/, 'Vider la trame est une modification voulue et retire les produits du fournisseur (après confirmation)');
-  assert.match(pageSource, /Supprimer cette ligne retire aussi ce produit de Calcul vente ratio/, 'Supprimer une ligne liée à un produit demande confirmation et le retire du catalogue');
+  assert.match(pageSource, /userEditedTemplateRef\.current = true;\s*if \(alsoCatalog\) removeCatalogProducts\(removals\);\s*setOrderTemplateRows\(\[\]\)/, 'Vider la trame est une modification voulue ; les produits ne sont retirés que si l’utilisateur le choisit');
+  assert.match(pageSource, /Vider la trame ET Calcul vente ratio/, 'Vider la trame propose de supprimer aussi Calcul vente ratio ou de le garder');
+  assert.match(pageSource, /Supprimer la ligne ET le produit de Calcul vente ratio/, 'Supprimer une ligne liée propose de retirer ou garder le produit');
+  assert.match(pageSource, /Les garder et les remettre dans la trame/, 'Un écart trame / Calcul vente ratio peut être résolu dans les deux sens');
   assert.match(pageSource, /orderTemplateRows\.length === 0 && !currentSupplierHasProducts/, 'Avec des produits à retirer, le bouton reste actif sur une trame vide');
   assert.match(pageSource, /catalogOnlyProductCount > 0/, 'Les produits encore présents dans Calcul vente ratio sont signalés');
 
