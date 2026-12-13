@@ -21,18 +21,6 @@ export type RatioReviewItem =
       expectedName: string;
     };
 
-// Recherche IA (compte réservé, TEST) : pour chaque produit à revoir, son libellé dans l'inventaire.
-export interface RatioReviewAi {
-  loading: boolean;
-  error: string | null;
-  info: string | null;
-  labelByProductId: Record<string, string>;
-  // Produits déjà cherchés : sans libellé proposé, « aucun libellé trouvé (IA) ».
-  searchedIds: string[];
-  onRun: () => void;
-  onAccept: (productId: string, label: string) => void;
-}
-
 interface RatiosReviewPanelProps {
   items: RatioReviewItem[];
   orphanNames: string[];
@@ -41,7 +29,6 @@ interface RatiosReviewPanelProps {
   onConfirmAlias: (productId: string, importName: string) => void;
   onNoMovement: (productId: string) => void;
   onSetDivisor: (productId: string, divisor: number) => void;
-  ai?: RatioReviewAi;
 }
 
 const actionButtonClass =
@@ -86,7 +73,6 @@ const RatiosReviewPanel: React.FC<RatiosReviewPanelProps> = ({
   onConfirmAlias,
   onNoMovement,
   onSetDivisor,
-  ai,
 }) => {
   const [otherOpenFor, setOtherOpenFor] = useState<{ productId: string; rect: DOMRect } | null>(null);
 
@@ -99,19 +85,7 @@ const RatiosReviewPanel: React.FC<RatiosReviewPanelProps> = ({
         <p className="text-sm font-black text-[#2F1D14]">
           {items.length} produit{items.length > 1 ? 's' : ''} · {monthLabel}
         </p>
-        {ai && (
-          <button
-            type="button"
-            disabled={!canEdit || ai.loading}
-            onClick={ai.onRun}
-            className={actionButtonClass}
-          >
-            {ai.loading ? 'Recherche IA…' : 'Chercher avec l\'IA'}
-          </button>
-        )}
       </div>
-      {ai?.error && <p className="mb-2 text-xs font-bold text-red-700">{ai.error}</p>}
-      {ai?.info && <p className="mb-2 text-xs font-bold text-[#6A432D]">{ai.info}</p>}
 
       <div className="max-h-[280px] space-y-2 overflow-y-auto pr-1">
         {items.map((item) => (
@@ -137,27 +111,6 @@ const RatiosReviewPanel: React.FC<RatiosReviewPanelProps> = ({
               </div>
             ) : (
               <div className="mt-2 space-y-1.5">
-                {ai?.labelByProductId[item.productId] && (
-                  <div className="flex items-center justify-between gap-2 rounded-xl border border-[#C86F24] bg-[#FFF1DC] px-3 py-1.5">
-                    <span className="min-w-0 truncate text-xs font-bold text-[#2F1D14]">
-                      {ai.labelByProductId[item.productId]}
-                      <span className="ml-2 rounded-md bg-[#2F1D14] px-1.5 py-0.5 text-[9px] font-black uppercase text-[#FFF7EA]">
-                        IA
-                      </span>
-                    </span>
-                    <button
-                      type="button"
-                      disabled={!canEdit}
-                      onClick={() => ai.onAccept(item.productId, ai.labelByProductId[item.productId])}
-                      className={actionButtonClass}
-                    >
-                      C'est celui-ci
-                    </button>
-                  </div>
-                )}
-                {ai && !ai.labelByProductId[item.productId] && ai.searchedIds.includes(item.productId) && (
-                  <p className="text-[11px] font-semibold italic text-[#8B6B54]">Aucun libellé trouvé (IA).</p>
-                )}
                 {item.candidates.map((candidate) => (
                   <div
                     key={candidate.name}

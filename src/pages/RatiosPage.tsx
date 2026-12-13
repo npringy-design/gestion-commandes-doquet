@@ -15,13 +15,6 @@ import { useAuth } from '../auth/AuthProvider';
 import { canEditRatios } from '../lib/permissions';
 import RatiosReviewPanel, { type RatioReviewItem } from '../components/RatiosReviewPanel';
 import InventoryImportSettingsPanel from '../components/InventoryImportSettingsPanel';
-import {
-  AiSuggestionError,
-  buildAiProducts,
-  checkAiSuggestionsAllowed,
-  isAiTestUser,
-  requestAiSuggestions,
-} from '../utils/aiLinkSuggestions';
 import { getImportedValueForProduct, hasAliasInImport, inspectInventoryCsv, readImportRows } from '../utils/csvHelpers';
 import { cleanImportName, getAliasKeys, getNameGrammage, parseAliases } from '../utils/ratioImportNames';
 import { getImportCandidates, getRatioImportLink } from '../utils/ratioImportMatching';
@@ -539,86 +532,6 @@ const RatiosPage: React.FC<RatiosPageProps> = ({
     [workMonthCsv, state.inventorySettings.columns],
   );
 
-  // --- Test IA (compte réservé) : le bouton n'apparaît que si le serveur autorise ce compte.
-  const [aiAllowed, setAiAllowed] = React.useState(false);
-  const [aiLoading, setAiLoading] = React.useState(false);
-  const [aiError, setAiError] = React.useState<string | null>(null);
-  const [aiInfo, setAiInfo] = React.useState<string | null>(null);
-  // Libellé proposé par l'IA, par produit ; absent après une recherche = « aucun libellé trouvé ».
-  const [aiLabelByProductId, setAiLabelByProductId] = React.useState<Record<string, string>>({});
-  const [aiSearchedIds, setAiSearchedIds] = React.useState<string[]>([]);
-
-  React.useEffect(() => {
-    // Sans VITE_AI_TEST_USER_ID (production, autres comptes) : aucun appel, aucun bouton.
-    if (!canEdit || !state.supabaseLoaded || !isAiTestUser(user?.id)) return;
-    let cancelled = false;
-    void checkAiSuggestionsAllowed().then((allowed) => {
-      if (!cancelled) setAiAllowed(allowed);
-    });
-    return () => { cancelled = true; };
-  }, [canEdit, state.supabaseLoaded, user?.id]);
-
-  // Les suggestions appartiennent à un fournisseur et à un mois : on les écarte si l'un change.
-  React.useEffect(() => {
-    setAiLabelByProductId({});
-    setAiSearchedIds([]);
-    setAiError(null);
-    setAiInfo(null);
-  }, [safeRatioTab, workMonthKey]);
-
-  const runAiSuggestions = React.useCallback(async () => {
-    setAiError(null);
-    setAiInfo(null);
-    setAiLabelByProductId({});
-    setAiSearchedIds([]);
-    // Sens unique : chaque produit « à revoir » cherche son libellé parmi ceux de l'inventaire
-    // (libellés déjà liés à un produit exclus). Jamais l'inverse.
-    const reviewIds = new Set(reviewItems.filter((item) => item.kind === 'link').map((item) => item.productId));
-    const aiSource = supplierRatioProducts.filter((product) => reviewIds.has(product.id));
-    if (reviewOrphanNames.length === 0 || aiSource.length === 0) {
-      setAiInfo('Aucun produit à revoir ou aucun libellé disponible : rien à chercher.');
-      return;
-    }
-    const expectedByProductId = new Map(
-      reviewItems.flatMap((item) => (item.kind === 'link' ? [[item.productId, item.expectedName] as const] : [])),
-    );
-    const { aiProducts, idByRef } = buildAiProducts(aiSource.map((product) => ({
-      id: product.id,
-      name: product.name || product.searchName,
-      expectedName: expectedByProductId.get(product.id) ?? product.searchName,
-      packagingUnit: product.packagingUnit,
-      packaging: product.packaging,
-    })));
-
-    setAiLoading(true);
-    try {
-      const suggestions = await requestAiSuggestions(aiProducts, reviewOrphanNames);
-      const found: Record<string, string> = {};
-      suggestions.forEach((suggestion) => {
-        const productId = idByRef.get(suggestion.productRef);
-        if (productId) found[productId] = suggestion.label;
-      });
-      setAiLabelByProductId(found);
-      setAiSearchedIds(aiSource.map((product) => product.id));
-    } catch (error) {
-      setAiError(error instanceof AiSuggestionError
-        ? error.message
-        : "Le service d'IA est indisponible. La liaison manuelle reste disponible.");
-    } finally {
-      setAiLoading(false);
-    }
-  }, [reviewItems, reviewOrphanNames, supplierRatioProducts]);
-
-  // Même chemin que « C'est celui-ci » : le libellé rejoint searchName, donc il sera retrouvé sans IA.
-  const acceptAiSuggestion = React.useCallback((productId: string, label: string) => {
-    state.addRatioAlias(productId, label);
-    setAiLabelByProductId((prev) => {
-      const next = { ...prev };
-      delete next[productId];
-      return next;
-    });
-  }, [state.addRatioAlias]);
-
   React.useEffect(() => {
     setDisplayMonthKey(workMonthKey);
   }, [workMonthKey]);
@@ -761,15 +674,6 @@ const RatiosPage: React.FC<RatiosPageProps> = ({
           onConfirmAlias={state.addRatioAlias}
           onNoMovement={state.markRatioProductNoMovement}
           onSetDivisor={state.setRatioProductDivisor}
-          ai={aiAllowed ? {
-            loading: aiLoading,
-            error: aiError,
-            info: aiInfo,
-            labelByProductId: aiLabelByProductId,
-            searchedIds: aiSearchedIds,
-            onRun: () => { void runAiSuggestions(); },
-            onAccept: acceptAiSuggestion,
-          } : undefined}
         />
 
         {inventoryInspection && (
