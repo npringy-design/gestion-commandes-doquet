@@ -22,50 +22,38 @@ try {
   compile('src/hooks/inventorySettingsModel.ts', 'inventorySettingsModel.mjs', [["'../utils/inventoryColumns'", "'./inventoryColumns.mjs'"]]);
   const m = await import(pathToFileURL(join(tempDir, 'inventorySettingsModel.mjs')).href);
 
-  // Une ligne par élément, jamais un bloc global.
-  const settings = {
-    columns: { productName: 'nom interne', consumptionValue: 'quantite vendue' },
-    ignoredLabels: [{ key: 'sauce maison', label: 'Sauce maison' }, { key: 'pain', label: 'Pain' }],
-  };
+  // Une ligne par rôle, jamais un bloc global.
+  const settings = { columns: { productName: 'nom interne', consumptionValue: 'quantite vendue' } };
   const rows = m.buildInventorySettingsRows(settings);
-  assert.equal(rows.size, 4);
-  assert.ok(rows.has('inventoryColumn:productName') && rows.has('ratioIgnoredLabel:sauce%20maison'));
-
-  // Aller-retour : lignes -> réglages ; réactivation par marqueur de suppression.
-  const values = Object.fromEntries(rows);
-  const rebuilt = m.reconstructInventorySettings(values);
+  assert.equal(rows.size, 2);
+  assert.ok(rows.has('inventoryColumn:productName') && rows.has('inventoryColumn:consumptionValue'));
+  const rebuilt = m.reconstructInventorySettings(Object.fromEntries(rows));
   assert.deepEqual(rebuilt.columns, settings.columns);
-  assert.deepEqual(rebuilt.ignoredLabels.map(i => i.key), ['pain', 'sauce maison']);
-  const reactivated = m.reconstructInventorySettings({
-    ...values,
-    'ratioIgnoredLabel:pain': m.createIgnoredLabelTombstone('pain'),
-  });
-  assert.deepEqual(reactivated.ignoredLabels.map(i => i.key), ['sauce maison'], 'Réactiver = marqueur de suppression');
   assert.equal(m.reconstructInventorySettings({ covers: {} }), undefined, 'Sans ligne concernée, rien n’est écrasé');
   assert.equal(m.reconstructInventorySettings({ 'inventoryColumn:inconnu': { header: 'x' } }).columns.inconnu, undefined);
+  assert.equal(m.reconstructInventorySettings({ 'ratioIgnoredLabel:pain': { key: 'pain' } }), undefined, 'Les libellés ignorés n’existent plus');
 
-  // Reprise cloud : un réglage local récent et absent du cloud est conservé, un réglage déjà présent ne l'est pas deux fois.
-  const cloud = m.reconstructInventorySettings({ 'ratioIgnoredLabel:pain': { key: 'pain', label: 'Pain' } });
-  const local = { columns: { productName: 'nom interne' }, ignoredLabels: [{ key: 'sel', label: 'Sel' }, { key: 'pain', label: 'Pain' }] };
+  // Reprise cloud : un choix local récent absent du cloud est conservé, sinon le cloud fait foi.
+  const cloud = { columns: { consumptionValue: 'quantite vendue' } };
+  const local = { columns: { productName: 'nom interne', consumptionValue: 'autre' } };
   const kept = m.keepLocallyNewerInventorySettings(
-    cloud, local, { 'ratioIgnoredLabel:pain': {} },
-    { 'ratioIgnoredLabel:sel': '2026-12-13T10:00:00.000Z', 'inventoryColumn:productName': '2026-12-13T10:00:00.000Z' },
+    cloud, local, { 'inventoryColumn:consumptionValue': {} },
+    { 'inventoryColumn:productName': '2026-12-13T10:00:00.000Z' },
   );
-  assert.deepEqual(kept.ignoredLabels.map(i => i.key), ['pain', 'sel']);
   assert.equal(kept.columns.productName, 'nom interne');
-  const untouched = m.keepLocallyNewerInventorySettings(cloud, local, { 'ratioIgnoredLabel:pain': {} }, {});
-  assert.deepEqual(untouched.ignoredLabels.map(i => i.key), ['pain'], 'Jamais écrit ici : le cloud fait foi');
+  assert.equal(kept.columns.consumptionValue, 'quantite vendue', 'Le cloud fait foi quand la ligne y est');
+  assert.equal(m.keepLocallyNewerInventorySettings(cloud, local, {}, {}).columns.productName, undefined);
 
   // Garde-fous de câblage : stockage par ligne, pas de blob global.
   const persistence = readFileSync(join(root, 'src/hooks/useAppStatePersistence.ts'), 'utf8');
   assert.match(persistence, /buildInventorySettingsRows\(inventorySettings\)/);
   assert.doesNotMatch(persistence, /persistAppState\('inventorySettings'/, 'Jamais de bloc global inventorySettings');
-  assert.match(persistence, /createIgnoredLabelTombstone/);
+  assert.doesNotMatch(persistence, /ratioIgnoredLabel|IGNORED_LABEL/, 'Plus de libellés ignorés');
   const page = readFileSync(join(root, 'src/pages/RatiosPage.tsx'), 'utf8');
-  assert.match(page, /state\.inventorySettings\.ignoredLabels/);
+  assert.doesNotMatch(page, /ignoredLabels|ignoreImportLabel/, 'Plus de libellés ignorés dans la page');
   assert.match(page, /InventoryImportSettingsPanel/);
 
-  console.log('Réglages inventaire OK : une ligne par élément, réactivation, reprise cloud sans perte.');
+  console.log('Réglages inventaire OK : une ligne par rôle de colonne, reprise cloud sans perte.');
 } finally {
   rmSync(tempDir, { recursive: true, force: true });
 }

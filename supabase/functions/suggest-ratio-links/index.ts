@@ -1,11 +1,11 @@
-// Edge Function suggest-ratio-links (TEST) : aide IA au rapprochement des libellés
-// d'inventaire non retrouvés avec les produits de la trame, dans Calcul vente ratio.
+// Edge Function suggest-ratio-links (TEST) : aide IA au rapprochement. Pour chaque produit « à revoir »
+// de la trame, cherche son libellé dans l'inventaire (jamais l'inverse), dans Calcul vente ratio.
 //
 // - JWT vérifié auprès de Supabase Auth ; 401 sans session valide.
 // - 403 pour tout utilisateur différent de AI_TEST_USER_ID (secret).
 // - Clé Anthropic dans le secret ANTHROPIC_API_KEY, jamais côté front.
-// - Reçoit uniquement des libellés non liés et des produits (référence locale, nom,
-//   conditionnement) : ni site, ni identifiant interne.
+// - Reçoit uniquement des produits à revoir (référence locale, noms, conditionnement)
+//   et des libellés d'inventaire : ni site, ni identifiant interne.
 // - Ne modifie aucune donnée : les suggestions sont appliquées par le front, au clic.
 
 import {
@@ -19,9 +19,9 @@ import {
   type FailureCode,
 } from './validate.ts';
 
-const MODEL = 'claude-haiku-5-5';
+const MODEL = 'claude-sonnet-5-5';
 const ANTHROPIC_TIMEOUT_MS = 40_000;
-const MAX_OUTPUT_TOKENS = 8000;
+const MAX_OUTPUT_TOKENS = 4000;
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',

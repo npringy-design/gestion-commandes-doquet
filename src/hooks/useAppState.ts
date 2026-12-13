@@ -588,26 +588,6 @@ useState<Record<string, SupplierConfig>>(() => mergeSupplierConfigsWithDefaults(
     setDetailedInventory(prev => ({ ...prev }));
   }, [inventorySettings.columns]);
 
-  // Libellé ignoré pour TOUS les mois de ce site ; réactivable depuis la liste.
-  const ignoreImportLabel = useCallback((label: string) => {
-    const key = cleanImportName(label);
-    if (!key) return;
-    setInventorySettings(prev => (prev.ignoredLabels.some(item => item.key === key)
-      ? prev
-      : {
-        ...prev,
-        ignoredLabels: [...prev.ignoredLabels, { key, label: label.trim() }]
-          .sort((a, b) => a.label.localeCompare(b.label, 'fr')),
-      }));
-  }, []);
-
-  const reactivateImportLabel = useCallback((key: string) => {
-    setInventorySettings(prev => ({
-      ...prev,
-      ignoredLabels: prev.ignoredLabels.filter(item => item.key !== key),
-    }));
-  }, []);
-
   // Ajoute un alias (liaison manuelle, « C'est celui-ci », « Autre »).
   const addRatioAlias = useCallback((productId: string, alias: string) => {
     const product = products.find(p => p.id === productId);
@@ -897,8 +877,6 @@ useState<Record<string, SupplierConfig>>(() => mergeSupplierConfigsWithDefaults(
     addRatioAlias,
     inventorySettings,
     confirmInventoryColumns,
-    ignoreImportLabel,
-    reactivateImportLabel,
     removeRatioAlias,
     markRatioProductNoMovement,
     setRatioProductDivisor,

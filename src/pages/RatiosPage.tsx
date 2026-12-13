@@ -15,7 +15,6 @@ import { useAuth } from '../auth/AuthProvider';
 import { canEditRatios } from '../lib/permissions';
 import RatiosReviewPanel, { type RatioReviewItem } from '../components/RatiosReviewPanel';
 import InventoryImportSettingsPanel from '../components/InventoryImportSettingsPanel';
-import AiSuggestionsPanel, { type AiSuggestionRow } from '../components/AiSuggestionsPanel';
 import {
   AiSuggestionError,
   buildAiProducts,
@@ -529,12 +528,8 @@ const RatiosPage: React.FC<RatiosPageProps> = ({
   const reviewOrphanNames = React.useMemo(() => {
     const claimed = new Set<string>();
     supplierRatioProducts.forEach((product) => getAliasKeys(product.searchName).forEach((key) => claimed.add(key)));
-    const ignored = new Set(state.inventorySettings.ignoredLabels.map((item) => item.key));
-    return availableImportNames.filter((name) => {
-      const key = cleanImportName(name);
-      return !claimed.has(key) && !ignored.has(key);
-    });
-  }, [availableImportNames, state.inventorySettings.ignoredLabels, supplierRatioProducts]);
+    return availableImportNames.filter((name) => !claimed.has(cleanImportName(name)));
+  }, [availableImportNames, supplierRatioProducts]);
 
   // Colonnes de l'import non trouvées avec certitude : à faire désigner (jamais de lecture à zéro silencieuse).
   const inventoryInspection = React.useMemo(
@@ -549,7 +544,9 @@ const RatiosPage: React.FC<RatiosPageProps> = ({
   const [aiLoading, setAiLoading] = React.useState(false);
   const [aiError, setAiError] = React.useState<string | null>(null);
   const [aiInfo, setAiInfo] = React.useState<string | null>(null);
-  const [aiRows, setAiRows] = React.useState<AiSuggestionRow[]>([]);
+  // Libellé proposé par l'IA, par produit ; absent après une recherche = « aucun libellé trouvé ».
+  const [aiLabelByProductId, setAiLabelByProductId] = React.useState<Record<string, string>>({});
+  const [aiSearchedIds, setAiSearchedIds] = React.useState<string[]>([]);
 
   React.useEffect(() => {
     // Sans VITE_AI_TEST_USER_ID (production, autres comptes) : aucun appel, aucun bouton.
@@ -563,57 +560,46 @@ const RatiosPage: React.FC<RatiosPageProps> = ({
 
   // Les suggestions appartiennent à un fournisseur et à un mois : on les écarte si l'un change.
   React.useEffect(() => {
-    setAiRows([]);
+    setAiLabelByProductId({});
+    setAiSearchedIds([]);
     setAiError(null);
     setAiInfo(null);
   }, [safeRatioTab, workMonthKey]);
 
-  const aiProductChoices = React.useMemo(() => {
-    const ids = new Set(reviewItems.filter((item) => item.kind === 'link').map((item) => item.productId));
-    return supplierRatioProducts
-      .filter((product) => ids.has(product.id))
-      .map((product) => ({ id: product.id, name: product.name || product.searchName }));
-  }, [reviewItems, supplierRatioProducts]);
-
   const runAiSuggestions = React.useCallback(async () => {
     setAiError(null);
     setAiInfo(null);
-    setAiRows([]);
-    // Seuls les libellés non retrouvés par les alias et les produits restant à relier partent à l'IA.
-    const labels = reviewOrphanNames;
-    const aiSource = supplierRatioProducts.filter((product) => aiProductChoices.some((choice) => choice.id === product.id));
-    if (labels.length === 0 || aiSource.length === 0) {
-      setAiInfo('Aucun libellé non lié ou aucun produit à relier : rien à proposer.');
+    setAiLabelByProductId({});
+    setAiSearchedIds([]);
+    // Sens unique : chaque produit « à revoir » cherche son libellé parmi ceux de l'inventaire
+    // (libellés déjà liés à un produit exclus). Jamais l'inverse.
+    const reviewIds = new Set(reviewItems.filter((item) => item.kind === 'link').map((item) => item.productId));
+    const aiSource = supplierRatioProducts.filter((product) => reviewIds.has(product.id));
+    if (reviewOrphanNames.length === 0 || aiSource.length === 0) {
+      setAiInfo('Aucun produit à revoir ou aucun libellé disponible : rien à chercher.');
       return;
     }
+    const expectedByProductId = new Map(
+      reviewItems.flatMap((item) => (item.kind === 'link' ? [[item.productId, item.expectedName] as const] : [])),
+    );
     const { aiProducts, idByRef } = buildAiProducts(aiSource.map((product) => ({
       id: product.id,
       name: product.name || product.searchName,
+      expectedName: expectedByProductId.get(product.id) ?? product.searchName,
       packagingUnit: product.packagingUnit,
       packaging: product.packaging,
     })));
 
     setAiLoading(true);
     try {
-      const suggestions = await requestAiSuggestions(labels, aiProducts);
-      const kgKeys = new Set(
-        readImportRows(workMonthCsv).filter((row) => /kg|kilo/.test(row.stockUnit)).map((row) => row.key),
-      );
-      const rows = suggestions.flatMap((suggestion): AiSuggestionRow[] => {
+      const suggestions = await requestAiSuggestions(aiProducts, reviewOrphanNames);
+      const found: Record<string, string> = {};
+      suggestions.forEach((suggestion) => {
         const productId = idByRef.get(suggestion.productRef);
-        const product = aiSource.find((candidate) => candidate.id === productId);
-        if (!productId || !product) return [];
-        return [{
-          ...suggestion,
-          productId,
-          productName: product.name || product.searchName,
-          divisorApplicable: suggestion.divisor !== null
-            && kgKeys.has(cleanImportName(suggestion.label))
-            && !(Number(product.importDivisor) > 0),
-        }];
+        if (productId) found[productId] = suggestion.label;
       });
-      setAiRows(rows);
-      setAiInfo(rows.length === 0 ? "L'IA n'a trouvé aucune correspondance sûre." : null);
+      setAiLabelByProductId(found);
+      setAiSearchedIds(aiSource.map((product) => product.id));
     } catch (error) {
       setAiError(error instanceof AiSuggestionError
         ? error.message
@@ -621,18 +607,17 @@ const RatiosPage: React.FC<RatiosPageProps> = ({
     } finally {
       setAiLoading(false);
     }
-  }, [aiProductChoices, reviewOrphanNames, supplierRatioProducts, workMonthCsv]);
+  }, [reviewItems, reviewOrphanNames, supplierRatioProducts]);
 
   // Même chemin que « C'est celui-ci » : le libellé rejoint searchName, donc il sera retrouvé sans IA.
-  const acceptAiSuggestion = React.useCallback((row: AiSuggestionRow, productId: string, applyDivisor: boolean) => {
-    state.addRatioAlias(productId, row.label);
-    if (applyDivisor && row.divisor !== null) state.setRatioProductDivisor(productId, row.divisor);
-    setAiRows((prev) => prev.filter((candidate) => candidate.label !== row.label));
-  }, [state.addRatioAlias, state.setRatioProductDivisor]);
-
-  const rejectAiSuggestion = React.useCallback((label: string) => {
-    setAiRows((prev) => prev.filter((candidate) => candidate.label !== label));
-  }, []);
+  const acceptAiSuggestion = React.useCallback((productId: string, label: string) => {
+    state.addRatioAlias(productId, label);
+    setAiLabelByProductId((prev) => {
+      const next = { ...prev };
+      delete next[productId];
+      return next;
+    });
+  }, [state.addRatioAlias]);
 
   React.useEffect(() => {
     setDisplayMonthKey(workMonthKey);
@@ -776,6 +761,15 @@ const RatiosPage: React.FC<RatiosPageProps> = ({
           onConfirmAlias={state.addRatioAlias}
           onNoMovement={state.markRatioProductNoMovement}
           onSetDivisor={state.setRatioProductDivisor}
+          ai={aiAllowed ? {
+            loading: aiLoading,
+            error: aiError,
+            info: aiInfo,
+            labelByProductId: aiLabelByProductId,
+            searchedIds: aiSearchedIds,
+            onRun: () => { void runAiSuggestions(); },
+            onAccept: acceptAiSuggestion,
+          } : undefined}
         />
 
         {inventoryInspection && (
@@ -785,25 +779,7 @@ const RatiosPage: React.FC<RatiosPageProps> = ({
             header={inventoryInspection.layout.header}
             missingRoles={inventoryInspection.layout.missing}
             sampleRows={inventoryInspection.sampleRows}
-            unlinkedLabels={reviewOrphanNames}
-            ignoredLabels={state.inventorySettings.ignoredLabels}
             onConfirmColumns={state.confirmInventoryColumns}
-            onIgnoreLabel={state.ignoreImportLabel}
-            onReactivateLabel={state.reactivateImportLabel}
-          />
-        )}
-
-        {aiAllowed && (
-          <AiSuggestionsPanel
-            canEdit={canEdit}
-            loading={aiLoading}
-            error={aiError}
-            info={aiInfo}
-            rows={aiRows}
-            productChoices={aiProductChoices}
-            onRun={() => { void runAiSuggestions(); }}
-            onAccept={acceptAiSuggestion}
-            onReject={rejectAiSuggestion}
           />
         )}
 

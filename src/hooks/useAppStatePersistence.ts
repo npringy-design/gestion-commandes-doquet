@@ -36,9 +36,6 @@ import {
 } from './ratioProductPersistenceModel';
 import {
   buildInventorySettingsRows,
-  createIgnoredLabelTombstone,
-  getIgnoredLabelStateKey,
-  IGNORED_LABEL_KEY_PREFIX,
   type InventorySettings,
 } from './inventorySettingsModel';
 
@@ -260,8 +257,8 @@ export const useAppStatePersistence = ({
       || previousOrder.some((productId, index) => productId !== currentOrder[index]);
     if (orderChanged) persistAppState(RATIO_PRODUCT_ORDER_KEY, currentOrder, 300);
   }, [isHydratingFromCloud, persistAppState, products, supabaseLoaded]);
-  // Réglages d'import inventaire : une ligne app_state par élément (jamais un bloc global),
-  // seules les lignes modifiées sont écrites ; un libellé réactivé laisse un marqueur de suppression.
+  // Colonnes d'import confirmées : une ligne app_state par rôle (jamais un bloc global),
+  // seules les lignes modifiées sont écrites.
   useEffect(() => {
     const current = new Map(
       Array.from(buildInventorySettingsRows(inventorySettings)).map(([key, value]) => [key, stableStringify(value)]),
@@ -273,11 +270,6 @@ export const useAppStatePersistence = ({
     const rows = buildInventorySettingsRows(inventorySettings);
     rows.forEach((value, key) => {
       if (previous.get(key) !== current.get(key)) persistAppState(key, value, 300);
-    });
-    previous.forEach((_signature, key) => {
-      if (current.has(key) || !key.startsWith(IGNORED_LABEL_KEY_PREFIX)) return;
-      const labelKey = decodeURIComponent(key.slice(IGNORED_LABEL_KEY_PREFIX.length));
-      persistAppState(getIgnoredLabelStateKey(labelKey), createIgnoredLabelTombstone(labelKey), 0);
     });
   }, [inventorySettings, isHydratingFromCloud, persistAppState, supabaseLoaded]);
   useEffect(() => { persistAppState('prepItems', prepItems); }, [persistAppState, prepItems]);

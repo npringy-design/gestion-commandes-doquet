@@ -1,6 +1,7 @@
 // =============================================================
 // utils/aiLinkSuggestions.ts
-// Aide IA au rapprochement (test réservé à un compte) : prépare les lots envoyés à
+// Aide IA au rapprochement (test réservé à un compte) : pour chaque produit « à revoir », cherche
+// son libellé parmi ceux de l'inventaire (jamais l'inverse). Prépare les lots envoyés à
 // l'Edge Function suggest-ratio-links et lit ses réponses. Aucune liaison n'est
 // faite ici : l'application d'une suggestion passe par le clic de l'utilisateur et
 // par le même chemin que « C'est celui-ci » (ajout du libellé à searchName).
@@ -9,21 +10,21 @@
 import { supabase } from '../lib/supabaseClient';
 
 export const AI_SUGGEST_FUNCTION = 'suggest-ratio-links';
-export const AI_BATCH_SIZE = 100;
-export const AI_MAX_PRODUCTS = 300;
+export const AI_BATCH_SIZE = 25;
+export const AI_MAX_LABELS = 600;
 const AI_CALL_TIMEOUT_MS = 55_000;
 
 export interface AiProductInput {
   ref: string;
   name: string;
+  expectedName: string;
   packaging: string;
 }
 
+// Le serveur ne renvoie que les correspondances certaines (confiance haute).
 export interface AiSuggestion {
-  label: string;
   productRef: string;
-  confidence: 'high' | 'medium' | 'low';
-  divisor: number | null;
+  label: string;
 }
 
 export class AiSuggestionError extends Error {
@@ -50,15 +51,15 @@ export const splitIntoBatches = <T,>(items: T[], size: number = AI_BATCH_SIZE): 
 
 // Références locales (P1, P2…) : aucun identifiant interne ne quitte l'application.
 export const buildAiProducts = (
-  products: Array<{ id: string; name: string; packagingUnit?: string; packaging?: number }>,
+  products: Array<{ id: string; name: string; expectedName: string; packagingUnit?: string; packaging?: number }>,
 ): { aiProducts: AiProductInput[]; idByRef: Map<string, string> } => {
   const idByRef = new Map<string, string>();
-  const aiProducts = products.slice(0, AI_MAX_PRODUCTS).map((product, index) => {
+  const aiProducts = products.map((product, index) => {
     const ref = `P${index + 1}`;
     idByRef.set(ref, product.id);
     const packaging = product.packagingUnit?.trim()
       || (Number(product.packaging) > 1 ? `conditionnement x ${product.packaging}` : '');
-    return { ref, name: product.name, packaging };
+    return { ref, name: product.name, expectedName: product.expectedName, packaging };
   });
   return { aiProducts, idByRef };
 };
@@ -106,13 +107,19 @@ export const checkAiSuggestionsAllowed = async (): Promise<boolean> => {
 };
 
 export const requestAiSuggestions = async (
-  labels: string[],
   products: AiProductInput[],
+  labels: string[],
 ): Promise<AiSuggestion[]> => {
+  if (labels.length > AI_MAX_LABELS) {
+    throw new AiSuggestionError(
+      'too_many_labels',
+      `L'inventaire contient trop de libellés pour l'IA (${labels.length}, maximum ${AI_MAX_LABELS}). La liaison manuelle reste disponible.`,
+    );
+  }
   const all: AiSuggestion[] = [];
-  // Lots de 100 libellés maximum, traités l'un après l'autre.
-  for (const batch of splitIntoBatches(labels)) {
-    const { data, error } = await invokeWithTimeout({ labels: batch, products });
+  // Lots de 25 produits maximum, chacun avec la liste complète des libellés, l'un après l'autre.
+  for (const batch of splitIntoBatches(products)) {
+    const { data, error } = await invokeWithTimeout({ products: batch, labels });
     if (error) throw await readFailureMessage(error);
     const suggestions = (data as { suggestions?: AiSuggestion[] } | null)?.suggestions;
     if (!Array.isArray(suggestions)) {

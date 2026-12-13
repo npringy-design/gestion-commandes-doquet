@@ -5,15 +5,16 @@ production tant que le test n'est pas validé.
 
 ## Principe
 
-Pour les libellés d'inventaire **non retrouvés par le mécanisme d'alias** (`searchName`),
-un bouton « Suggestions IA » propose un produit de la trame, un niveau de confiance et,
-si déductible, un diviseur kg → unité. Rien n'est lié sans clic.
+Sens unique : pour chaque produit de la trame « à revoir » (bloc « À confirmer après l'import »),
+le bouton « Chercher avec l'IA » cherche son libellé **parmi ceux de l'inventaire** (jamais l'inverse).
+Rien n'est lié sans clic.
 
-- ✓ : même chemin que « C'est celui-ci » (`addRatioAlias`) : le libellé est ajouté à
-  `searchName`, donc retrouvé le mois suivant sans IA. Le diviseur proposé n'est appliqué
-  que si l'import est au kilo et que le produit n'a pas de diviseur (case décochable).
-- ✗ : la suggestion est écartée (rien n'est mémorisé).
-- Liste déroulante : lier le libellé à un autre produit à relier.
+- Un libellé trouvé s'affiche comme un candidat de plus dans la carte du produit, en premier, marqué
+  « IA », avec le même bouton « C'est celui-ci » (`addRatioAlias` : le libellé est ajouté à
+  `searchName`, donc retrouvé le mois suivant sans IA). Aucun panneau séparé.
+- Règles : conditionnement, variante et contenance identiques, sinon la carte affiche
+  « Aucun libellé trouvé (IA) ». Seules les correspondances certaines (confiance haute) sont gardées.
+  Plus de diviseur proposé.
 - Échec, délai dépassé ou crédits épuisés : message clair, la liaison manuelle reste inchangée.
 
 ## Architecture
@@ -22,12 +23,12 @@ si déductible, un diviseur kg → unité. Rien n'est lié sans clic.
   - JWT vérifié auprès de Supabase Auth (401 sinon) ;
   - 403 pour tout utilisateur différent du secret `AI_TEST_USER_ID` ;
   - clé Anthropic dans le secret `ANTHROPIC_API_KEY`, jamais côté front ;
-  - modèle `claude-haiku-5-5`, délai de 40 s, 100 libellés maximum par appel ;
-  - reçoit uniquement libellés non liés + produits (référence locale `P1…`, nom,
-    conditionnement) : ni site, ni identifiant interne ;
-  - réponse validée (libellés et références connus, une proposition par libellé).
-- `src/utils/aiLinkSuggestions.ts` : lots de 100 libellés envoyés l'un après l'autre.
-- `src/components/AiSuggestionsPanel.tsx` + `RatiosPage.tsx` : panneau visible seulement si
+  - modèle `claude-sonnet-5-5`, délai de 40 s, 25 produits et 600 libellés maximum par appel ;
+  - reçoit uniquement des produits à revoir (référence locale `P1…`, noms, conditionnement) et
+    des libellés d'inventaire non liés : ni site, ni identifiant interne ;
+  - réponse validée (produit et libellé connus à l'identique, une proposition par produit).
+- `src/utils/aiLinkSuggestions.ts` : lots de 25 produits envoyés l'un après l'autre, avec la liste complète des libellés.
+- `RatiosReviewPanel.tsx` + `RatiosPage.tsx` : bouton visible seulement si
   `VITE_AI_TEST_USER_ID` est défini **et** égal à l'utilisateur connecté **et** si la fonction
   répond (sonde `whoami`, sans appel Anthropic). Sans la variable : aucun bouton, aucun appel.
 - `api/ai-assistant.ts` n'est pas modifié ; les autres utilisateurs ne voient aucun changement.
@@ -45,4 +46,4 @@ si déductible, un diviseur kg → unité. Rien n'est lié sans clic.
 ## Retour arrière
 
 Supprimer la fonction `suggest-ratio-links` du projet TEST et la variable `VITE_AI_TEST_USER_ID` :
-le panneau disparaît, aucune donnée n'est modifiée par la fonction elle-même.
+le bouton disparaît, aucune donnée n'est modifiée par la fonction elle-même.

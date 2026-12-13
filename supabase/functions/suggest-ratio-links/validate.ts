@@ -1,14 +1,18 @@
 // Logique pure de la fonction suggest-ratio-links (sans API Deno) : validation de la
 // requête, construction du prompt, nettoyage de la réponse du modèle et classement
 // des erreurs. Testée par scripts/test-ai-ratio-suggestions.mjs.
+//
+// Sens de la recherche : on part de chaque produit de la trame « à revoir » et on cherche
+// son libellé parmi ceux de l'inventaire (jamais l'inverse).
 
-export const MAX_LABELS = 100;
-export const MAX_PRODUCTS = 300;
+export const MAX_LABELS = 600;
+export const MAX_PRODUCTS = 25;
 const MAX_TEXT_LENGTH = 200;
 
 export interface ProductInput {
   ref: string;
   name: string;
+  expectedName: string;
   packaging: string;
 }
 
@@ -17,13 +21,9 @@ export interface SuggestRequest {
   products: ProductInput[];
 }
 
-export type Confidence = 'high' | 'medium' | 'low';
-
 export interface Suggestion {
-  label: string;
   productRef: string;
-  confidence: Confidence;
-  divisor: number | null;
+  label: string;
 }
 
 export type ParsedRequest =
@@ -38,11 +38,11 @@ export const parseRequest = (body: unknown): ParsedRequest => {
   if (!body || typeof body !== 'object') return { ok: false, message: 'Requête invalide.' };
   const { labels, products } = body as { labels?: unknown; products?: unknown };
   if (!Array.isArray(labels) || !Array.isArray(products)) {
-    return { ok: false, message: 'Requête invalide : libellés et produits attendus.' };
+    return { ok: false, message: 'Requête invalide : produits et libellés attendus.' };
   }
 
   const cleanLabels = Array.from(new Set(labels.map(cleanText).filter(Boolean)));
-  if (cleanLabels.length === 0) return { ok: false, message: 'Aucun libellé à traiter.' };
+  if (cleanLabels.length === 0) return { ok: false, message: "Aucun libellé d'inventaire à parcourir." };
   if (cleanLabels.length > MAX_LABELS) {
     return { ok: false, message: `Trop de libellés (${MAX_LABELS} maximum par appel).` };
   }
@@ -51,44 +51,50 @@ export const parseRequest = (body: unknown): ParsedRequest => {
   const cleanProducts: ProductInput[] = [];
   for (const item of products) {
     if (!item || typeof item !== 'object') continue;
-    const { ref, name, packaging } = item as Record<string, unknown>;
+    const { ref, name, expectedName, packaging } = item as Record<string, unknown>;
     const cleanRef = cleanText(ref);
     const cleanName = cleanText(name);
     if (!cleanRef || !cleanName || seenRefs.has(cleanRef)) continue;
     seenRefs.add(cleanRef);
-    cleanProducts.push({ ref: cleanRef, name: cleanName, packaging: cleanText(packaging) });
+    cleanProducts.push({
+      ref: cleanRef,
+      name: cleanName,
+      expectedName: cleanText(expectedName),
+      packaging: cleanText(packaging),
+    });
   }
-  if (cleanProducts.length === 0) return { ok: false, message: 'Aucun produit de trame à comparer.' };
+  if (cleanProducts.length === 0) return { ok: false, message: 'Aucun produit à revoir.' };
   if (cleanProducts.length > MAX_PRODUCTS) {
-    return { ok: false, message: `Trop de produits (${MAX_PRODUCTS} maximum).` };
+    return { ok: false, message: `Trop de produits (${MAX_PRODUCTS} maximum par appel).` };
   }
 
   return { ok: true, value: { labels: cleanLabels, products: cleanProducts } };
 };
 
 export const SYSTEM_PROMPT = [
-  "Tu aides un restaurateur français à relier des libellés d'un export d'inventaire à des produits de sa trame de commande.",
-  "Pour chaque libellé, propose AU PLUS un produit de la liste, ou aucun si tu n'es pas raisonnablement sûr.",
-  'Règles :',
-  "- Ne propose jamais un produit dont la contenance ou le grammage diffère clairement (25 cl ≠ 100 cl, 1 kg ≠ 500 g).",
-  '- Ignore les mots d\'emballage (bouteille, bte, pet, vp, carton, colis, sachet…), les marques entre parenthèses et les codes.',
-  '- confidence : "high" si le même produit sans doute possible, "medium" si probable, "low" si incertain.',
-  '- divisor : poids en kilogrammes d\'UNE unité (ex : 150 g → 0.15), uniquement si le nom ou le conditionnement du produit l\'indique clairement ; sinon null.',
-  '- N\'invente aucun libellé ni aucune référence : utilise exactement ceux fournis.',
-  "Réponds uniquement en appelant l'outil submit_suggestions.",
+  "Tu aides un restaurateur français. Pour chaque produit de sa trame de commande, tu cherches son libellé exact dans la liste des libellés de son export d'inventaire.",
+  'Règles strictes :',
+  '- Réponds, pour chaque produit, par UN libellé de la liste ou par aucun. Ne propose jamais un libellé absent de la liste.',
+  "- Le libellé doit désigner exactement le même article : même conditionnement, même variante, même contenance ou grammage (25 cl ≠ 100 cl, 1 kg ≠ 500 g, nature ≠ aromatisé, bio ≠ non bio).",
+  '- Au moindre doute sur le conditionnement, la variante ou la contenance : aucun libellé.',
+  "- Ignore seulement les mots d'emballage (bouteille, bte, pet, vp, carton, colis, sachet…), les marques entre parenthèses et les codes.",
+  '- N\'invente rien : utilise exactement les références et les libellés fournis.',
+  "Réponds uniquement en appelant l'outil submit_suggestions, avec une entrée par produit pour lequel tu es certain ; les autres produits n'ont pas d'entrée.",
 ].join('\n');
 
 export const buildUserPrompt = ({ labels, products }: SuggestRequest): string => [
-  'Libellés de l\'inventaire à relier :',
-  ...labels.map((label, index) => `L${index + 1}. ${label}`),
+  "Produits de la trame à retrouver (référence | nom | nom attendu | conditionnement d'achat) :",
+  ...products.map((product) => (
+    `${product.ref} | ${product.name} | ${product.expectedName || '—'} | ${product.packaging || '—'}`
+  )),
   '',
-  'Produits de la trame (référence | nom | conditionnement d\'achat) :',
-  ...products.map((product) => `${product.ref} | ${product.name} | ${product.packaging || '—'}`),
+  "Libellés de l'inventaire (un par ligne) :",
+  ...labels,
 ].join('\n');
 
 export const SUGGESTIONS_TOOL = {
   name: 'submit_suggestions',
-  description: 'Renvoie les rapprochements proposés entre libellés d\'inventaire et produits.',
+  description: "Renvoie, pour chaque produit certain, le libellé d'inventaire correspondant.",
   input_schema: {
     type: 'object',
     properties: {
@@ -97,12 +103,10 @@ export const SUGGESTIONS_TOOL = {
         items: {
           type: 'object',
           properties: {
-            label: { type: 'string', description: 'Libellé exact fourni, sans le préfixe Ln.' },
-            product_ref: { type: 'string', description: 'Référence exacte du produit proposé.' },
-            confidence: { type: 'string', enum: ['high', 'medium', 'low'] },
-            divisor: { type: ['number', 'null'], description: 'Poids en kg d\'une unité, sinon null.' },
+            product_ref: { type: 'string', description: 'Référence exacte du produit.' },
+            label: { type: 'string', description: "Libellé exact de la liste d'inventaire." },
           },
-          required: ['label', 'product_ref', 'confidence'],
+          required: ['product_ref', 'label'],
         },
       },
     },
@@ -110,10 +114,9 @@ export const SUGGESTIONS_TOOL = {
   },
 } as const;
 
-const CONFIDENCES: ReadonlySet<string> = new Set(['high', 'medium', 'low']);
-
-// Garde uniquement les propositions cohérentes avec la requête : libellé et produit
-// connus, une seule proposition par libellé, diviseur plausible.
+// Ne garde que les propositions cohérentes avec la requête : produit et libellé connus
+// à l'identique, une seule proposition par produit. Le modèle ne renvoie que les cas
+// certains (confiance haute) ; tout le reste est « aucun libellé trouvé ».
 export const sanitizeSuggestions = (raw: unknown, request: SuggestRequest): Suggestion[] => {
   if (!Array.isArray(raw)) return [];
   const labels = new Set(request.labels);
@@ -123,15 +126,11 @@ export const sanitizeSuggestions = (raw: unknown, request: SuggestRequest): Sugg
 
   for (const item of raw) {
     if (!item || typeof item !== 'object') continue;
-    const { label, product_ref: productRef, confidence, divisor } = item as Record<string, unknown>;
+    const { product_ref: productRef, label } = item as Record<string, unknown>;
     if (typeof label !== 'string' || typeof productRef !== 'string') continue;
-    if (!labels.has(label) || !refs.has(productRef) || seen.has(label)) continue;
-    if (typeof confidence !== 'string' || !CONFIDENCES.has(confidence)) continue;
-    const numericDivisor = typeof divisor === 'number' && Number.isFinite(divisor) && divisor > 0 && divisor <= 50
-      ? divisor
-      : null;
-    seen.add(label);
-    result.push({ label, productRef, confidence: confidence as Confidence, divisor: numericDivisor });
+    if (!labels.has(label) || !refs.has(productRef) || seen.has(productRef)) continue;
+    seen.add(productRef);
+    result.push({ productRef, label });
   }
   return result;
 };

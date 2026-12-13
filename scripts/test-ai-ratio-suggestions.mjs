@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -33,18 +33,26 @@ try {
   writeFileSync(join(tempDir, 'client.mjs'), transpile(clientSource, 'aiLinkSuggestions.ts'), 'utf8');
   const client = await import(pathToFileURL(join(tempDir, 'client.mjs')).href);
 
-  // --- Validation de la requête ---------------------------------------------
+  // --- Validation de la requête (produits à revoir -> libellés d'inventaire) ---
   const products = [
-    { ref: 'P1', name: 'Nectar ananas', packaging: 'carton x 6' },
-    { ref: 'P2', name: 'Fuze Tea pêche 50 cl', packaging: '' },
+    { ref: 'P1', name: 'Nectar ananas', expectedName: 'Nectar ananas VP', packaging: 'carton x 6' },
+    { ref: 'P2', name: 'Fuze Tea pêche 50 cl', expectedName: '', packaging: '' },
   ];
   assert.equal(v.parseRequest(null).ok, false);
-  assert.equal(v.parseRequest({ labels: [], products }).ok, false, 'Sans libellé, rien à traiter');
-  assert.equal(v.parseRequest({ labels: ['a'], products: [] }).ok, false, 'Sans produit, rien à comparer');
+  assert.equal(v.parseRequest({ labels: [], products }).ok, false, 'Sans libellé, rien à parcourir');
+  assert.equal(v.parseRequest({ labels: ['a'], products: [] }).ok, false, 'Sans produit à revoir, rien à chercher');
   assert.equal(
-    v.parseRequest({ labels: Array.from({ length: 101 }, (_, i) => `libellé ${i}`), products }).ok,
+    v.parseRequest({ labels: Array.from({ length: 601 }, (_, i) => `libellé ${i}`), products }).ok,
     false,
-    'Plus de 100 libellés par appel est refusé',
+    'Plus de 600 libellés par appel est refusé',
+  );
+  assert.equal(
+    v.parseRequest({
+      labels: ['a'],
+      products: Array.from({ length: 26 }, (_, i) => ({ ref: `P${i}`, name: `Produit ${i}` })),
+    }).ok,
+    false,
+    'Plus de 25 produits par appel est refusé',
   );
   const ok = v.parseRequest({ labels: ['  Nectar   ananas VP ', 'Nectar ananas VP', 12], products });
   assert.equal(ok.ok, true);
@@ -55,25 +63,27 @@ try {
   });
   assert.deepEqual(
     Object.keys(withExtra.value.products[0]).sort(),
-    ['name', 'packaging', 'ref'],
-    'Seuls référence, nom et conditionnement sont retenus : ni identifiant interne ni site',
+    ['expectedName', 'name', 'packaging', 'ref'],
+    'Seuls référence, noms et conditionnement sont retenus : ni identifiant interne ni site',
   );
 
   // --- Nettoyage de la réponse du modèle ------------------------------------
   const request = { labels: ['Nectar ananas VP', 'Fuze Tea 25 cl'], products };
   const clean = v.sanitizeSuggestions([
-    { label: 'Nectar ananas VP', product_ref: 'P1', confidence: 'high', divisor: 0.15 },
-    { label: 'Nectar ananas VP', product_ref: 'P2', confidence: 'high' },
-    { label: 'Libellé inventé', product_ref: 'P1', confidence: 'high' },
-    { label: 'Fuze Tea 25 cl', product_ref: 'P9', confidence: 'high' },
-    { label: 'Fuze Tea 25 cl', product_ref: 'P2', confidence: 'certain' },
-    { label: 'Fuze Tea 25 cl', product_ref: 'P2', confidence: 'low', divisor: -3 },
+    { product_ref: 'P1', label: 'Nectar ananas VP', divisor: 0.15, confidence: 'low' },
+    { product_ref: 'P1', label: 'Fuze Tea 25 cl' },
+    { product_ref: 'P2', label: 'Libellé inventé' },
+    { product_ref: 'P9', label: 'Fuze Tea 25 cl' },
+    { product_ref: 'P2', label: 'Fuze Tea 25 cl' },
   ], request);
-  assert.deepEqual(clean.map(s => [s.label, s.productRef, s.confidence, s.divisor]), [
-    ['Nectar ananas VP', 'P1', 'high', 0.15],
-    ['Fuze Tea 25 cl', 'P2', 'low', null],
-  ], 'Libellés/références inconnus, doublons, confiances et diviseurs invalides sont écartés');
-  assert.deepEqual(v.sanitizeSuggestions('n\'importe quoi', request), []);
+  assert.deepEqual(clean, [
+    { productRef: 'P1', label: 'Nectar ananas VP' },
+    { productRef: 'P2', label: 'Fuze Tea 25 cl' },
+  ], 'Libellé inventé, référence inconnue et doublon par produit écartés ; ni diviseur ni confiance renvoyés');
+  assert.deepEqual(v.sanitizeSuggestions("n'importe quoi", request), []);
+  assert.doesNotMatch(validateSource, /divisor/i, 'Le diviseur est retiré de la fonction IA');
+  assert.match(v.SYSTEM_PROMPT, /même conditionnement, même variante, même contenance/);
+  assert.match(v.SYSTEM_PROMPT, /aucun libellé/i, 'Au moindre doute : aucun libellé');
 
   // --- Erreurs ---------------------------------------------------------------
   assert.equal(v.classifyAnthropicFailure(400, '{"message":"Your credit balance is too low"}'), 'credits');
@@ -83,15 +93,15 @@ try {
   assert.match(v.FAILURE_MESSAGES.timeout, /liaison manuelle reste disponible/);
 
   // --- Lots et références côté client ---------------------------------------
-  const labels = Array.from({ length: 250 }, (_, i) => `l${i}`);
-  assert.deepEqual(client.splitIntoBatches(labels).map(b => b.length), [100, 100, 50], 'Découpage en lots de 100 maximum');
+  const many = Array.from({ length: 60 }, (_, i) => `p${i}`);
+  assert.deepEqual(client.splitIntoBatches(many).map(b => b.length), [25, 25, 10], 'Lots de 25 produits maximum');
   const built = client.buildAiProducts([
-    { id: 'custom-1699-1', name: 'Nectar ananas', packagingUnit: 'carton x 6', packaging: 6 },
-    { id: 'custom-1699-2', name: 'Fuze Tea', packagingUnit: '', packaging: 12 },
+    { id: 'custom-1699-1', name: 'Nectar ananas', expectedName: 'Nectar ananas VP', packagingUnit: 'carton x 6', packaging: 6 },
+    { id: 'custom-1699-2', name: 'Fuze Tea', expectedName: 'Fuze Tea', packagingUnit: '', packaging: 12 },
   ]);
   assert.deepEqual(built.aiProducts, [
-    { ref: 'P1', name: 'Nectar ananas', packaging: 'carton x 6' },
-    { ref: 'P2', name: 'Fuze Tea', packaging: 'conditionnement x 12' },
+    { ref: 'P1', name: 'Nectar ananas', expectedName: 'Nectar ananas VP', packaging: 'carton x 6' },
+    { ref: 'P2', name: 'Fuze Tea', expectedName: 'Fuze Tea', packaging: 'conditionnement x 12' },
   ]);
   assert.equal(built.idByRef.get('P2'), 'custom-1699-2');
   assert.equal(client.isAiTestUser('u1'), false, 'Sans VITE_AI_TEST_USER_ID la fonctionnalité est éteinte');
@@ -105,36 +115,40 @@ try {
   assert.match(indexSource, /return json\(403,/, 'Un autre utilisateur reçoit 403');
   assert.match(indexSource, /Deno\.env\.get\('AI_TEST_USER_ID'\)/);
   assert.match(indexSource, /Deno\.env\.get\('ANTHROPIC_API_KEY'\)/);
-  assert.match(indexSource, /claude-haiku-5-5/);
+  assert.match(indexSource, /claude-sonnet-5-5/);
   assert.match(indexSource, /AbortController/, 'Un délai maximal est prévu côté fonction');
   assert.doesNotMatch(indexSource, /sk-ant-/, 'Aucune clé en dur');
   assert.match(read('supabase', 'config.toml'), /\[functions\.suggest-ratio-links\]\s*verify_jwt = true/);
 
-  const frontFiles = ['src/utils/aiLinkSuggestions.ts', 'src/components/AiSuggestionsPanel.tsx', 'src/pages/RatiosPage.tsx']
+  const frontFiles = ['src/utils/aiLinkSuggestions.ts', 'src/components/RatiosReviewPanel.tsx', 'src/pages/RatiosPage.tsx']
     .map(file => read(...file.split('/')));
   frontFiles.forEach(source => {
     assert.doesNotMatch(source, /ANTHROPIC_API_KEY|api\.anthropic\.com|sk-ant-/, 'Aucune clé ni appel Anthropic côté front');
   });
   const page = read('src', 'pages', 'RatiosPage.tsx');
-  assert.match(page, /\{aiAllowed && \(\s*<AiSuggestionsPanel/, 'Le panneau n’apparaît que pour le compte autorisé');
+  assert.match(page, /ai=\{aiAllowed \? \{/, 'La recherche IA n’apparaît que pour le compte autorisé');
+  assert.equal(existsSync(join(root, 'src', 'components', 'AiSuggestionsPanel.tsx')), false, 'Plus de panneau IA séparé');
   assert.match(
     page,
-    /acceptAiSuggestion[\s\S]{0,300}state\.addRatioAlias\(productId, row\.label\)/,
+    /acceptAiSuggestion[\s\S]{0,300}state\.addRatioAlias\(productId, label\)/,
     'Valider une suggestion passe par addRatioAlias, comme « C’est celui-ci »',
   );
   assert.doesNotMatch(
     page.slice(page.indexOf('const runAiSuggestions'), page.indexOf('const acceptAiSuggestion')),
     /addRatioAlias|setProducts/,
-    'Lancer l’analyse ne lie jamais rien',
+    'Lancer la recherche ne lie jamais rien',
   );
-  assert.match(page, /const labels = reviewOrphanNames;/, 'Seuls les libellés non retrouvés par alias sont envoyés');
+  assert.match(page, /requestAiSuggestions\(aiProducts, reviewOrphanNames\)/, 'Sens unique : produits à revoir -> libellés');
+  const reviewPanel = read('src', 'components', 'RatiosReviewPanel.tsx');
+  assert.match(reviewPanel, /Aucun libellé trouvé \(IA\)/);
+  assert.match(reviewPanel, />\s*IA\s*</, 'Le candidat IA est marqué « IA »');
   assert.equal(
     /ai-assistant/.test(read('src', 'utils', 'aiLinkSuggestions.ts')),
     false,
     'api/ai-assistant.ts n’est pas utilisé',
   );
 
-  console.log('Suggestions IA OK : validation, lots de 100, réponses nettoyées, erreurs claires, accès restreint, liaison au clic.');
+  console.log('Suggestions IA OK : produits -> libellés, lots de 25, réponses nettoyées, erreurs claires, accès restreint, liaison au clic.');
 } finally {
   rmSync(tempDir, { recursive: true, force: true });
 }
