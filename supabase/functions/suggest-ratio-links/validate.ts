@@ -73,11 +73,16 @@ export const parseRequest = (body: unknown): ParsedRequest => {
 
 export const SYSTEM_PROMPT = [
   "Tu aides un restaurateur français. Pour chaque produit de sa trame de commande, tu cherches son libellé exact dans la liste des libellés de son export d'inventaire.",
-  'Règles strictes :',
+  'Règles :',
   '- Réponds, pour chaque produit, par UN libellé de la liste ou par aucun. Ne propose jamais un libellé absent de la liste.',
-  "- Le libellé doit désigner exactement le même article : même conditionnement, même variante, même contenance ou grammage (25 cl ≠ 100 cl, 1 kg ≠ 500 g, nature ≠ aromatisé, bio ≠ non bio).",
-  '- Au moindre doute sur le conditionnement, la variante ou la contenance : aucun libellé.',
-  "- Ignore seulement les mots d'emballage (bouteille, bte, pet, vp, carton, colis, sachet…), les marques entre parenthèses et les codes.",
+  "- Refuse UNIQUEMENT quand une information du libellé CONTREDIT le produit : grammage ou contenance différents (25 cl ≠ 100 cl, 250 g ≠ 500 g), autre variante ou saveur (nature ≠ aromatisé, noisette ≠ cannelle, bio ≠ non bio), autre conditionnement (canette ≠ verre).",
+  "- Une information ABSENTE du libellé (pas de grammage, pas de marque, pas de conditionnement) n'est PAS une contradiction : accepte si le reste désigne bien le même produit.",
+  "- S'il y a plusieurs libellés possibles sans moyen de les départager, ou si le produit n'est pas clairement le même : aucun libellé.",
+  "- Ignore les mots d'emballage (bouteille, bte, pet, vp, carton, colis, sachet…), les marques entre parenthèses et les codes.",
+  'Exemples :',
+  '- Produit « Beurre doux plaque 250 g », libellé « Beurre doux » : OUI (le grammage est absent du libellé, ce n\'est pas une contradiction).',
+  '- Produit « Beurre doux plaque 250 g », libellé « Beurre doux 500g » : NON (grammage contradictoire).',
+  '- Produit « Sirop de cannelle 70 cl », libellé « Sirop noisette 70cl » : NON (autre saveur).',
   '- N\'invente rien : utilise exactement les références et les libellés fournis.',
   "Réponds uniquement en appelant l'outil submit_suggestions, avec une entrée par produit pour lequel tu es certain ; les autres produits n'ont pas d'entrée.",
 ].join('\n');

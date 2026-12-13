@@ -82,8 +82,11 @@ try {
   ], 'Libellé inventé, référence inconnue et doublon par produit écartés ; ni diviseur ni confiance renvoyés');
   assert.deepEqual(v.sanitizeSuggestions("n'importe quoi", request), []);
   assert.doesNotMatch(validateSource, /divisor/i, 'Le diviseur est retiré de la fonction IA');
-  assert.match(v.SYSTEM_PROMPT, /même conditionnement, même variante, même contenance/);
-  assert.match(v.SYSTEM_PROMPT, /aucun libellé/i, 'Au moindre doute : aucun libellé');
+  assert.match(v.SYSTEM_PROMPT, /UNIQUEMENT quand une information du libellé CONTREDIT/, 'Refus seulement sur contradiction');
+  assert.match(v.SYSTEM_PROMPT, /ABSENTE du libellé[^\n]*N'est pas une contradiction|ABSENTE du libellé[^\n]*PAS une contradiction/i, 'Information absente = pas une contradiction');
+  assert.match(v.SYSTEM_PROMPT, /Beurre doux plaque 250 g », libellé « Beurre doux » : OUI/);
+  assert.match(v.SYSTEM_PROMPT, /libellé « Beurre doux 500g » : NON/);
+  assert.match(v.SYSTEM_PROMPT, /Sirop de cannelle 70 cl », libellé « Sirop noisette 70cl » : NON/);
 
   // --- Erreurs ---------------------------------------------------------------
   assert.equal(v.classifyAnthropicFailure(400, '{"message":"Your credit balance is too low"}'), 'credits');
