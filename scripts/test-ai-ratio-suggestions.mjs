@@ -86,6 +86,12 @@ try {
   assert.match(v.SYSTEM_PROMPT, /ABSENTE du libellé[^\n]*N'est pas une contradiction|ABSENTE du libellé[^\n]*PAS une contradiction/i, 'Information absente = pas une contradiction');
   assert.match(v.SYSTEM_PROMPT, /Beurre doux plaque 250 g », libellé « Beurre doux » : OUI/);
   assert.match(v.SYSTEM_PROMPT, /libellé « Beurre doux 500g » : NON/);
+  assert.match(v.SYSTEM_PROMPT, /bte = canette\/boîte, vp\/vc = verre, pet = plastique/, 'bte/vp/vc/pet indiquent le conditionnement');
+  assert.match(v.SYSTEM_PROMPT, /Ignore uniquement : carton, colis, sachet/);
+  assert.doesNotMatch(v.SYSTEM_PROMPT, /Ignore[^\n]*(bte|pet|vp|vc|bouteille)/, 'Les indicateurs de conditionnement ne sont plus ignorés');
+  assert.match(v.SYSTEM_PROMPT, /Coca cola VC bouteille 33 cl », libellé « Coca cola bte 33cl » : NON/);
+  const examplesAt = v.SYSTEM_PROMPT.indexOf('Exemples :');
+  assert.ok(v.SYSTEM_PROMPT.indexOf("N'invente rien") < examplesAt, 'La règle « n’invente rien » est hors de la liste des exemples');
   assert.match(v.SYSTEM_PROMPT, /Sirop de cannelle 70 cl », libellé « Sirop noisette 70cl » : NON/);
 
   // --- Erreurs ---------------------------------------------------------------

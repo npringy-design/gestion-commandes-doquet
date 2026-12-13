@@ -78,12 +78,14 @@ export const SYSTEM_PROMPT = [
   "- Refuse UNIQUEMENT quand une information du libellé CONTREDIT le produit : grammage ou contenance différents (25 cl ≠ 100 cl, 250 g ≠ 500 g), autre variante ou saveur (nature ≠ aromatisé, noisette ≠ cannelle, bio ≠ non bio), autre conditionnement (canette ≠ verre).",
   "- Une information ABSENTE du libellé (pas de grammage, pas de marque, pas de conditionnement) n'est PAS une contradiction : accepte si le reste désigne bien le même produit.",
   "- S'il y a plusieurs libellés possibles sans moyen de les départager, ou si le produit n'est pas clairement le même : aucun libellé.",
-  "- Ignore les mots d'emballage (bouteille, bte, pet, vp, carton, colis, sachet…), les marques entre parenthèses et les codes.",
+  "- Les abréviations bte, vp, vc, pet et le mot bouteille INDIQUENT le conditionnement : bte = canette/boîte, vp/vc = verre, pet = plastique. Elles comptent donc dans la comparaison (bte ≠ vp ≠ pet).",
+  "- Ignore uniquement : carton, colis, sachet, les marques entre parenthèses et les codes.",
+  "- N'invente rien : utilise exactement les références et les libellés fournis.",
   'Exemples :',
   '- Produit « Beurre doux plaque 250 g », libellé « Beurre doux » : OUI (le grammage est absent du libellé, ce n\'est pas une contradiction).',
   '- Produit « Beurre doux plaque 250 g », libellé « Beurre doux 500g » : NON (grammage contradictoire).',
   '- Produit « Sirop de cannelle 70 cl », libellé « Sirop noisette 70cl » : NON (autre saveur).',
-  '- N\'invente rien : utilise exactement les références et les libellés fournis.',
+  '- Produit « Coca cola VC bouteille 33 cl », libellé « Coca cola bte 33cl » : NON (canette ≠ verre).',
   "Réponds uniquement en appelant l'outil submit_suggestions, avec une entrée par produit pour lequel tu es certain ; les autres produits n'ont pas d'entrée.",
 ].join('\n');
 
