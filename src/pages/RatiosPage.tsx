@@ -473,10 +473,16 @@ const RatiosPage: React.FC<RatiosPageProps> = ({
 
   // Premier affichage : rapproche le mois de travail s'il n'a jamais été traité.
   // Le statut par produit sert de marqueur, donc rien n'est relancé à chaque affichage.
+  // Tous les fournisseurs du site sont traités, chacun sur son propre mois de travail.
+  const supplierTabIds = supplierTabs.map(tab => tab.id).join('|');
   React.useEffect(() => {
-    if (!canEdit || !state.supabaseLoaded || !workMonthCsv) return;
-    state.reconcileRatioMonth(workMonthKey, { supplierId: safeRatioTab, onlyMissing: true });
-  }, [canEdit, safeRatioTab, state.reconcileRatioMonth, state.supabaseLoaded, workMonthCsv, workMonthKey]);
+    if (!canEdit || !state.supabaseLoaded) return;
+    supplierTabIds.split('|').filter(Boolean).forEach((supplierId) => {
+      const month = String(state.getRatioWorkMonthForSupplier(supplierId));
+      if (!state.detailedInventory[month]) return;
+      state.reconcileRatioMonth(month, { supplierId, onlyMissing: true });
+    });
+  }, [canEdit, state.detailedInventory, state.getRatioWorkMonthForSupplier, state.reconcileRatioMonth, state.supabaseLoaded, supplierTabIds]);
 
   const reviewItems = React.useMemo<RatioReviewItem[]>(() => {
     if (!workMonthCsv) return [];

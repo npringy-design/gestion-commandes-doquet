@@ -61,6 +61,21 @@ const hasSalesEvidence = (product: ReconcilableProduct): boolean => {
   ));
 };
 
+// Produit déjà lié à un nom d'import un mois précédent (ventes ou statut de liaison).
+const wasLinkedBefore = (product: ReconcilableProduct, month: string): boolean =>
+  hasSalesEvidence(product)
+  || Object.entries(product.ratioImportLinks ?? {}).some(([linkMonth, link]) => (
+    linkMonth !== month && (link.status === 'ok' || link.status === 'auto')
+  ));
+
+// Un statut posé par le rapprochement automatique est recalculé ; seuls les choix
+// de l'utilisateur (« Pas vendu ce mois », confirmations) sont conservés.
+const needsReconcile = (link: RatioImportLink | undefined): boolean =>
+  !link || link.status === 'unlinked' || (link.status === 'noMovement' && !link.manual);
+
+const sameLink = (a: RatioImportLink | undefined, b: RatioImportLink | undefined): boolean =>
+  a?.status === b?.status && a?.alias === b?.alias && a?.manual === b?.manual;
+
 const hasDivisor = (product: ReconcilableProduct): boolean =>
   product.importDivisor !== '' && product.importDivisor !== undefined && Number(product.importDivisor) > 0;
 
@@ -213,7 +228,7 @@ export const reconcileRatioProducts = <P extends ReconcilableProduct>(
     isProductOpen(product)
     && (!supplierId || String(product.supplierId || 'doquet') === supplierId)
     && (!productIds || productIds.has(product.id))
-    && (!onlyMissing || !product.ratioImportLinks?.[month])
+    && (!onlyMissing || needsReconcile(product.ratioImportLinks?.[month]))
     && parseAliases(product.searchName).length > 0
   ));
   if (targets.length === 0 || !csvByMonth[month]) return products;
@@ -246,6 +261,14 @@ export const reconcileRatioProducts = <P extends ReconcilableProduct>(
   });
 
   const updates = new Map<string, P>();
+  // N'enregistre une mise à jour que si elle change réellement le produit : un
+  // mois déjà à jour ne provoque ni écriture ni nouveau rendu.
+  const commit = (original: P, updated: P) => {
+    const unchanged = updated.searchName === original.searchName
+      && updated.importDivisor === original.importDivisor
+      && sameLink(original.ratioImportLinks?.[month], updated.ratioImportLinks?.[month]);
+    if (!unchanged) updates.set(original.id, updated);
+  };
   targets.forEach((product) => {
     const plan = plans.get(product.id);
     if (!plan) return;
@@ -257,7 +280,7 @@ export const reconcileRatioProducts = <P extends ReconcilableProduct>(
       const keepAuto = previous?.status === 'auto'
         && previous.alias !== undefined
         && cleanImportName(previous.alias) === cleanImportName(presentAlias ?? '');
-      updates.set(product.id, applyDivisorResolution(
+      commit(product, applyDivisorResolution(
         product,
         month,
         keepAuto ? 'auto' : 'ok',
@@ -268,14 +291,17 @@ export const reconcileRatioProducts = <P extends ReconcilableProduct>(
     }
 
     const { same, near, similar } = plan.candidates;
-    const isUnique = same.length === 1
+    // Liaison automatique réservée aux renommages : le produit doit avoir déjà été
+    // lié. Une première liaison (produit venu de la trame) est toujours proposée.
+    const isUnique = wasLinkedBefore(product, month)
+      && same.length === 1
       && near.length === 0
       && candidateUsage.get(cleanImportName(same[0])) === 1;
 
     if (isUnique) {
       const alias = same[0];
       const searchName = addAlias(product.searchName, alias);
-      updates.set(product.id, applyDivisorResolution(
+      commit(product, applyDivisorResolution(
         product,
         month,
         'auto',
@@ -286,13 +312,12 @@ export const reconcileRatioProducts = <P extends ReconcilableProduct>(
       return;
     }
 
-    if (same.length + near.length + similar.length > 0) {
-      updates.set(product.id, withLink(product, month, { status: 'toConfirm' }));
-      return;
-    }
-
-    updates.set(product.id, withLink(product, month, {
-      status: hasSalesEvidence(product) ? 'noMovement' : 'unlinked',
+    // Aucun produit n'est laissé non lié en silence : sans nom proche, il entre
+    // quand même dans la revue, sauf s'il a déjà été lié un mois précédent
+    // (alors « aucun mouvement »).
+    const hasProposal = same.length + near.length + similar.length > 0;
+    commit(product, withLink(product, month, {
+      status: hasProposal || !wasLinkedBefore(product, month) ? 'toConfirm' : 'noMovement',
     }));
   });
 
@@ -321,7 +346,7 @@ export const confirmRatioAlias = <P extends ReconcilableProduct>(
 
 // « Pas vendu ce mois » : vente à 0, sans alerte.
 export const markRatioNoMovement = <P extends ReconcilableProduct>(product: P, month: string): P =>
-  withLink(product, month, { status: 'noMovement' });
+  withLink(product, month, { status: 'noMovement', manual: true });
 
 export const confirmRatioDivisor = <P extends ReconcilableProduct>(
   product: P,

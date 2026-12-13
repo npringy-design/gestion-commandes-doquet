@@ -60,27 +60,14 @@ export const getNameWords = (value: string): string[] =>
 
 export type CandidateMatch = 'same' | 'grammageDiffers' | 'none';
 
-// Tous les mots du nom le plus court doivent figurer dans le plus long.
-export const compareImportNames = (aliasName: string, candidateName: string): CandidateMatch => {
-  const aliasWords = new Set(getNameWords(aliasName));
-  const candidateWords = new Set(getNameWords(candidateName));
-  if (aliasWords.size === 0 || candidateWords.size === 0) return 'none';
-
-  const [shorter, longer] = aliasWords.size <= candidateWords.size
-    ? [aliasWords, candidateWords]
-    : [candidateWords, aliasWords];
-  const isSubset = Array.from(shorter).every((word) => longer.has(word));
-  if (!isSubset) return 'none';
-
-  return getNameGrammage(aliasName) === getNameGrammage(candidateName) ? 'same' : 'grammageDiffers';
-};
-
-// Mots d'emballage ou de conditionnement, sans valeur pour reconnaître un produit.
+// Mots d'emballage et de format, sans valeur pour reconnaître un produit.
 const GENERIC_WORDS = new Set([
   'bouteille', 'bouteilles', 'bte', 'btl', 'pet', 'vp', 'vc', 'vr', 'fut', 'canette',
-  'pot', 'carton', 'piece', 'pieces', 'sachet', 'boite', 'bac', 'sac', 'x', 'kg', 'g', 'l', 'cl',
+  'pot', 'carton', 'cartons', 'colis', 'piece', 'pieces', 'sachet', 'sachets',
+  'barquette', 'barquettes', 'seau', 'poche', 'boite', 'bac', 'sac', 'x', 'kg', 'g', 'l', 'cl',
 ]);
 
+// Mots significatifs : sans grammage, mots vides ni mots d'emballage, sans doublon.
 const significantWords = (value: string): string[] =>
   Array.from(new Set(getNameWords(value).filter((word) => !GENERIC_WORDS.has(word))));
 
@@ -91,24 +78,60 @@ const wordBag = (words: string[]): Set<string> => {
   return bag;
 };
 
+// Tous les mots significatifs du nom le plus court figurent dans le plus long.
+export const compareImportNames = (aliasName: string, candidateName: string): CandidateMatch => {
+  const aliasWords = significantWords(aliasName);
+  const candidateWords = significantWords(candidateName);
+  if (aliasWords.length === 0 || candidateWords.length === 0) return 'none';
+
+  const [shorter, longer] = aliasWords.length <= candidateWords.length
+    ? [aliasWords, candidateWords]
+    : [candidateWords, aliasWords];
+  const longerBag = wordBag(longer);
+  if (!shorter.every((word) => longerBag.has(word))) return 'none';
+
+  return getNameGrammage(aliasName) === getNameGrammage(candidateName) ? 'same' : 'grammageDiffers';
+};
+
+// Marques : mots écrits en majuscules dans le libellé d'origine (GRANINI, TEISSEIRE).
+const getBrandWords = (value: string): Set<string> => new Set(
+  String(value || '')
+    .split(/\s+/)
+    .filter((token) => /^[A-ZÀ-Ý0-9'’-]{3,}$/.test(token) && /[A-ZÀ-Ý]/.test(token))
+    .map(cleanImportName)
+    .filter(Boolean),
+);
+
 export const MIN_SIMILARITY = 0.6;
 export const MIN_SHARED_WORDS = 2;
+const BRAND_BONUS = 0.5;
 
-// Proximité (0 à 1) de deux libellés, utilisée UNIQUEMENT pour proposer un
-// rapprochement à confirmer : elle ne déclenche jamais de liaison automatique.
+// Score de proposition pour une première liaison (0 = écarté). Nombre de mots
+// significatifs communs, plus un bonus par marque commune. Un grammage connu des
+// deux côtés et différent écarte le candidat ; un grammage absent d'un côté (ou
+// une unité sans chiffre comme « PET L ») ne l'écarte pas. Ne déclenche jamais
+// de liaison automatique.
 export const getNameSimilarity = (aName: string, bName: string): number => {
+  const grammageA = getNameGrammage(aName);
+  const grammageB = getNameGrammage(bName);
+  if (grammageA && grammageB && grammageA !== grammageB) return 0;
+
   const a = significantWords(aName);
   const b = significantWords(bName);
   if (a.length === 0 || b.length === 0) return 0;
 
   const bagA = wordBag(a);
   const bagB = wordBag(b);
-  const sharedA = a.filter((word) => bagB.has(word)).length;
-  const sharedB = b.filter((word) => bagA.has(word)).length;
-  const scoreA = sharedA >= MIN_SHARED_WORDS ? sharedA / a.length : 0;
-  const scoreB = sharedB >= MIN_SHARED_WORDS ? sharedB / b.length : 0;
-  const score = Math.max(scoreA, scoreB);
-  return score >= MIN_SIMILARITY ? score : 0;
+  const sharedFromA = a.filter((word) => bagB.has(word));
+  const sharedFromB = b.filter((word) => bagA.has(word));
+  const shared = sharedFromA.length >= sharedFromB.length ? sharedFromA : sharedFromB;
+
+  if (shared.length < Math.min(MIN_SHARED_WORDS, a.length, b.length)) return 0;
+  if (shared.length / Math.min(a.length, b.length) < MIN_SIMILARITY) return 0;
+
+  const brands = new Set([...getBrandWords(aName), ...getBrandWords(bName)]);
+  const brandBonus = shared.filter((word) => brands.has(word)).length * BRAND_BONUS;
+  return shared.length + brandBonus;
 };
 
 export const parseAliases = (searchName: string | undefined): string[] =>

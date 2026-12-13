@@ -134,6 +134,11 @@ const RatiosReviewPanel: React.FC<RatiosReviewPanelProps> = ({
                     </button>
                   </div>
                 ))}
+                {item.candidates.length === 0 && (
+                  <p className="text-[11px] font-semibold text-[#8B6B54]">
+                    Aucun nom proche dans l'import : choisissez « Autre » ou « Pas vendu ce mois ».
+                  </p>
+                )}
                 <div className="flex flex-wrap gap-2 pt-1">
                   <button
                     type="button"

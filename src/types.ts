@@ -36,6 +36,8 @@ export type RatioImportLinkStatus =
 export interface RatioImportLink {
   status: RatioImportLinkStatus;
   alias?: string;
+  // Choix explicite de l'utilisateur : jamais recalculé par le rapprochement automatique.
+  manual?: boolean;
 }
 
 export interface Product {

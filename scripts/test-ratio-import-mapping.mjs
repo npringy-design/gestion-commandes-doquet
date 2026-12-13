@@ -133,7 +133,8 @@ try {
   assert.equal(names.compareImportNames('Entrecôte VBF pièce 300g', 'Entrecôte pièce 300g'), 'same');
   assert.equal(names.compareImportNames('Beurre doux', 'Crème fraîche'), 'none');
   assert.ok(names.getNameSimilarity('Fuze Tea pêche VC bouteille 25 cl', 'Fuzetea Pêche 25cl') > 0, 'Fuze tea / Fuzetea doit être proposé');
-  assert.ok(names.getNameSimilarity('Jus de pomme ABC bouteille 100 cl GRANINI', 'Jus pomme Granini VP bouteille 25cl') > 0);
+  assert.ok(names.getNameSimilarity('Jus de pomme ABC bouteille 100 cl GRANINI', 'Jus pomme Granini VP bouteille 100cl') > 0);
+  assert.equal(names.getNameSimilarity('Jus de pomme ABC bouteille 100 cl GRANINI', 'Jus pomme Granini VP bouteille 25cl'), 0, '100 cl et 25 cl sont deux produits');
   assert.equal(names.getNameSimilarity('Jus de pomme ABC bouteille 100 cl GRANINI', 'Jus orange pur jus 1L GRANINI'), 0, 'Deux mots communs sur quatre ne suffisent pas');
   assert.equal(names.getNameSimilarity('Bière blonde Brooklyn IPA', 'Crème fraîche épaisse'), 0);
   assert.equal(names.addAlias('Beurre doux', 'beurre DOUX'), 'Beurre doux', 'Un alias déjà présent n’est pas dupliqué');
@@ -222,7 +223,11 @@ try {
   assert.equal(byId.pain.ratioImportLinks.may.status, 'toConfirm', 'Un grammage différent n’est jamais lié automatiquement');
   assert.equal(byId.pain.searchName, 'Pain losange 45g', 'Aucun alias n’est ajouté avant confirmation');
   assert.equal(byId.vanished.ratioImportLinks.may.status, 'noMovement', 'Sans candidat, un produit connu passe en aucun mouvement');
-  assert.equal(byId.never.ratioImportLinks.may.status, 'unlinked', 'Sans historique, un produit sans candidat reste non lié');
+  assert.equal(
+    byId.never.ratioImportLinks.may.status,
+    'toConfirm',
+    'Sans historique ni candidat, le produit entre quand même dans la revue (jamais non lié en silence)',
+  );
   assert.equal(byId.frozen.ratioImportLinks, undefined, 'Un produit figé n’est pas touché');
   assert.equal(byId.moutarde.ratioImportLinks.may.status, 'auto', 'La destination de stock connue écarte les candidats d’un autre rayon');
   assert.equal(byId.moutarde.searchName, 'Moutarde || Moutarde forte');
@@ -231,13 +236,14 @@ try {
   const softCsv = [
     header,
     'Fuzetea Pêche 25cl;177;Réserve Soft;bouteille',
-    'Jus pomme Granini VP bouteille 25cl;44;Réserve Soft;bouteille',
+    'Jus pomme Granini VP bouteille 100cl;44;Réserve Soft;bouteille',
     'Crème fraîche;3;Cuisine;à la pièce',
   ].join('\n');
+  const allProposals = (candidates) => [...candidates.same, ...candidates.near, ...candidates.similar];
   const soft = matching.reconcileRatioProducts(
     [
-      makeProduct('fuze', 'Fuze Tea pêche VC bouteille 25 cl'),
-      makeProduct('pomme', 'Jus de pomme ABC bouteille 100 cl GRANINI'),
+      makeProduct('fuze', 'Fuze Tea pêche VC bouteille 25 cl', { salesHistory: {} }),
+      makeProduct('pomme', 'Jus de pomme ABC bouteille 100 cl GRANINI', { salesHistory: {} }),
       makeProduct('brooklyn', 'Bière blonde Brooklyn Defender IPA bouteille 33 cl', { salesHistory: {} }),
     ],
     { month: 'may', csvByMonth: { may: softCsv }, isProductOpen: () => true },
@@ -245,9 +251,77 @@ try {
   assert.equal(soft[0].ratioImportLinks.may.status, 'toConfirm', 'Un nom proche est proposé à confirmer');
   assert.equal(soft[0].searchName, 'Fuze Tea pêche VC bouteille 25 cl', 'Aucun alias n’est ajouté sans validation');
   assert.equal(soft[1].ratioImportLinks.may.status, 'toConfirm');
-  assert.equal(soft[2].ratioImportLinks.may.status, 'unlinked', 'Sans aucun nom proche, le produit reste non lié');
+  assert.equal(soft[2].ratioImportLinks.may.status, 'toConfirm', 'Sans aucun nom proche, le produit entre dans la revue');
+  assert.deepEqual(allProposals(matching.getImportCandidates(soft[2], 'may', soft, { may: softCsv })), []);
+
+  // Première liaison trame → inventaire (site hippo_thillois, onglet C10, janvier)
+  const janCsv = [
+    header,
+    'Nectar ananas bouteille 100 cl;4;Réserve Soft;bouteille',
+    'Jus orange nectar 100cl;6;Réserve Soft;bouteille',
+    'Jus pomme 100cl PET;9;Réserve Soft;bouteille',
+    'Jus pomme Granini VP bouteille 25cl;44;Réserve Soft;bouteille',
+    'Purée de fruits de la passion TEISSEIRE;2;Réserve Soft;bouteille',
+    'Fuzetea Pêche 25cl;177;Réserve Soft;bouteille',
+    'Fuze tea the vert citron vert menthe VC 25 cl;19;Réserve Soft;bouteille',
+    'Crème fraîche épaisse;3;Cuisine;à la pièce',
+  ].join('\n');
+  const trame = [
+    ['Nectar ananas Granini PET L', 'Nectar ananas bouteille 100 cl'],
+    ['Nectar orange Granini PET bouteille 1 L', 'Jus orange nectar 100cl'],
+    ['Jus de pomme ABC bouteille 100 cl GRANINI', 'Jus pomme 100cl PET'],
+    ['Purée de Passion bouteille 100 cl TEISSEIRE', 'Purée de fruits de la passion TEISSEIRE'],
+    ['Fuze Tea pêche VC bouteille 25 cl', 'Fuzetea Pêche 25cl'],
+  ];
+  const trameProducts = trame.map(([searchName], index) =>
+    makeProduct(`trame-${index}`, searchName, { supplierId: 'c10', salesHistory: {} }));
+  const firstLink = matching.reconcileRatioProducts(trameProducts, {
+    month: 'jan',
+    csvByMonth: { jan: janCsv },
+    isProductOpen: () => true,
+  });
+  firstLink.forEach((product, index) => {
+    const [searchName, expected] = trame[index];
+    assert.equal(product.ratioImportLinks.jan.status, 'toConfirm', `${searchName} doit entrer dans la revue`);
+    assert.equal(product.searchName, searchName, `${searchName} ne doit jamais être lié automatiquement`);
+    const proposed = matching.getImportCandidates(product, 'jan', firstLink, { jan: janCsv });
+    const proposals = allProposals(proposed);
+    assert.equal(proposals[0], expected, `${searchName} doit proposer « ${expected} » en premier`);
+    assert.ok(proposed.similar.length <= 3);
+  });
+  assert.ok(
+    names.getNameSimilarity('Nectar orange Granini PET bouteille 1 L', 'Jus orange nectar 50cl') === 0,
+    'Un grammage différent élimine le candidat',
+  );
+  assert.ok(
+    names.getNameSimilarity('Nectar ananas Granini PET L', 'Nectar ananas bouteille 100 cl') > 0,
+    'Une unité sans chiffre (PET L) n’élimine pas le candidat',
+  );
+
+  // « Aucun mouvement » réservé aux produits déjà liés un mois précédent
+  const unseen = matching.reconcileRatioProducts(
+    [
+      makeProduct('known', 'Poivre noir moulu', { salesHistory: {} , ratioImportLinks: { jan: { status: 'ok', alias: 'Poivre noir moulu' } } }),
+      makeProduct('fresh', 'Poivre blanc entier', { salesHistory: {} }),
+    ],
+    { month: 'feb', csvByMonth: { feb: janCsv }, isProductOpen: () => true },
+  );
+  assert.equal(unseen[0].ratioImportLinks.feb.status, 'noMovement');
+  assert.equal(unseen[1].ratioImportLinks.feb.status, 'toConfirm');
+
+  // Reprise : un ancien statut « non lié » ou « aucun mouvement » automatique est recalculé,
+  // un choix de l'utilisateur est conservé
+  const stale = matching.reconcileRatioProducts(
+    [
+      makeProduct('s1', 'Fuze Tea pêche VC bouteille 25 cl', { salesHistory: {}, ratioImportLinks: { jan: { status: 'unlinked' } } }),
+      makeProduct('s2', 'Fuze Tea pêche VC bouteille 25 cl bis', { salesHistory: {}, ratioImportLinks: { jan: { status: 'noMovement', manual: true } } }),
+    ],
+    { month: 'jan', csvByMonth: { jan: janCsv }, isProductOpen: () => true, onlyMissing: true },
+  );
+  assert.equal(stale[0].ratioImportLinks.jan.status, 'toConfirm', 'Un ancien statut non lié est recalculé');
+  assert.equal(stale[1].ratioImportLinks.jan.status, 'noMovement', 'Un choix explicite est conservé');
   assert.deepEqual(
-    matching.getImportCandidates(soft[0], 'may', soft, { may: softCsv }).similar,
+    allProposals(matching.getImportCandidates(soft[0], 'may', soft, { may: softCsv })),
     ['Fuzetea Pêche 25cl'],
   );
 
