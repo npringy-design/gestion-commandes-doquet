@@ -30,6 +30,7 @@ import type {
   OrderTemplatesBySupplier,
 } from '../types';
 import type { ProductWithHistory } from '../data';
+import type { InventorySettings } from './inventorySettingsModel';
 import type { DailyCoversState, LimonadeCoversState } from '../utils/dateHelpers';
 import type { AppStateSetterRegistry } from './appStateSyncModel';
 import type {
@@ -72,6 +73,7 @@ type StateSetters = {
   setPrepForecasts: Dispatch<SetStateAction<PrepForecastsByDate>>;
   setOrderTemplateRows: Dispatch<SetStateAction<OrderTemplateRow[]>>;
   setOrderTemplatesBySupplier: Dispatch<SetStateAction<OrderTemplatesBySupplier>>;
+  setInventorySettings: Dispatch<SetStateAction<InventorySettings>>;
 };
 
 type UseCloudSyncParams = PersistedAppState & StateSetters & {
@@ -127,6 +129,8 @@ export const useCloudSync = ({
   setPrepForecasts,
   setOrderTemplateRows,
   setOrderTemplatesBySupplier,
+  inventorySettings,
+  setInventorySettings,
   onSaveError,
 }: UseCloudSyncParams) => {
   const isHydratingFromCloud = useRef(false);
@@ -137,6 +141,9 @@ export const useCloudSync = ({
   const localProductsRef = useRef<ProductWithHistory[]>(products);
   localProductsRef.current = products;
   const getLocalProducts = useCallback(() => localProductsRef.current, []);
+  const localInventorySettingsRef = useRef<InventorySettings>(inventorySettings);
+  localInventorySettingsRef.current = inventorySettings;
+  const getLocalInventorySettings = useCallback(() => localInventorySettingsRef.current, []);
 
   const {
     syncStatus,
@@ -177,6 +184,7 @@ export const useCloudSync = ({
     prepForecasts: value => setPrepForecasts(value as PrepForecastsByDate),
     orderTemplateRows: value => setOrderTemplateRows(value as OrderTemplateRow[]),
     orderTemplatesBySupplier: value => setOrderTemplatesBySupplier(value as OrderTemplatesBySupplier),
+    inventorySettings: value => setInventorySettings(value as InventorySettings),
   }), [
     setCostMatterByMonth,
     setCovers,
@@ -188,6 +196,7 @@ export const useCloudSync = ({
     setNextDeliveryDateBySupplier,
     setOrderTemplateRows,
     setOrderTemplatesBySupplier,
+    setInventorySettings,
     setPrepBatches,
     setPrepForecasts,
     setPrepImportsByMonth,
@@ -215,6 +224,7 @@ export const useCloudSync = ({
     lastPersistedSignatureByKey,
     repairRatioProductOrderRef,
     getLocalProducts,
+    getLocalInventorySettings,
   });
 
   const {
@@ -286,6 +296,7 @@ export const useCloudSync = ({
     prepForecasts,
     orderTemplateRows,
     orderTemplatesBySupplier,
+    inventorySettings,
     supabaseLoaded,
     isHydratingFromCloud,
     initialCloudLoadSucceededRef,

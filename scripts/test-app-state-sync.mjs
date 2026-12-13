@@ -26,6 +26,9 @@ try {
   ).replace(
     "import { materializeGranularRatioProducts } from './ratioProductPersistenceModel';\n",
     'const materializeGranularRatioProducts = value => value;\n',
+  ).replace(
+    "import { reconstructInventorySettings } from './inventorySettingsModel';\n",
+    'const reconstructInventorySettings = () => undefined;\n',
   );
 
   const { outputText, diagnostics = [] } = ts.transpileModule(testableSource, {

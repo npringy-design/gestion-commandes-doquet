@@ -49,7 +49,7 @@ try {
     }).outputText,
     'utf8',
   );
-  ['csvHelpers', 'ratioImportNames', 'ratioImportMatching'].forEach(transpile);
+  ['inventoryColumns', 'csvHelpers', 'ratioImportNames', 'ratioImportMatching'].forEach(transpile);
   assert.doesNotMatch(
     readFileSync(join(root, 'src', 'utils', 'csvHelpers.ts'), 'utf8'),
     /'conso theorique|'destination de stock'|'periode du'/,
@@ -433,6 +433,36 @@ try {
     (ratioPageSource.match(/approximateFallback: false/g) ?? []).length,
     'Chaque lecture de la page ratio doit désactiver la recherche approchée',
   );
+
+  // --- En-tête cherché dans les premières lignes + colonne choisie par l'utilisateur ---
+  const withTitleRows = [
+    'Export inventaire théorique;;',
+    'Site Hippo;;',
+    ';;',
+    'Libellé article;Conso Théorique Qté;Destination de Stock',
+    'Steak haché rond 20% VBF 210 G;64,47;Cuisine',
+  ].join('\n');
+  assert.equal(ratioValue(withTitleRows, 'Steak haché rond 20% VBF 210 G'), 64.47,
+    'L’en-tête n’est plus supposé en ligne 1');
+  const columns = await load('inventoryColumns');
+  const csvHelpers = await load('csvHelpers');
+  assert.equal(csvHelpers.inspectInventoryCsv(withTitleRows).layout.headerRowIndex, 3);
+  assert.deepEqual(csvHelpers.inspectInventoryCsv(withTitleRows).layout.missing, []);
+
+  const unknownColumns = ['Nom interne;Quantité vendue', 'Steak;12'].join('\n');
+  assert.deepEqual(
+    csvHelpers.inspectInventoryCsv(unknownColumns).layout.missing,
+    ['productName', 'consumptionValue'],
+    'Colonnes introuvables : l’utilisateur doit les désigner (pas de lecture à zéro silencieuse)',
+  );
+  assert.equal(ratioValue(unknownColumns, 'Steak'), null);
+  columns.setActiveInventoryColumnChoices({
+    productName: columns.normalizeColumnText('Nom interne'),
+    consumptionValue: columns.normalizeColumnText('Quantité vendue'),
+  });
+  assert.deepEqual(csvHelpers.inspectInventoryCsv(unknownColumns).layout.missing, []);
+  assert.equal(ratioValue(unknownColumns, 'Steak'), 12, 'Le choix mémorisé est appliqué');
+  columns.setActiveInventoryColumnChoices({});
 
   console.log('Vente ratio OK : alias, nettoyage, rapprochement automatique, diviseur et absence de recherche approchée.');
 } finally {

@@ -6,6 +6,7 @@ import {
   mergeSupplierConfigsWithDefaults,
 } from './appStateHelpers';
 import { materializeGranularRatioProducts } from './ratioProductPersistenceModel';
+import { reconstructInventorySettings } from './inventorySettingsModel';
 
 export type WritableAppStateKey =
   | 'covers'
@@ -31,7 +32,8 @@ export type WritableAppStateKey =
   | 'prepBatches'
   | 'prepForecasts'
   | 'orderTemplateRows'
-  | 'orderTemplatesBySupplier';
+  | 'orderTemplatesBySupplier'
+  | 'inventorySettings';
 
 export type AppStateCloudRow = {
   key: string;
@@ -74,6 +76,7 @@ const WRITABLE_APP_STATE_KEYS: readonly WritableAppStateKey[] = [
   'prepForecasts',
   'orderTemplateRows',
   'orderTemplatesBySupplier',
+  'inventorySettings',
 ];
 
 export const stableStringify = (value: unknown): string => {
@@ -144,7 +147,11 @@ export const applyAppStateValues = (
   setters: AppStateSetterRegistry,
 ): WritableAppStateKey[] => {
   const applied: WritableAppStateKey[] = [];
-  const materializedValues = materializeGranularRatioProducts(values);
+  const granularValues = materializeGranularRatioProducts(values);
+  const inventorySettings = reconstructInventorySettings(granularValues);
+  const materializedValues = inventorySettings && !('inventorySettings' in granularValues)
+    ? { ...granularValues, inventorySettings }
+    : granularValues;
 
   WRITABLE_APP_STATE_KEYS.forEach(key => {
     if (!Object.prototype.hasOwnProperty.call(materializedValues, key)) return;

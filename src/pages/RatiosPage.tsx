@@ -14,6 +14,7 @@ import { useAppState } from '../hooks/useAppState';
 import { useAuth } from '../auth/AuthProvider';
 import { canEditRatios } from '../lib/permissions';
 import RatiosReviewPanel, { type RatioReviewItem } from '../components/RatiosReviewPanel';
+import InventoryImportSettingsPanel from '../components/InventoryImportSettingsPanel';
 import AiSuggestionsPanel, { type AiSuggestionRow } from '../components/AiSuggestionsPanel';
 import {
   AiSuggestionError,
@@ -22,7 +23,7 @@ import {
   isAiTestUser,
   requestAiSuggestions,
 } from '../utils/aiLinkSuggestions';
-import { getImportedValueForProduct, hasAliasInImport, readImportRows } from '../utils/csvHelpers';
+import { getImportedValueForProduct, hasAliasInImport, inspectInventoryCsv, readImportRows } from '../utils/csvHelpers';
 import { cleanImportName, getAliasKeys, getNameGrammage, parseAliases } from '../utils/ratioImportNames';
 import { getImportCandidates, getRatioImportLink } from '../utils/ratioImportMatching';
 import { sortVisibleItemsAlphabetically } from '../utils/productOrder';
@@ -528,8 +529,20 @@ const RatiosPage: React.FC<RatiosPageProps> = ({
   const reviewOrphanNames = React.useMemo(() => {
     const claimed = new Set<string>();
     supplierRatioProducts.forEach((product) => getAliasKeys(product.searchName).forEach((key) => claimed.add(key)));
-    return availableImportNames.filter((name) => !claimed.has(cleanImportName(name)));
-  }, [availableImportNames, supplierRatioProducts]);
+    const ignored = new Set(state.inventorySettings.ignoredLabels.map((item) => item.key));
+    return availableImportNames.filter((name) => {
+      const key = cleanImportName(name);
+      return !claimed.has(key) && !ignored.has(key);
+    });
+  }, [availableImportNames, state.inventorySettings.ignoredLabels, supplierRatioProducts]);
+
+  // Colonnes de l'import non trouvées avec certitude : à faire désigner (jamais de lecture à zéro silencieuse).
+  const inventoryInspection = React.useMemo(
+    () => inspectInventoryCsv(workMonthCsv),
+    // Les choix mémorisés changent le résultat : ils sont relus via le module d'import.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [workMonthCsv, state.inventorySettings.columns],
+  );
 
   // --- Test IA (compte réservé) : le bouton n'apparaît que si le serveur autorise ce compte.
   const [aiAllowed, setAiAllowed] = React.useState(false);
@@ -764,6 +777,21 @@ const RatiosPage: React.FC<RatiosPageProps> = ({
           onNoMovement={state.markRatioProductNoMovement}
           onSetDivisor={state.setRatioProductDivisor}
         />
+
+        {inventoryInspection && (
+          <InventoryImportSettingsPanel
+            canEdit={canEdit}
+            monthLabel={MONTH_LABELS[workMonthKey] ?? workMonthKey}
+            header={inventoryInspection.layout.header}
+            missingRoles={inventoryInspection.layout.missing}
+            sampleRows={inventoryInspection.sampleRows}
+            unlinkedLabels={reviewOrphanNames}
+            ignoredLabels={state.inventorySettings.ignoredLabels}
+            onConfirmColumns={state.confirmInventoryColumns}
+            onIgnoreLabel={state.ignoreImportLabel}
+            onReactivateLabel={state.reactivateImportLabel}
+          />
+        )}
 
         {aiAllowed && (
           <AiSuggestionsPanel

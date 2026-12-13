@@ -7,6 +7,11 @@ import {
 } from './appStateSyncModel';
 import type { ProductWithHistory } from '../data';
 import {
+  keepLocallyNewerInventorySettings,
+  reconstructInventorySettings,
+  type InventorySettings,
+} from './inventorySettingsModel';
+import {
   RATIO_PRODUCT_ORDER_KEY,
   keepLocallyNewerRatioProducts,
   reconstructGranularRatioProducts,
@@ -24,6 +29,7 @@ type UseAppStateHydrationParams = {
   repairRatioProductOrderRef: MutableRefObject<((order: string[]) => boolean) | null>;
   // Produits actuellement affichés : ceux écrits ici et absents de l'instantané cloud sont conservés.
   getLocalProducts: () => ProductWithHistory[];
+  getLocalInventorySettings: () => InventorySettings;
 };
 
 export const useAppStateHydration = ({
@@ -34,6 +40,7 @@ export const useAppStateHydration = ({
   lastPersistedSignatureByKey,
   repairRatioProductOrderRef,
   getLocalProducts,
+  getLocalInventorySettings,
 }: UseAppStateHydrationParams) => {
   const applyValues = useCallback((values: Record<string, unknown>, releaseDelayMs: number) => {
     if (Object.keys(values).length === 0) return [];
@@ -71,7 +78,17 @@ export const useAppStateHydration = ({
     const products = cloudProducts
       ? keepLocallyNewerRatioProducts(cloudProducts, getLocalProducts(), snapshot.values, localTsByKey.current)
       : cloudProducts;
-    const values = products ? { ...snapshot.values, products } : snapshot.values;
+    const cloudSettings = reconstructInventorySettings(snapshot.values);
+    const inventorySettings = cloudSettings
+      ? keepLocallyNewerInventorySettings(
+        cloudSettings,
+        getLocalInventorySettings(),
+        snapshot.values,
+        localTsByKey.current,
+      )
+      : undefined;
+    const withProducts = products ? { ...snapshot.values, products } : snapshot.values;
+    const values = inventorySettings ? { ...withProducts, inventorySettings } : withProducts;
 
     Object.assign(lastCloudUpdatedAtByKey.current, snapshot.updatedAtByKey);
     Object.assign(lastPersistedSignatureByKey.current, snapshot.signaturesByKey);
@@ -89,7 +106,7 @@ export const useAppStateHydration = ({
     }
 
     return values;
-  }, [applyValues, getLocalProducts, lastCloudUpdatedAtByKey, lastPersistedSignatureByKey, localTsByKey, repairRatioProductOrderRef]);
+  }, [applyValues, getLocalInventorySettings, getLocalProducts, lastCloudUpdatedAtByKey, lastPersistedSignatureByKey, localTsByKey, repairRatioProductOrderRef]);
 
   return {
     applyCloudAppStateValue,

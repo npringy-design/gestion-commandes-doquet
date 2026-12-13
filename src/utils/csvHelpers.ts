@@ -7,6 +7,13 @@ import Papa from 'papaparse';
 import { readSpreadsheetAsCsv } from './spreadsheetImportWorker';
 import { cleanImportName, getAliasKeys } from './ratioImportNames';
 import { INVENTORY_COLUMN_KEYWORDS } from '../config/columnKeywords';
+import {
+  findColumnIndex as findHeaderIndex,
+  findInventoryColumn,
+  findInventoryHeaderRowIndex,
+  resolveInventoryLayout,
+  type InventoryLayout,
+} from './inventoryColumns';
 
 const parseCSV = (csvData: string): string[][] => {
   const result = Papa.parse<string[]>(csvData, {
@@ -66,17 +73,6 @@ const getImportMatchScore = (searchName: string, importName: string): number => 
 const isConfidentImportMatch = (searchName: string, importName: string): boolean =>
   getImportMatchScore(searchName, importName) >= 135;
 
-const findHeaderIndex = (header: string[], candidates: string[]) => {
-  const normalizedCandidates = candidates.map(normalizeText);
-  const normalizedHeader = header.map(normalizeText);
-  const exactIndex = normalizedHeader.findIndex((cell) => normalizedCandidates.includes(cell));
-  if (exactIndex !== -1) return exactIndex;
-
-  return normalizedHeader.findIndex((cell) => (
-    normalizedCandidates.some((candidate) => cell.includes(candidate))
-  ));
-};
-
 // Mots-clés des colonnes : src/config/columnKeywords.ts.
 const PRODUCT_NAME_COLUMN_CANDIDATES = INVENTORY_COLUMN_KEYWORDS.productName;
 const DEFAULT_VALUE_COLUMN_CANDIDATES = INVENTORY_COLUMN_KEYWORDS.consumptionValue;
@@ -114,15 +110,22 @@ export const getImportedValueForProduct = (
   const rows = parseCSV(csvData);
   if (rows.length < 2) return null;
 
-  const header = rows[0].map((h) => h.trim());
-  const valueIdx = findHeaderIndex(header, valueColumnCandidates);
-  const nameIdx = findHeaderIndex(header, nameColumnCandidates);
+  const isInventory = valueColumnCandidates === DEFAULT_VALUE_COLUMN_CANDIDATES
+    && nameColumnCandidates === PRODUCT_NAME_COLUMN_CANDIDATES;
+  const headerRow = isInventory ? findInventoryHeaderRowIndex(rows) : 0;
+  const header = (rows[headerRow] ?? []).map((h) => h.trim());
+  const valueIdx = isInventory
+    ? findInventoryColumn(header, 'consumptionValue')
+    : findHeaderIndex(header, valueColumnCandidates);
+  const nameIdx = isInventory
+    ? findInventoryColumn(header, 'productName')
+    : findHeaderIndex(header, nameColumnCandidates);
   if (valueIdx === -1) return null;
 
   // Liaison par alias : le libellé de chaque ligne est nettoyé (-p, hippo,
   // (surg), codes d'opération) puis comparé exactement à celui de chaque alias.
   // Une ligne n'est comptée qu'une fois, même si elle correspond à deux alias.
-  const dataRows = rows.slice(1);
+  const dataRows = rows.slice(headerRow + 1);
   const aliasKeys = getAliasKeys(searchName);
   const exactRows = nameIdx >= 0
     ? dataRows.filter((row) => aliasKeys.has(cleanImportName(String(row[nameIdx] || ''))))
@@ -178,13 +181,13 @@ export const readImportRows = (csvData: string | undefined): ImportRow[] => {
   const rows = parseCSV(csvData);
   if (rows.length < 2) return [];
 
-  const header = rows[0].map((h) => h.trim());
-  const nameIdx = findHeaderIndex(header, PRODUCT_NAME_COLUMN_CANDIDATES);
+  const layout = resolveInventoryLayout(rows);
+  const nameIdx = layout.indexes.productName;
   if (nameIdx === -1) return [];
-  const destinationIdx = findHeaderIndex(header, DESTINATION_COLUMN_CANDIDATES);
-  const stockUnitIdx = findHeaderIndex(header, STOCK_UNIT_COLUMN_CANDIDATES);
+  const destinationIdx = layout.indexes.destination;
+  const stockUnitIdx = layout.indexes.stockUnit;
 
-  return rows.slice(1).flatMap((row) => {
+  return rows.slice(layout.headerRowIndex + 1).flatMap((row) => {
     const name = String(row[nameIdx] || '').trim();
     const key = cleanImportName(name);
     if (!key) return [];
@@ -219,12 +222,14 @@ export const extractPeriodFromCsv = (csvData: string): { from: string; to: strin
   const rows = parseCSV(csvData);
   if (rows.length < 2) return null;
 
-  const header = rows[0].map((h) => h.trim());
+  const headerRow = findInventoryHeaderRowIndex(rows);
+  const header = (rows[headerRow] ?? []).map((h) => h.trim());
   const fromIdx = findHeaderIndex(header, PERIOD_FROM_COLUMN_CANDIDATES);
   const toIdx = findHeaderIndex(header, PERIOD_TO_COLUMN_CANDIDATES);
   if (fromIdx === -1 || toIdx === -1) return null;
 
-  const dataRow = rows[1];
+  const dataRow = rows[headerRow + 1];
+  if (!dataRow) return null;
   const fromMatch = String(dataRow[fromIdx] || '').trim().match(PERIOD_DATE_PATTERN);
   const toMatch = String(dataRow[toIdx] || '').trim().match(PERIOD_DATE_PATTERN);
   if (!fromMatch || !toMatch) return null;
@@ -253,12 +258,19 @@ export const buildImportedValueLookup = (
   const rows = parseCSV(csvData);
   if (rows.length < 2) return lookup;
 
-  const header = rows[0].map((h) => h.trim());
-  const valueIdx = findHeaderIndex(header, valueColumnCandidates);
-  const nameIdx = findHeaderIndex(header, nameColumnCandidates);
+  const isInventory = valueColumnCandidates === DEFAULT_VALUE_COLUMN_CANDIDATES
+    && nameColumnCandidates === PRODUCT_NAME_COLUMN_CANDIDATES;
+  const headerRow = isInventory ? findInventoryHeaderRowIndex(rows) : 0;
+  const header = (rows[headerRow] ?? []).map((h) => h.trim());
+  const valueIdx = isInventory
+    ? findInventoryColumn(header, 'consumptionValue')
+    : findHeaderIndex(header, valueColumnCandidates);
+  const nameIdx = isInventory
+    ? findInventoryColumn(header, 'productName')
+    : findHeaderIndex(header, nameColumnCandidates);
   if (valueIdx === -1) return lookup;
 
-  rows.slice(1).forEach((row) => {
+  rows.slice(headerRow + 1).forEach((row) => {
     const value = parseNumber(row[valueIdx]);
     const nameCells = nameIdx >= 0 ? [row[nameIdx]] : row;
 
@@ -275,6 +287,21 @@ export const buildImportedValueLookup = (
   return lookup;
 };
 
+// Contrôle d'un import inventaire pour l'interface : colonnes indispensables introuvables,
+// intitulés lus et premières lignes, afin de faire désigner la colonne à l'utilisateur.
+export interface InventoryCsvInspection {
+  layout: InventoryLayout;
+  sampleRows: string[][];
+}
+
+export const inspectInventoryCsv = (csvData: string | undefined): InventoryCsvInspection | null => {
+  if (!csvData) return null;
+  const rows = parseCSV(csvData);
+  if (rows.length === 0) return null;
+  const layout = resolveInventoryLayout(rows);
+  return { layout, sampleRows: rows.slice(layout.headerRowIndex + 1, layout.headerRowIndex + 4) };
+};
+
 export const extractAllNamesFromCsvs = (
   detailedInventory: Record<string, string>
 ): Set<string> => {
@@ -284,10 +311,11 @@ export const extractAllNamesFromCsvs = (
     if (!csv) return;
 
     const rows = parseCSV(csv);
-    const header = rows[0]?.map((h) => h.trim()) ?? [];
-    const nameIdx = findHeaderIndex(header, PRODUCT_NAME_COLUMN_CANDIDATES);
+    const headerRow = findInventoryHeaderRowIndex(rows);
+    const header = rows[headerRow]?.map((h) => h.trim()) ?? [];
+    const nameIdx = findInventoryColumn(header, 'productName');
 
-    rows.slice(1).forEach(row => {
+    rows.slice(headerRow + 1).forEach(row => {
       const cells = nameIdx >= 0 ? [row[nameIdx]] : row;
       cells.forEach(cell => {
         const val = String(cell || '').trim();

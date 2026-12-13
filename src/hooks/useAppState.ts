@@ -22,6 +22,11 @@ import { DailyCoversState, LimonadeCoversState } from '../utils/dateHelpers';
 import { getImportedValueForProduct, extractAllNamesFromCsvs, extractPeriodFromCsv } from '../utils/csvHelpers';
 import { cleanImportName, getAliasKeys, removeAlias } from '../utils/ratioImportNames';
 import {
+  setActiveInventoryColumnChoices,
+  type InventoryColumnChoices,
+} from '../utils/inventoryColumns';
+import { EMPTY_INVENTORY_SETTINGS, type InventorySettings } from './inventorySettingsModel';
+import {
   clearRatioLink,
   confirmRatioAlias,
   confirmRatioDivisor,
@@ -134,6 +139,12 @@ export const useAppState = () => {
 
   const [detailedInventory, setDetailedInventory] =
     useState<Record<string, string>>({});
+
+  // Colonnes confirmées et libellés ignorés (par site, une ligne cloud par élément).
+  const [inventorySettings, setInventorySettings] =
+    useState<InventorySettings>(EMPTY_INVENTORY_SETTINGS);
+  // Lu de façon synchrone par les calculs d'import (src/utils/inventoryColumns.ts).
+  setActiveInventoryColumnChoices(inventorySettings.columns);
 
   const [inventoryPeriod, setInventoryPeriod] =
     useState<ImportPeriodByMonth>({});
@@ -263,6 +274,8 @@ useState<Record<string, SupplierConfig>>(() => mergeSupplierConfigsWithDefaults(
     prepForecasts,
     orderTemplateRows,
     orderTemplatesBySupplier,
+    inventorySettings,
+    setInventorySettings,
     setCovers,
     setLimonadeCoversRealized,
     setDailyCovers,
@@ -567,6 +580,34 @@ useState<Record<string, SupplierConfig>>(() => mergeSupplierConfigsWithDefaults(
     });
   }, [getRatioWorkMonthForSupplier, reconcileRatioMonth]);
 
+  // Colonnes désignées par l'utilisateur quand les mots-clés échouent. L'import est ensuite
+  // relu avec ce choix : le nouvel objet force les calculs dépendant de l'inventaire.
+  const confirmInventoryColumns = useCallback((choices: InventoryColumnChoices) => {
+    setActiveInventoryColumnChoices({ ...inventorySettings.columns, ...choices });
+    setInventorySettings(prev => ({ ...prev, columns: { ...prev.columns, ...choices } }));
+    setDetailedInventory(prev => ({ ...prev }));
+  }, [inventorySettings.columns]);
+
+  // Libellé ignoré pour TOUS les mois de ce site ; réactivable depuis la liste.
+  const ignoreImportLabel = useCallback((label: string) => {
+    const key = cleanImportName(label);
+    if (!key) return;
+    setInventorySettings(prev => (prev.ignoredLabels.some(item => item.key === key)
+      ? prev
+      : {
+        ...prev,
+        ignoredLabels: [...prev.ignoredLabels, { key, label: label.trim() }]
+          .sort((a, b) => a.label.localeCompare(b.label, 'fr')),
+      }));
+  }, []);
+
+  const reactivateImportLabel = useCallback((key: string) => {
+    setInventorySettings(prev => ({
+      ...prev,
+      ignoredLabels: prev.ignoredLabels.filter(item => item.key !== key),
+    }));
+  }, []);
+
   // Ajoute un alias (liaison manuelle, « C'est celui-ci », « Autre »).
   const addRatioAlias = useCallback((productId: string, alias: string) => {
     const product = products.find(p => p.id === productId);
@@ -854,6 +895,10 @@ useState<Record<string, SupplierConfig>>(() => mergeSupplierConfigsWithDefaults(
     openNewRatioProducts,
     reconcileRatioMonth,
     addRatioAlias,
+    inventorySettings,
+    confirmInventoryColumns,
+    ignoreImportLabel,
+    reactivateImportLabel,
     removeRatioAlias,
     markRatioProductNoMovement,
     setRatioProductDivisor,

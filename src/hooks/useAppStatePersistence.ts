@@ -34,6 +34,13 @@ import {
   getRatioProductStateKey,
   RATIO_PRODUCT_ORDER_KEY,
 } from './ratioProductPersistenceModel';
+import {
+  buildInventorySettingsRows,
+  createIgnoredLabelTombstone,
+  getIgnoredLabelStateKey,
+  IGNORED_LABEL_KEY_PREFIX,
+  type InventorySettings,
+} from './inventorySettingsModel';
 
 export type PersistedAppState = {
   covers: Record<string, number>;
@@ -60,6 +67,7 @@ export type PersistedAppState = {
   prepForecasts: PrepForecastsByDate;
   orderTemplateRows: OrderTemplateRow[];
   orderTemplatesBySupplier: OrderTemplatesBySupplier;
+  inventorySettings: InventorySettings;
 };
 
 type UseAppStatePersistenceParams = PersistedAppState & {
@@ -103,6 +111,7 @@ export const useAppStatePersistence = ({
   prepForecasts,
   orderTemplateRows,
   orderTemplatesBySupplier,
+  inventorySettings,
   supabaseLoaded,
   isHydratingFromCloud,
   initialCloudLoadSucceededRef,
@@ -116,6 +125,7 @@ export const useAppStatePersistence = ({
   markSaveError,
 }: UseAppStatePersistenceParams): void => {
   const observedProductSignaturesRef = useRef<Map<string, string> | null>(null);
+  const observedInventoryRowsRef = useRef<Map<string, string> | null>(null);
   const observedProductOrderRef = useRef<string[] | null>(null);
 
   useEffect(() => {
@@ -250,6 +260,26 @@ export const useAppStatePersistence = ({
       || previousOrder.some((productId, index) => productId !== currentOrder[index]);
     if (orderChanged) persistAppState(RATIO_PRODUCT_ORDER_KEY, currentOrder, 300);
   }, [isHydratingFromCloud, persistAppState, products, supabaseLoaded]);
+  // Réglages d'import inventaire : une ligne app_state par élément (jamais un bloc global),
+  // seules les lignes modifiées sont écrites ; un libellé réactivé laisse un marqueur de suppression.
+  useEffect(() => {
+    const current = new Map(
+      Array.from(buildInventorySettingsRows(inventorySettings)).map(([key, value]) => [key, stableStringify(value)]),
+    );
+    const previous = observedInventoryRowsRef.current;
+    observedInventoryRowsRef.current = current;
+    if (!previous || isHydratingFromCloud.current || !supabaseLoaded) return;
+
+    const rows = buildInventorySettingsRows(inventorySettings);
+    rows.forEach((value, key) => {
+      if (previous.get(key) !== current.get(key)) persistAppState(key, value, 300);
+    });
+    previous.forEach((_signature, key) => {
+      if (current.has(key) || !key.startsWith(IGNORED_LABEL_KEY_PREFIX)) return;
+      const labelKey = decodeURIComponent(key.slice(IGNORED_LABEL_KEY_PREFIX.length));
+      persistAppState(getIgnoredLabelStateKey(labelKey), createIgnoredLabelTombstone(labelKey), 0);
+    });
+  }, [inventorySettings, isHydratingFromCloud, persistAppState, supabaseLoaded]);
   useEffect(() => { persistAppState('prepItems', prepItems); }, [persistAppState, prepItems]);
   useEffect(() => {
     persistAppState('prepImportsByMonth', prepImportsByMonth);
