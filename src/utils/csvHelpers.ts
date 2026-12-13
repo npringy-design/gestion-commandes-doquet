@@ -6,6 +6,7 @@
 import Papa from 'papaparse';
 import { readSpreadsheetAsCsv } from './spreadsheetImportWorker';
 import { cleanImportName, getAliasKeys } from './ratioImportNames';
+import { INVENTORY_COLUMN_KEYWORDS } from '../config/columnKeywords';
 
 const parseCSV = (csvData: string): string[][] => {
   const result = Papa.parse<string[]>(csvData, {
@@ -76,25 +77,9 @@ const findHeaderIndex = (header: string[], candidates: string[]) => {
   ));
 };
 
-const PRODUCT_NAME_COLUMN_CANDIDATES = [
-  'libelle',
-  'libelle produit',
-  'libelle article',
-  'designation',
-  'produit',
-  'article',
-];
-
-const DEFAULT_VALUE_COLUMN_CANDIDATES = [
-  'conso theorique qte',
-  'conso theorique qt',
-  'conso theorique quantite',
-  'consommation theorique qte',
-  'consommation theorique qt',
-  'consommation theorique quantite',
-  'conso qte',
-  'conso qt',
-];
+// Mots-clés des colonnes : src/config/columnKeywords.ts.
+const PRODUCT_NAME_COLUMN_CANDIDATES = INVENTORY_COLUMN_KEYWORDS.productName;
+const DEFAULT_VALUE_COLUMN_CANDIDATES = INVENTORY_COLUMN_KEYWORDS.consumptionValue;
 
 const parseNumber = (value: unknown) => {
   const rawValue = parseFloat(String(value || '').replace(/[^\d,.-]/g, '').replace(',', '.'));
@@ -175,8 +160,8 @@ export const getImportedValueForProduct = (
   return applyImportDivisor(total, importDivisor);
 };
 
-const DESTINATION_COLUMN_CANDIDATES = ['destination de stock', 'destination stock'];
-const STOCK_UNIT_COLUMN_CANDIDATES = ['unite de stock'];
+const DESTINATION_COLUMN_CANDIDATES = INVENTORY_COLUMN_KEYWORDS.destination;
+const STOCK_UNIT_COLUMN_CANDIDATES = INVENTORY_COLUMN_KEYWORDS.stockUnit;
 
 export interface ImportRow {
   name: string;
@@ -219,8 +204,8 @@ export const hasAliasInImport = (csvData: string | undefined, searchName: string
   return readImportRows(csvData).some((row) => aliasKeys.has(row.key));
 };
 
-const PERIOD_FROM_COLUMN_CANDIDATES = ['periode du'];
-const PERIOD_TO_COLUMN_CANDIDATES = ['periode au'];
+const PERIOD_FROM_COLUMN_CANDIDATES = INVENTORY_COLUMN_KEYWORDS.periodFrom;
+const PERIOD_TO_COLUMN_CANDIDATES = INVENTORY_COLUMN_KEYWORDS.periodTo;
 const PERIOD_DATE_PATTERN = /^(\d{2}\/\d{2}\/\d{4})/;
 
 // Lit les colonnes "Période du"/"Période au" du fichier importé (répétées sur

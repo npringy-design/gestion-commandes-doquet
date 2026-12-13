@@ -5,6 +5,7 @@
 // position fixe ni libellé unique n'est supposé.
 
 import { isCodeCell, type TableColumn, type TableLayout } from './pdfTableLayout';
+import { TEMPLATE_COLUMN_KEYWORDS } from '../config/columnKeywords';
 
 export type ColumnRole = 'article' | 'storageUnit' | 'packagingUnit' | 'code' | 'ignore';
 export type RoleConfidence = 'sure' | 'unsure';
@@ -42,10 +43,15 @@ const headerWords = (text: string): string[] => normalizeHeaderText(text).split(
 
 // Un mot d'intitulé correspond à un synonyme s'il le commence (« articles »
 // pour « article ») ; les abréviations très courtes exigent le mot entier.
-const ARTICLE_STEMS = ['article', 'designation', 'libelle', 'produit', 'description'];
-const PACKAGING_STEMS = ['conditionnement', 'colisage'];
-const PACKAGING_EXACT_WORDS = ['cond', 'uc'];
-const STORAGE_PHRASES = ['unite de stock', 'unite de stockage', 'unite de commande'];
+// Les listes de mots-clés vivent dans src/config/columnKeywords.ts.
+const {
+  articleStems: ARTICLE_STEMS,
+  packagingStems: PACKAGING_STEMS,
+  packagingExactWords: PACKAGING_EXACT_WORDS,
+  storagePhrases: STORAGE_PHRASES,
+  storageExactWords: STORAGE_EXACT_WORDS,
+  codeHeaderWords: CODE_HEADER_WORDS,
+} = TEMPLATE_COLUMN_KEYWORDS;
 
 const startsWithAny = (word: string, stems: string[]): boolean => stems.some((stem) => word.startsWith(stem));
 
@@ -61,7 +67,7 @@ export const matchHeaderRoles = (headerText: string): ColumnRole[] => {
   ) {
     roles.push('packagingUnit');
   } else if (
-    STORAGE_PHRASES.some((phrase) => normalized.includes(phrase)) || words.some((word) => word === 'unite' || word === 'unites')
+    STORAGE_PHRASES.some((phrase) => normalized.includes(phrase)) || words.some((word) => STORAGE_EXACT_WORDS.includes(word))
   ) {
     // « Unité de conditionnement » contient « unité » : le conditionnement l'emporte.
     roles.push('storageUnit');
@@ -77,7 +83,7 @@ export const findHeaderRowIndex = (rows: string[][]): number =>
   rows.findIndex((row) => countHeaderMatches(row) >= 2);
 
 const isHeaderLikeRow = (row: string[]): boolean =>
-  row.some((cell) => matchHeaderRoles(cell).length > 0 || normalizeHeaderText(cell) === 'code');
+  row.some((cell) => matchHeaderRoles(cell).length > 0 || CODE_HEADER_WORDS.includes(normalizeHeaderText(cell)));
 
 // Début des lignes de produits : isolé par la colonne Code quand elle existe,
 // sinon par la ligne d'en-tête reconnue. Un code mal lu ne doit pas faire

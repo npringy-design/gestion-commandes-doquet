@@ -27,10 +27,28 @@ try {
     );
     writeFileSync(
       join(tempDir, `${name}.mjs`),
-      outputText.replace(/from '\.\/(pdfTableLayout|orderTemplateColumnRoles)'/g, "from './$1.mjs'"),
+      outputText
+        .replace(/from '\.\/(pdfTableLayout|orderTemplateColumnRoles)'/g, "from './$1.mjs'")
+        .replace("'../config/columnKeywords'", "'./columnKeywords.mjs'"),
       'utf8',
     );
   }
+  // Mots-clés centralisés : le détecteur de colonnes les lit depuis src/config/columnKeywords.ts.
+  const keywordsPath = join(root, 'src', 'config', 'columnKeywords.ts');
+  writeFileSync(
+    join(tempDir, 'columnKeywords.mjs'),
+    ts.transpileModule(readFileSync(keywordsPath, 'utf8'), {
+      fileName: keywordsPath,
+      compilerOptions: { module: ts.ModuleKind.ES2022, target: ts.ScriptTarget.ES2022 },
+    }).outputText,
+    'utf8',
+  );
+  const rolesSource = readFileSync(join(root, 'src', 'utils', 'orderTemplateColumnRoles.ts'), 'utf8');
+  assert.doesNotMatch(
+    rolesSource,
+    /'designation'|'conditionnement'|'unite de stock'/,
+    'Les mots-clés de la trame ne doivent plus être écrits en dur : ils vivent dans src/config/columnKeywords.ts',
+  );
   const layoutLib = await import(pathToFileURL(join(tempDir, 'pdfTableLayout.mjs')).href);
   const rolesLib = await import(pathToFileURL(join(tempDir, 'orderTemplateColumnRoles.mjs')).href);
   const rowsLib = await import(pathToFileURL(join(tempDir, 'orderTemplateRowExtraction.mjs')).href);

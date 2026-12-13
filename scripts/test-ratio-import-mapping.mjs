@@ -27,7 +27,9 @@ const transpile = (fileName) => {
   );
   writeFileSync(
     join(tempDir, `${fileName}.mjs`),
-    outputText.replace(/from '\.\/(\w+)'/g, "from './$1.mjs'"),
+    outputText
+      .replace(/from '\.\/(\w+)'/g, "from './$1.mjs'")
+      .replace("'../config/columnKeywords'", "'./columnKeywords.mjs'"),
     'utf8',
   );
 };
@@ -38,7 +40,21 @@ try {
     'export const readSpreadsheetAsCsv = async () => "";\n',
     'utf8',
   );
+  const keywordsPath = join(root, 'src', 'config', 'columnKeywords.ts');
+  writeFileSync(
+    join(tempDir, 'columnKeywords.mjs'),
+    ts.transpileModule(readFileSync(keywordsPath, 'utf8'), {
+      fileName: keywordsPath,
+      compilerOptions: { module: ts.ModuleKind.ES2022, target: ts.ScriptTarget.ES2022 },
+    }).outputText,
+    'utf8',
+  );
   ['csvHelpers', 'ratioImportNames', 'ratioImportMatching'].forEach(transpile);
+  assert.doesNotMatch(
+    readFileSync(join(root, 'src', 'utils', 'csvHelpers.ts'), 'utf8'),
+    /'conso theorique|'destination de stock'|'periode du'/,
+    'Les mots-clés de l’inventaire ne doivent plus être écrits en dur : ils vivent dans src/config/columnKeywords.ts',
+  );
 
   const load = (name) => import(pathToFileURL(join(tempDir, `${name}.mjs`)).href);
   const { getImportedValueForProduct } = await load('csvHelpers');
