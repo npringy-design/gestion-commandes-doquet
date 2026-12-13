@@ -5,11 +5,11 @@ import { pathToFileURL } from 'node:url';
 import ts from 'typescript';
 
 const root = process.cwd();
-const sourcePath = join(root, 'src', 'utils', 'csvHelpers.ts');
 const ratioPageSource = readFileSync(join(root, 'src', 'pages', 'RatiosPage.tsx'), 'utf8');
 const tempDir = mkdtempSync(join(root, '.ratio-import-mapping-'));
 
-try {
+const transpile = (fileName) => {
+  const sourcePath = join(root, 'src', 'utils', `${fileName}.ts`);
   const { outputText, diagnostics = [] } = ts.transpileModule(readFileSync(sourcePath, 'utf8'), {
     fileName: sourcePath,
     reportDiagnostics: true,
@@ -25,20 +25,31 @@ try {
     0,
     diagnostics.map(diagnostic => ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n')).join('\n'),
   );
+  writeFileSync(
+    join(tempDir, `${fileName}.mjs`),
+    outputText.replace(/from '\.\/(\w+)'/g, "from './$1.mjs'"),
+    'utf8',
+  );
+};
 
+try {
   writeFileSync(
     join(tempDir, 'spreadsheetImportWorker.mjs'),
     'export const readSpreadsheetAsCsv = async () => "";\n',
     'utf8',
   );
-  const compiledPath = join(tempDir, 'csvHelpers.mjs');
-  writeFileSync(
-    compiledPath,
-    outputText.replace("'./spreadsheetImportWorker'", "'./spreadsheetImportWorker.mjs'"),
-    'utf8',
-  );
+  ['csvHelpers', 'ratioImportNames', 'ratioImportMatching'].forEach(transpile);
 
-  const { getImportedValueForProduct } = await import(pathToFileURL(compiledPath).href);
+  const load = (name) => import(pathToFileURL(join(tempDir, `${name}.mjs`)).href);
+  const { getImportedValueForProduct } = await load('csvHelpers');
+  const names = await load('ratioImportNames');
+  const matching = await load('ratioImportMatching');
+
+  const NO_APPROX = { approximateFallback: false };
+  const ratioValue = (csv, searchName, divisor) =>
+    getImportedValueForProduct(csv, searchName, divisor, undefined, undefined, NO_APPROX);
+
+  // --- Liaison exacte ---------------------------------------------------
   const inventoryCsv = [
     'Produit;Conso Théorique Qté',
     'Steak haché façon bouchère 15% VBF pièce 100 g;30,2',
@@ -47,41 +58,21 @@ try {
   ].join('\n');
 
   assert.equal(
-    getImportedValueForProduct(
-      inventoryCsv,
-      'Steak haché façon bouchère 15% VBF pièce 100 g',
-    ),
+    ratioValue(inventoryCsv, 'Steak haché façon bouchère 15% VBF pièce 100 g'),
     30.2,
     'Une liaison exacte doit lire uniquement la ligne sélectionnée, sans additionner les variantes proches',
   );
   assert.equal(
-    getImportedValueForProduct(
-      inventoryCsv,
-      'Steak haché façon bouchère 15% VBF pièce 100 g',
-      0.1,
-    ),
+    ratioValue(inventoryCsv, 'Steak haché façon bouchère 15% VBF pièce 100 g', 0.1),
     302,
-    'Le diviseur KG vers unités doit rester appliqué après la priorité exacte',
+    'Le diviseur KG vers unités doit rester appliqué après la lecture',
   );
 
-  const zeroValueCsv = [
-    'Produit;Conso Théorique Qté',
-    'Campari bitter 100cl;0',
-  ].join('\n');
+  const zeroValueCsv = ['Produit;Conso Théorique Qté', 'Campari bitter 100cl;0'].join('\n');
   assert.equal(
-    getImportedValueForProduct(zeroValueCsv, 'Campari bitter 100cl'),
+    ratioValue(zeroValueCsv, 'Campari bitter 100cl'),
     0,
     'Une ligne trouvée avec une quantité à zéro doit rester distincte d’une absence de liaison',
-  );
-
-  const approximateCsv = [
-    'Produit;Conso Théorique Qté',
-    'Sauce caramel au beurre salé;4,5',
-  ].join('\n');
-  assert.equal(
-    getImportedValueForProduct(approximateCsv, 'Sauce caramel beurre'),
-    4.5,
-    'La recherche automatique par mots forts doit rester disponible sans libellé exact',
   );
 
   const parenthesizedVariantsCsv = [
@@ -90,11 +81,215 @@ try {
     'Mix fromager (20 pièces);5',
   ].join('\n');
   assert.equal(
-    getImportedValueForProduct(parenthesizedVariantsCsv, 'Mix fromager (10 pièces)'),
+    ratioValue(parenthesizedVariantsCsv, 'Mix fromager (10 pièces)'),
     12,
     'Le contenu des parenthèses doit rester distinct dans une liaison exacte',
   );
 
+  // --- Recherche approchée supprimée côté ratio -------------------------
+  const approximateCsv = ['Produit;Conso Théorique Qté', 'Sauce caramel au beurre salé;4,5'].join('\n');
+  assert.equal(
+    ratioValue(approximateCsv, 'Sauce caramel beurre'),
+    null,
+    'Calcul vente ratio ne doit plus faire de recherche approchée silencieuse',
+  );
+  assert.equal(
+    getImportedValueForProduct(approximateCsv, 'Sauce caramel beurre'),
+    4.5,
+    'Les pages production conservent leur repli approché par défaut',
+  );
+
+  // --- Alias et nettoyage -----------------------------------------------
+  const renamedCsv = [
+    'Produit;Conso Théorique Qté',
+    'Beurre doux;10',
+    'Beurre doux 250g;4',
+    'Frites Hippo (surg) ***;7',
+    'Entrecôte pièce 300 g OP1112;3',
+  ].join('\n');
+  assert.equal(
+    ratioValue(renamedCsv, 'Beurre doux || Beurre doux 250g'),
+    14,
+    'Tous les alias d’un produit doivent être additionnés',
+  );
+  assert.equal(
+    ratioValue(renamedCsv, 'Beurre doux || beurre  DOUX'),
+    10,
+    'Une ligne qui correspond à deux alias ne doit être comptée qu’une fois',
+  );
+  assert.equal(
+    ratioValue(renamedCsv, 'Frites -p'),
+    7,
+    'Le nettoyage doit ignorer -p, hippo, (surg) et ***',
+  );
+  assert.equal(
+    ratioValue(renamedCsv, 'Entrecote pièce 300g'),
+    3,
+    'Le grammage 300 g / 300g et les codes d’opération ne doivent pas bloquer la liaison',
+  );
+  assert.equal(names.getNameGrammage('Pain losange 45g'), '45g');
+  assert.equal(names.getNameGrammage('Huile 1 L'), '1000ml');
+  assert.equal(names.compareImportNames('Pain losange 45g', 'Pain losange 40g'), 'grammageDiffers');
+  assert.equal(names.compareImportNames('Entrecôte VBF pièce 300g', 'Entrecôte pièce 300g'), 'same');
+  assert.equal(names.compareImportNames('Beurre doux', 'Crème fraîche'), 'none');
+  assert.equal(names.addAlias('Beurre doux', 'beurre DOUX'), 'Beurre doux', 'Un alias déjà présent n’est pas dupliqué');
+  assert.equal(names.removeAlias('A || B', 'a'), 'B');
+  assert.deepEqual(names.readWeightsInKg('seau 2.75 Kg'), [2.75]);
+  assert.deepEqual(names.readWeightsInKg('pièce 150 G'), [0.15]);
+
+  // --- Rapprochement automatique ----------------------------------------
+  const header = 'Produit;Conso Théorique Qté;Destination de Stock;Unité de stock';
+  const aprilCsv = [
+    header,
+    'Entrecôte VBF pièce 300g;5;Cuisine;à la pièce',
+    'Pain losange 45g;40;Cuisine;à la pièce',
+    'Beurre doux;3;Cuisine;à la pièce',
+    'Moutarde;2;Cuisine;à la pièce',
+  ].join('\n');
+  const mayCsv = [
+    header,
+    'Entrecôte pièce 300g;8;Cuisine;à la pièce',
+    'Pain losange 40g;50;Cuisine;à la pièce',
+    'Beurre doux;4;Cuisine;à la pièce',
+    'Mayonnaise seau 2.75 Kg;2;Cuisine;au Kg',
+    'Poche confit 1.6 Kg;1;Cuisine;au Kg',
+    'Sauce divers;1;Cuisine;au Kg',
+    'Moutarde rouge;1;Bar;à la pièce',
+    'Moutarde forte;1;Cuisine;à la pièce',
+  ].join('\n');
+
+  const makeProduct = (id, searchName, extra = {}) => ({
+    id,
+    name: searchName,
+    searchName,
+    supplierId: 'doquet',
+    salesHistory: { apr: 5 },
+    ...extra,
+  });
+  const products = [
+    makeProduct('entrecote', 'Entrecôte VBF pièce 300g'),
+    makeProduct('pain', 'Pain losange 45g'),
+    makeProduct('beurre', 'Beurre doux'),
+    makeProduct('mayo', 'Mayonnaise pot', {
+      name: 'Mayonnaise',
+      searchName: 'Mayonnaise',
+      storageUnit: 'carton',
+      packagingUnit: 'seau 2.75 Kg',
+    }),
+    makeProduct('confit', 'Poche confit', {
+      storageUnit: 'carton',
+      packagingUnit: 'carton x 4',
+      name: 'Confit poche 1.6 Kg',
+    }),
+    makeProduct('divisor-kept', 'Mayonnaise seau', {
+      storageUnit: 'carton',
+      packagingUnit: 'seau 2.75 Kg',
+      importDivisor: 5,
+    }),
+    makeProduct('conflict', 'Sauce divers', {
+      storageUnit: 'carton',
+      packagingUnit: 'sac 1 Kg ou 2 Kg',
+    }),
+    makeProduct('vanished', 'Poivre noir moulu'),
+    makeProduct('never', 'Safran', { salesHistory: {} }),
+    makeProduct('moutarde', 'Moutarde', { salesHistory: { apr: 2 } }),
+    makeProduct('frozen', 'Pain frozen 45g'),
+  ];
+  const reconciled = matching.reconcileRatioProducts(products, {
+    month: 'may',
+    csvByMonth: { apr: aprilCsv, may: mayCsv },
+    isProductOpen: product => product.id !== 'frozen',
+  });
+  const byId = Object.fromEntries(reconciled.map(product => [product.id, product]));
+
+  assert.equal(byId.beurre.ratioImportLinks.may.status, 'ok', 'Un alias présent dans l’import reste lié');
+  assert.equal(byId.beurre.searchName, 'Beurre doux');
+  assert.equal(byId.entrecote.ratioImportLinks.may.status, 'auto', 'Un seul candidat de même grammage est lié automatiquement');
+  assert.equal(
+    byId.entrecote.searchName,
+    'Entrecôte VBF pièce 300g || Entrecôte pièce 300g',
+    'L’alias retenu s’ajoute à l’ancien nom',
+  );
+  assert.equal(
+    ratioValue(mayCsv, byId.entrecote.searchName),
+    8,
+    'La vente du mois suit l’alias ajouté automatiquement',
+  );
+  assert.equal(byId.pain.ratioImportLinks.may.status, 'toConfirm', 'Un grammage différent n’est jamais lié automatiquement');
+  assert.equal(byId.pain.searchName, 'Pain losange 45g', 'Aucun alias n’est ajouté avant confirmation');
+  assert.equal(byId.vanished.ratioImportLinks.may.status, 'noMovement', 'Sans candidat, un produit connu passe en aucun mouvement');
+  assert.equal(byId.never.ratioImportLinks.may.status, 'unlinked', 'Sans historique, un produit sans candidat reste non lié');
+  assert.equal(byId.frozen.ratioImportLinks, undefined, 'Un produit figé n’est pas touché');
+  assert.equal(byId.moutarde.ratioImportLinks.may.status, 'auto', 'La destination de stock connue écarte les candidats d’un autre rayon');
+  assert.equal(byId.moutarde.searchName, 'Moutarde || Moutarde forte');
+
+  // Diviseur automatique (règle 7)
+  const mayoCsvProducts = matching.reconcileRatioProducts(
+    [makeProduct('mayo2', 'Mayonnaise seau 2.75 Kg', {
+      name: 'Mayonnaise',
+      storageUnit: 'carton',
+      packagingUnit: 'seau 2.75 Kg',
+    })],
+    { month: 'may', csvByMonth: { may: mayCsv }, isProductOpen: () => true },
+  );
+  assert.equal(mayoCsvProducts[0].importDivisor, 2.75, 'Le poids du conditionnement devient le diviseur');
+  assert.equal(
+    matching.reconcileRatioProducts(
+      [products.find(product => product.id === 'divisor-kept')],
+      { month: 'may', csvByMonth: { may: mayCsv }, isProductOpen: () => true },
+    )[0].importDivisor,
+    5,
+    'Un diviseur déjà saisi n’est jamais écrasé',
+  );
+  const conflicting = matching.reconcileRatioProducts(
+    [products.find(product => product.id === 'conflict')],
+    { month: 'may', csvByMonth: { may: mayCsv }, isProductOpen: () => true },
+  )[0];
+  assert.equal(conflicting.ratioImportLinks.may.status, 'divisorToConfirm', 'Deux poids contradictoires vont dans « à confirmer »');
+  assert.equal(conflicting.importDivisor, undefined);
+  const fromName = matching.reconcileRatioProducts(
+    [makeProduct('piece', 'Poche confit 1.6 Kg', {
+      name: 'Confit poche pièce 150 G',
+      storageUnit: 'carton',
+      packagingUnit: 'carton x 4',
+    })],
+    { month: 'may', csvByMonth: { may: mayCsv }, isProductOpen: () => true },
+  )[0];
+  assert.equal(fromName.importDivisor, 0.15, 'Le poids se lit dans le nom à défaut du conditionnement');
+
+  // Deux produits visant le même candidat : jamais de liaison automatique
+  const twins = matching.reconcileRatioProducts(
+    [makeProduct('t1', 'Entrecôte VBF pièce 300g'), makeProduct('t2', 'Entrecôte pièce 300g grillée')],
+    {
+      month: 'may',
+      csvByMonth: { may: [header, 'Entrecôte pièce 300g grillée VBF;8;Cuisine;à la pièce'].join('\n') },
+      isProductOpen: () => true,
+    },
+  );
+  assert.deepEqual(
+    twins.map(product => product.ratioImportLinks.may.status),
+    ['toConfirm', 'toConfirm'],
+    'Un candidat revendiqué par deux produits doit être confirmé à la main',
+  );
+
+  // Marqueur : seuls les produits sans statut sont traités
+  const second = matching.reconcileRatioProducts(reconciled, {
+    month: 'may',
+    csvByMonth: { apr: aprilCsv, may: mayCsv },
+    isProductOpen: product => product.id !== 'frozen',
+    onlyMissing: true,
+  });
+  assert.equal(second, reconciled, 'Un mois déjà rapproché ne doit pas être relancé à chaque affichage');
+
+  // Actions manuelles
+  const confirmed = matching.confirmRatioAlias(byId.pain, 'may', 'Pain losange 40g', { may: mayCsv });
+  assert.equal(confirmed.searchName, 'Pain losange 45g || Pain losange 40g', 'La confirmation ajoute un alias, l’historique est conservé');
+  assert.equal(confirmed.ratioImportLinks.may.status, 'ok');
+  assert.equal(matching.markRatioNoMovement(byId.pain, 'may').ratioImportLinks.may.status, 'noMovement');
+  assert.equal(matching.confirmRatioDivisor(conflicting, 'may', 1.5).importDivisor, 1.5);
+  assert.equal(matching.clearRatioLink(confirmed, 'may').ratioImportLinks.may, undefined);
+
+  // --- Garde-fous de la page --------------------------------------------
   assert.match(
     ratioPageSource,
     /type LinkState = 'linked' \| 'linkedZero' \| 'unlinked';/,
@@ -107,16 +302,21 @@ try {
   );
   assert.match(
     ratioPageSource,
-    /if \(liveImportedValue === null\) return 'unlinked';\s*return Number\(liveImportedValue\) === 0 \? 'linkedZero' : 'linked';/,
-    'La valeur zéro doit être liée, tandis que null reste le seul état non lié',
+    /if \(liveImportedValue === null\) \{[\s\S]*?'noMovement'[\s\S]*?return isNoMovement \? 'linkedZero' : 'unlinked';\s*\}\s*return Number\(liveImportedValue\) === 0 \? 'linkedZero' : 'linked';/,
+    'null reste non lié, sauf « aucun mouvement » (violet) ; la valeur zéro est liée',
   );
   assert.match(
     ratioPageSource,
     /\) !== 'unlinked',/,
     'Le filtre et les compteurs doivent considérer le violet comme un produit lié',
   );
+  assert.equal(
+    (ratioPageSource.match(/getImportedValueForProduct\(/g) ?? []).length,
+    (ratioPageSource.match(/approximateFallback: false/g) ?? []).length,
+    'Chaque lecture de la page ratio doit désactiver la recherche approchée',
+  );
 
-  console.log('Vente ratio OK : liaison exacte, valeur zéro violette et recherche automatique conservées.');
+  console.log('Vente ratio OK : alias, nettoyage, rapprochement automatique, diviseur et absence de recherche approchée.');
 } finally {
   rmSync(tempDir, { recursive: true, force: true });
 }

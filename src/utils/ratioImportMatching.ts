@@ -1,0 +1,331 @@
+// =============================================================
+// utils/ratioImportMatching.ts
+// Rapprochement automatique des produits de Calcul vente ratio avec
+// l'import inventaire du mois (alias, candidats, diviseur kg → unités).
+// Fonctions pures : aucune lecture d'état, aucune écriture.
+// =============================================================
+
+import type { RatioImportLink, RatioImportLinkStatus } from '../types';
+import { readImportRows, type ImportRow } from './csvHelpers';
+import {
+  addAlias,
+  cleanImportName,
+  compareImportNames,
+  getAliasKeys,
+  parseAliases,
+  readWeightsInKg,
+} from './ratioImportNames';
+
+export interface ReconcilableProduct {
+  id: string;
+  name: string;
+  searchName: string;
+  supplierId?: string;
+  importDivisor?: number | '';
+  storageUnit?: string;
+  packagingUnit?: string;
+  salesHistory?: Record<string, number>;
+  ratioSnapshots?: Record<string, unknown>;
+  ratioImportLinks?: Record<string, RatioImportLink>;
+}
+
+export interface ImportCandidates {
+  same: string[];
+  near: string[];
+}
+
+export interface ReconcileOptions<P extends ReconcilableProduct> {
+  month: string;
+  csvByMonth: Record<string, string>;
+  isProductOpen: (product: P) => boolean;
+  // Ne traite que les produits sans statut pour ce mois (affichage, création).
+  onlyMissing?: boolean;
+  productIds?: ReadonlySet<string>;
+  supplierId?: string;
+}
+
+const KG_UNIT = /\bkg\b/;
+
+const hasSalesEvidence = (product: ReconcilableProduct): boolean => {
+  if (Object.values(product.salesHistory ?? {}).some((value) => Number(value) > 0)) return true;
+  return Object.values(product.ratioSnapshots ?? {}).some((snapshot) => (
+    typeof snapshot === 'object'
+    && snapshot !== null
+    && Number((snapshot as { salesValue?: unknown }).salesValue) > 0
+  ));
+};
+
+const hasDivisor = (product: ReconcilableProduct): boolean =>
+  product.importDivisor !== '' && product.importDivisor !== undefined && Number(product.importDivisor) > 0;
+
+type DivisorResolution =
+  | { action: 'keep' }
+  | { action: 'set'; divisor: number }
+  | { action: 'confirm' };
+
+// Règle 7 : l'import est « au Kg » alors que la trame ne l'est pas, et le
+// diviseur est vide. Le poids se lit dans `packagingUnit`, sinon dans le nom.
+const resolveDivisor = (product: ReconcilableProduct, matchedRows: ImportRow[]): DivisorResolution => {
+  if (hasDivisor(product)) return { action: 'keep' };
+  if (!matchedRows.some((row) => KG_UNIT.test(row.stockUnit))) return { action: 'keep' };
+
+  const storageUnit = cleanImportName(product.storageUnit ?? '');
+  if (!storageUnit || KG_UNIT.test(storageUnit)) return { action: 'keep' };
+
+  const fromPackaging = readWeightsInKg(product.packagingUnit);
+  const weights = fromPackaging.length > 0 ? fromPackaging : readWeightsInKg(product.name);
+  const distinct = Array.from(new Set(weights));
+  if (distinct.length === 1) return { action: 'set', divisor: distinct[0] };
+  return { action: 'confirm' };
+};
+
+const withLink = <P extends ReconcilableProduct>(
+  product: P,
+  month: string,
+  link: RatioImportLink,
+  changes: Partial<ReconcilableProduct> = {},
+): P => ({
+  ...product,
+  ...changes,
+  ratioImportLinks: { ...(product.ratioImportLinks ?? {}), [month]: link },
+});
+
+const applyDivisorResolution = <P extends ReconcilableProduct>(
+  product: P,
+  month: string,
+  status: RatioImportLinkStatus,
+  alias: string | undefined,
+  resolution: DivisorResolution,
+  changes: Partial<ReconcilableProduct> = {},
+): P => {
+  if (resolution.action === 'set') {
+    return withLink(product, month, { status, alias }, { ...changes, importDivisor: resolution.divisor });
+  }
+  if (resolution.action === 'confirm') {
+    return withLink(product, month, { status: 'divisorToConfirm', alias }, changes);
+  }
+  return withLink(product, month, { status, alias }, changes);
+};
+
+const rowsMatchingAliases = (rows: ImportRow[], searchName: string): ImportRow[] => {
+  const keys = getAliasKeys(searchName);
+  return rows.filter((row) => keys.has(row.key));
+};
+
+// Destination de stock connue d'un produit : lue sur ses alias dans un autre mois importé.
+const buildDestinationLookup = (csvByMonth: Record<string, string>, month: string) => {
+  const byMonth = new Map<string, Map<string, string>>();
+  Object.keys(csvByMonth).forEach((otherMonth) => {
+    if (otherMonth === month || !csvByMonth[otherMonth]) return;
+    const keyToDestination = new Map<string, string>();
+    readImportRows(csvByMonth[otherMonth]).forEach((row) => {
+      if (row.destination && !keyToDestination.has(row.key)) keyToDestination.set(row.key, row.destination);
+    });
+    byMonth.set(otherMonth, keyToDestination);
+  });
+
+  return (searchName: string): string => {
+    const keys = getAliasKeys(searchName);
+    for (const keyToDestination of byMonth.values()) {
+      for (const key of keys) {
+        const destination = keyToDestination.get(key);
+        if (destination) return destination;
+      }
+    }
+    return '';
+  };
+};
+
+const collectClaimedKeys = (products: ReconcilableProduct[]): Set<string> => {
+  const claimed = new Set<string>();
+  products.forEach((product) => getAliasKeys(product.searchName).forEach((key) => claimed.add(key)));
+  return claimed;
+};
+
+// Noms de l'import qui ne sont l'alias d'aucun produit du site, comparés aux alias du produit.
+const computeCandidates = (
+  product: ReconcilableProduct,
+  rows: ImportRow[],
+  claimedKeys: Set<string>,
+  knownDestination: string,
+): ImportCandidates => {
+  const aliases = parseAliases(product.searchName);
+  const seen = new Set<string>();
+  const same: string[] = [];
+  const near: string[] = [];
+
+  rows.forEach((row) => {
+    if (claimedKeys.has(row.key) || seen.has(row.key)) return;
+    if (knownDestination && row.destination && row.destination !== knownDestination) return;
+
+    const matches = aliases.map((alias) => compareImportNames(alias, row.name));
+    if (matches.includes('same')) {
+      seen.add(row.key);
+      same.push(row.name);
+    } else if (matches.includes('grammageDiffers')) {
+      seen.add(row.key);
+      near.push(row.name);
+    }
+  });
+
+  return { same, near };
+};
+
+export const getImportCandidates = <P extends ReconcilableProduct>(
+  product: P,
+  month: string,
+  products: P[],
+  csvByMonth: Record<string, string>,
+): ImportCandidates => {
+  const rows = readImportRows(csvByMonth[month]);
+  const claimed = collectClaimedKeys(products);
+  const destination = buildDestinationLookup(csvByMonth, month)(product.searchName);
+  return computeCandidates(product, rows, claimed, destination);
+};
+
+export const reconcileRatioProducts = <P extends ReconcilableProduct>(
+  products: P[],
+  options: ReconcileOptions<P>,
+): P[] => {
+  const { month, csvByMonth, isProductOpen, onlyMissing, productIds, supplierId } = options;
+
+  const targets = products.filter((product) => (
+    isProductOpen(product)
+    && (!supplierId || String(product.supplierId || 'doquet') === supplierId)
+    && (!productIds || productIds.has(product.id))
+    && (!onlyMissing || !product.ratioImportLinks?.[month])
+    && parseAliases(product.searchName).length > 0
+  ));
+  if (targets.length === 0 || !csvByMonth[month]) return products;
+
+  const rows = readImportRows(csvByMonth[month]);
+  if (rows.length === 0) return products;
+
+  const presentKeys = new Set(rows.map((row) => row.key));
+  const claimedKeys = collectClaimedKeys(products);
+  const destinationOf = buildDestinationLookup(csvByMonth, month);
+
+  type Plan =
+    | { kind: 'present' }
+    | { kind: 'candidates'; candidates: ImportCandidates };
+  const plans = new Map<string, Plan>();
+  const candidateUsage = new Map<string, number>();
+
+  targets.forEach((product) => {
+    const keys = getAliasKeys(product.searchName);
+    if (Array.from(keys).some((key) => presentKeys.has(key))) {
+      plans.set(product.id, { kind: 'present' });
+      return;
+    }
+    const candidates = computeCandidates(product, rows, claimedKeys, destinationOf(product.searchName));
+    plans.set(product.id, { kind: 'candidates', candidates });
+    [...candidates.same, ...candidates.near].forEach((name) => {
+      const key = cleanImportName(name);
+      candidateUsage.set(key, (candidateUsage.get(key) ?? 0) + 1);
+    });
+  });
+
+  const updates = new Map<string, P>();
+  targets.forEach((product) => {
+    const plan = plans.get(product.id);
+    if (!plan) return;
+
+    if (plan.kind === 'present') {
+      const presentAlias = parseAliases(product.searchName)
+        .find((alias) => presentKeys.has(cleanImportName(alias)));
+      const previous = product.ratioImportLinks?.[month];
+      const keepAuto = previous?.status === 'auto'
+        && previous.alias !== undefined
+        && cleanImportName(previous.alias) === cleanImportName(presentAlias ?? '');
+      updates.set(product.id, applyDivisorResolution(
+        product,
+        month,
+        keepAuto ? 'auto' : 'ok',
+        presentAlias,
+        resolveDivisor(product, rowsMatchingAliases(rows, product.searchName)),
+      ));
+      return;
+    }
+
+    const { same, near } = plan.candidates;
+    const isUnique = same.length === 1
+      && near.length === 0
+      && candidateUsage.get(cleanImportName(same[0])) === 1;
+
+    if (isUnique) {
+      const alias = same[0];
+      const searchName = addAlias(product.searchName, alias);
+      updates.set(product.id, applyDivisorResolution(
+        product,
+        month,
+        'auto',
+        alias,
+        resolveDivisor(product, rowsMatchingAliases(rows, searchName)),
+        { searchName },
+      ));
+      return;
+    }
+
+    if (same.length + near.length > 0) {
+      updates.set(product.id, withLink(product, month, { status: 'toConfirm' }));
+      return;
+    }
+
+    updates.set(product.id, withLink(product, month, {
+      status: hasSalesEvidence(product) ? 'noMovement' : 'unlinked',
+    }));
+  });
+
+  if (updates.size === 0) return products;
+  return products.map((product) => updates.get(product.id) ?? product);
+};
+
+// « C'est celui-ci » / « Autre » : ajoute l'alias choisi et valide la liaison.
+export const confirmRatioAlias = <P extends ReconcilableProduct>(
+  product: P,
+  month: string,
+  alias: string,
+  csvByMonth: Record<string, string>,
+): P => {
+  const searchName = addAlias(product.searchName, alias);
+  const rows = readImportRows(csvByMonth[month]);
+  return applyDivisorResolution(
+    product,
+    month,
+    'ok',
+    alias,
+    resolveDivisor(product, rowsMatchingAliases(rows, searchName)),
+    { searchName },
+  );
+};
+
+// « Pas vendu ce mois » : vente à 0, sans alerte.
+export const markRatioNoMovement = <P extends ReconcilableProduct>(product: P, month: string): P =>
+  withLink(product, month, { status: 'noMovement' });
+
+export const confirmRatioDivisor = <P extends ReconcilableProduct>(
+  product: P,
+  month: string,
+  divisor: number,
+): P => {
+  if (!Number.isFinite(divisor) || divisor <= 0) return product;
+  return withLink(
+    product,
+    month,
+    { status: 'ok', alias: product.ratioImportLinks?.[month]?.alias },
+    { importDivisor: divisor },
+  );
+};
+
+// Retire le statut d'un mois : il sera recalculé au prochain rapprochement.
+export const clearRatioLink = <P extends ReconcilableProduct>(product: P, month: string): P => {
+  if (!product.ratioImportLinks?.[month]) return product;
+  const next = { ...product.ratioImportLinks };
+  delete next[month];
+  return { ...product, ratioImportLinks: next };
+};
+
+export const getRatioImportLink = (
+  product: { ratioImportLinks?: Record<string, RatioImportLink> },
+  month: string,
+): RatioImportLink | undefined => product.ratioImportLinks?.[month];

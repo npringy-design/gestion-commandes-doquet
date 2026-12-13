@@ -346,6 +346,7 @@ const AppRouter: React.FC<AppRouterProps> = ({
         setPrepImportPeriod={state.setPrepImportPeriod}
         validatedMonths={state.validatedMonths}
         supplierConfigs={state.supplierConfigs}
+        onInventoryImported={(month, csv) => state.reconcileRatioMonth(month, { csv })}
       />,
       'Chargement des paramètres…'
     );

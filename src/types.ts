@@ -18,6 +18,26 @@
 
 import type { SupplierVisualKey } from './lib/supplierVisuals';
 
+// Statut du rapprochement automatique d'un produit avec l'import inventaire d'un mois.
+// - ok : un alias du produit figure dans l'import ;
+// - auto : liaison automatique (un alias a été ajouté) ;
+// - toConfirm : plusieurs candidats ou grammage différent, choix à confirmer ;
+// - divisorToConfirm : diviseur kg → unités non déterminable, saisie à confirmer ;
+// - noMovement : produit absent de l'import, vente = 0 sans alerte ;
+// - unlinked : aucun alias trouvé, aucun candidat, aucun historique de vente.
+export type RatioImportLinkStatus =
+  | 'ok'
+  | 'auto'
+  | 'toConfirm'
+  | 'divisorToConfirm'
+  | 'noMovement'
+  | 'unlinked';
+
+export interface RatioImportLink {
+  status: RatioImportLinkStatus;
+  alias?: string;
+}
+
 export interface Product {
   id:              string;
   name:            string;
@@ -33,6 +53,8 @@ export interface Product {
   importDivisor?:  number | '';
   storageUnit?:    string;        // Unité de stockage (ex: "au Kg", "carton") issue de la trame commande
   packagingUnit?:  string;        // Libellé complet du conditionnement (ex: "carton x 16")
+  // Statut du rapprochement automatique avec l'import inventaire, par mois.
+  ratioImportLinks?: Record<string, RatioImportLink>;
 }
 
 export interface OrderState {

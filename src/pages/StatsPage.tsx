@@ -45,6 +45,8 @@ interface StatsPageProps {
   validatedMonths: Record<string, boolean>;
   prepValidatedMonths?: Record<string, boolean>;
   supplierConfigs: Record<string, SupplierConfig>;
+  // Appelé après l'import d'un inventaire pour rapprocher les produits de Calcul vente ratio.
+  onInventoryImported?: (month: string, csv: string) => void;
 }
 
 type EditableField = 'sales' | 'cm' | 'covers' | 'limonadeCoversRealized';
@@ -128,6 +130,7 @@ const StatsPage: React.FC<StatsPageProps> = ({
   validatedMonths,
   prepValidatedMonths = {},
   supplierConfigs,
+  onInventoryImported,
 }) => {
   const showLimonade = hasLimonadeSupplier(supplierConfigs);
   const { profile } = useAuth();
@@ -193,6 +196,7 @@ const StatsPage: React.FC<StatsPageProps> = ({
 
       if (modalState.target === 'inventory') {
         setDetailedInventory((prev) => ({ ...prev, [targetMonth]: content }));
+        onInventoryImported?.(targetMonth, content);
         if (period) {
           setInventoryPeriod((prev) => ({ ...prev, [targetMonth]: period }));
         }

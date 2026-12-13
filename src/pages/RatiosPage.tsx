@@ -13,7 +13,10 @@ import AiAssistantDrawer from '../components/AiAssistantDrawer';
 import { useAppState } from '../hooks/useAppState';
 import { useAuth } from '../auth/AuthProvider';
 import { canEditRatios } from '../lib/permissions';
-import { getImportedValueForProduct } from '../utils/csvHelpers';
+import RatiosReviewPanel, { type RatioReviewItem } from '../components/RatiosReviewPanel';
+import { getImportedValueForProduct, hasAliasInImport } from '../utils/csvHelpers';
+import { cleanImportName, getAliasKeys, parseAliases } from '../utils/ratioImportNames';
+import { getImportCandidates, getRatioImportLink } from '../utils/ratioImportMatching';
 import { sortVisibleItemsAlphabetically } from '../utils/productOrder';
 import { getOrderTemplateSupplierOptions } from '../utils/orderTemplateCatalog';
 
@@ -58,6 +61,9 @@ const getProductLinkState = (
         detailedInventory[displayMonthKey],
         frozenSnapshot.searchName ?? p.searchName,
         p.importDivisor,
+        undefined,
+        undefined,
+        { approximateFallback: false },
       );
       if (frozenImportedValue !== null) return 'linkedZero';
     }
@@ -71,8 +77,20 @@ const getProductLinkState = (
 
   const liveImportedValue = isFrozenDisplay
     ? null
-    : getImportedValueForProduct(detailedInventory[displayMonthKey], p.searchName, p.importDivisor);
-  if (liveImportedValue === null) return 'unlinked';
+    : getImportedValueForProduct(
+      detailedInventory[displayMonthKey],
+      p.searchName,
+      p.importDivisor,
+      undefined,
+      undefined,
+      { approximateFallback: false },
+    );
+  if (liveImportedValue === null) {
+    // « Aucun mouvement ce mois » : vente à 0 assumée, sans alerte.
+    const isNoMovement = !isFrozenDisplay
+      && getRatioImportLink(p, displayMonthKey)?.status === 'noMovement';
+    return isNoMovement ? 'linkedZero' : 'unlinked';
+  }
   return Number(liveImportedValue) === 0 ? 'linkedZero' : 'linked';
 };
 
@@ -164,6 +182,7 @@ const ProductCard: React.FC<{
     selectedProductIds, toggleProductSelection,
     handleNameChange,
     updateSearchName, updateImportDivisor,
+    addRatioAlias, removeRatioAlias,
     activeMappingId, setActiveMappingId,
     products, detailedInventory,
     toggleProductValidateMonth,
@@ -178,6 +197,8 @@ const ProductCard: React.FC<{
   const displaySearchName = frozenSnapshot?.searchName ?? p.searchName;
   const linkState = getProductLinkState(p, isFrozenDisplay, displayMonthKey, detailedInventory);
   const alert = linkState === 'unlinked';
+  const importLinkStatus = isFrozenDisplay ? undefined : getRatioImportLink(p, displayMonthKey)?.status;
+  const aliases = parseAliases(p.searchName);
   const stateStyle = LINK_STATE_STYLES[linkState];
   const selected   = selectedProductIds.has(p.id);
   const cardStateClasses = selected
@@ -260,14 +281,13 @@ const ProductCard: React.FC<{
               <RatiosMappingPopover
                 anchorRect={mappingAnchorRect}
                 orphanNames={Array.from(allAvailableImportNames).filter((name) => {
-                  const normalizedName = String(name).trim().toLowerCase();
+                  const nameKey = cleanImportName(String(name));
                   return !products.some((pr) => (
-                    pr.id !== p.id &&
                     pr.supplierId === p.supplierId &&
-                    pr.searchName.trim().toLowerCase() === normalizedName
+                    getAliasKeys(pr.searchName).has(nameKey)
                   ));
                 })}
-                onSelect={n => { if (!canEdit) return; updateSearchName(p.id, n); setActiveMappingId(null); setMappingAnchorRect(null); }}
+                onSelect={n => { if (!canEdit) return; addRatioAlias(p.id, n); setActiveMappingId(null); setMappingAnchorRect(null); }}
                 onClose={() => { setActiveMappingId(null); setMappingAnchorRect(null); }}
               />
             </div>
@@ -296,6 +316,12 @@ const ProductCard: React.FC<{
         </button>
       </div>
 
+      {(importLinkStatus === 'auto' || importLinkStatus === 'noMovement') && (
+        <div className="px-3 pb-2 text-[10px] font-black uppercase tracking-[0.08em] text-[#7C3AED]">
+          {importLinkStatus === 'auto' ? 'Lié automatiquement' : 'Aucun mouvement ce mois'}
+        </div>
+      )}
+
       {expanded && (
         <div className="flex flex-col gap-3 border-t border-[#E2C39B] bg-[#F8F0E6]/80 p-3">
           <div className="flex gap-2">
@@ -319,6 +345,32 @@ const ProductCard: React.FC<{
               </div>
               {p.storageUnit && (
                 <div className="mt-1 text-[10px] font-semibold text-gray-400">{p.storageUnit}</div>
+              )}
+              {aliases.length > 0 && (
+                <div className="mt-2">
+                  <div className="mb-1 text-[9px] font-black uppercase tracking-[0.12em] text-[#A85F2A]">Noms reconnus dans l'import</div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {aliases.map((alias) => (
+                      <span
+                        key={alias}
+                        className="inline-flex max-w-full items-center gap-1 rounded-lg border border-[#E2C39B] bg-[#FFFDF8] px-2 py-1 text-[11px] font-bold text-[#6C3C2B]"
+                      >
+                        <span className="truncate">{alias}</span>
+                        {canEdit && !isFrozenDisplay && (
+                          <button
+                            type="button"
+                            onClick={() => removeRatioAlias(p.id, alias)}
+                            title="Retirer ce nom"
+                            aria-label={`Retirer le nom ${alias}`}
+                            className="shrink-0 rounded px-1 text-[12px] font-black leading-none text-[#B5412D] hover:bg-[#FDECE6]"
+                          >
+                            ×
+                          </button>
+                        )}
+                      </span>
+                    ))}
+                  </div>
+                </div>
               )}
             </div>
 
@@ -417,6 +469,49 @@ const RatiosPage: React.FC<RatiosPageProps> = ({
   const activeSupplierLabel = supplierTabs.find(tab => tab.id === safeRatioTab)?.label ?? 'Fournisseur';
   const workMonthKey = String(state.getRatioWorkMonthForSupplier(safeRatioTab));
   const [displayMonthKey, setDisplayMonthKey] = React.useState<string>(workMonthKey);
+  const workMonthCsv = state.detailedInventory[workMonthKey];
+
+  // Premier affichage : rapproche le mois de travail s'il n'a jamais été traité.
+  // Le statut par produit sert de marqueur, donc rien n'est relancé à chaque affichage.
+  React.useEffect(() => {
+    if (!canEdit || !state.supabaseLoaded || !workMonthCsv) return;
+    state.reconcileRatioMonth(workMonthKey, { supplierId: safeRatioTab, onlyMissing: true });
+  }, [canEdit, safeRatioTab, state.reconcileRatioMonth, state.supabaseLoaded, workMonthCsv, workMonthKey]);
+
+  const reviewItems = React.useMemo<RatioReviewItem[]>(() => {
+    if (!workMonthCsv) return [];
+    return supplierRatioProducts.flatMap((product): RatioReviewItem[] => {
+      if (state.isRatioProductMonthFrozen(product.id, safeRatioTab, workMonthKey)) return [];
+      const link = getRatioImportLink(product, workMonthKey);
+      const productAliases = parseAliases(product.searchName);
+      const expectedName = productAliases[productAliases.length - 1] ?? product.searchName;
+      const productName = product.name || expectedName;
+
+      if (link?.status === 'divisorToConfirm') {
+        if (Number(product.importDivisor) > 0) return [];
+        return [{ kind: 'divisor', productId: product.id, productName, expectedName }];
+      }
+      if (link?.status !== 'toConfirm' || hasAliasInImport(workMonthCsv, product.searchName)) return [];
+
+      const found = getImportCandidates(product, workMonthKey, products, state.detailedInventory);
+      return [{
+        kind: 'link',
+        productId: product.id,
+        productName,
+        expectedName,
+        candidates: [
+          ...found.same.map((name) => ({ name, grammageDiffers: false })),
+          ...found.near.map((name) => ({ name, grammageDiffers: true })),
+        ],
+      }];
+    });
+  }, [products, safeRatioTab, state.detailedInventory, state.isRatioProductMonthFrozen, supplierRatioProducts, workMonthCsv, workMonthKey]);
+
+  const reviewOrphanNames = React.useMemo(() => {
+    const claimed = new Set<string>();
+    supplierRatioProducts.forEach((product) => getAliasKeys(product.searchName).forEach((key) => claimed.add(key)));
+    return availableImportNames.filter((name) => !claimed.has(cleanImportName(name)));
+  }, [availableImportNames, supplierRatioProducts]);
 
   React.useEffect(() => {
     setDisplayMonthKey(workMonthKey);
@@ -551,6 +646,16 @@ const RatiosPage: React.FC<RatiosPageProps> = ({
             </div>
           </div>
         </header>
+
+        <RatiosReviewPanel
+          items={reviewItems}
+          orphanNames={reviewOrphanNames}
+          monthLabel={MONTH_LABELS[workMonthKey] ?? workMonthKey}
+          canEdit={canEdit}
+          onConfirmAlias={state.addRatioAlias}
+          onNoMovement={state.markRatioProductNoMovement}
+          onSetDivisor={state.setRatioProductDivisor}
+        />
 
         {!canEdit && (
           <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-800">

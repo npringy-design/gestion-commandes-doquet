@@ -5,6 +5,7 @@
 
 import Papa from 'papaparse';
 import { readSpreadsheetAsCsv } from './spreadsheetImportWorker';
+import { cleanImportName, getAliasKeys } from './ratioImportNames';
 
 const parseCSV = (csvData: string): string[][] => {
   const result = Papa.parse<string[]>(csvData, {
@@ -22,19 +23,6 @@ const normalizeText = (value: string) =>
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .replace(/\([^)]*\)/g, ' ')
-    .replace(/[^a-z0-9]+/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-
-// Normalisation réservée aux liaisons explicites : contrairement au score
-// approché, elle conserve le contenu des parenthèses et tous les nombres afin
-// de ne jamais confondre deux variantes (10/20 pièces, 100/140 g, etc.).
-const normalizeExactText = (value: string) =>
-  value
-    .trim()
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
     .replace(/[^a-z0-9]+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
@@ -116,12 +104,25 @@ const parseNumber = (value: unknown) => {
 const roundImportedValue = (value: number) =>
   Math.round(value * 1000) / 1000;
 
+export interface ImportedValueOptions {
+  // La recherche approchée par mots forts ne sert plus qu'aux pages production.
+  // Calcul vente ratio la désactive : seules les liaisons par alias comptent.
+  approximateFallback?: boolean;
+}
+
+const applyImportDivisor = (total: number, importDivisor?: number | ''): number => {
+  const div = importDivisor === '' || importDivisor === undefined ? 0 : Number(importDivisor);
+  if (div && div > 0) return Math.ceil(total / div);
+  return roundImportedValue(total);
+};
+
 export const getImportedValueForProduct = (
   csvData: string | undefined,
   searchName: string,
   importDivisor?: number | '',
   valueColumnCandidates: string[] = DEFAULT_VALUE_COLUMN_CANDIDATES,
-  nameColumnCandidates: string[] = PRODUCT_NAME_COLUMN_CANDIDATES
+  nameColumnCandidates: string[] = PRODUCT_NAME_COLUMN_CANDIDATES,
+  options: ImportedValueOptions = {},
 ): number | null => {
   if (!csvData || !searchName.trim()) return null;
 
@@ -133,28 +134,25 @@ export const getImportedValueForProduct = (
   const nameIdx = findHeaderIndex(header, nameColumnCandidates);
   if (valueIdx === -1) return null;
 
-  // Une sélection effectuée dans la liste des produits importés enregistre le
-  // libellé exact de la ligne. Dans ce cas, cette liaison manuelle doit primer
-  // sur la recherche approchée, sinon des variantes proches (grammage, recette,
-  // pourcentage...) seraient additionnées au produit choisi.
+  // Liaison par alias : le libellé de chaque ligne est nettoyé (-p, hippo,
+  // (surg), codes d'opération) puis comparé exactement à celui de chaque alias.
+  // Une ligne n'est comptée qu'une fois, même si elle correspond à deux alias.
   const dataRows = rows.slice(1);
-  const normalizedSearchName = normalizeExactText(searchName);
+  const aliasKeys = getAliasKeys(searchName);
   const exactRows = nameIdx >= 0
-    ? dataRows.filter((row) => normalizeExactText(String(row[nameIdx] || '')) === normalizedSearchName)
+    ? dataRows.filter((row) => aliasKeys.has(cleanImportName(String(row[nameIdx] || ''))))
     : [];
 
   if (exactRows.length > 0) {
     const exactTotal = exactRows.reduce((sum, row) => sum + parseNumber(row[valueIdx]), 0);
-    const div = importDivisor === '' || importDivisor === undefined ? 0 : Number(importDivisor);
-    if (div && div > 0) return Math.ceil(exactTotal / div);
-    return roundImportedValue(exactTotal);
+    return applyImportDivisor(exactTotal, importDivisor);
   }
 
-  // La recherche approchée peut franchir le seuil de confiance pour plusieurs
-  // lignes à la fois (ex: plusieurs parfums d'une même gamme ne différant que
-  // par un mot). Sommer des lignes qui désignent des produits différents
-  // donnerait un total faux : on ne somme que si toutes les lignes retenues
-  // partagent le même libellé normalisé, sinon on considère le résultat
+  if (options.approximateFallback === false) return null;
+
+  // Repli approché réservé aux pages production. Il peut franchir le seuil de
+  // confiance pour plusieurs lignes à la fois : on ne somme que si toutes les
+  // lignes retenues partagent le même libellé nettoyé, sinon le résultat est
   // ambigu (liaison manuelle requise).
   const matchedNames = new Set<string>();
   let hasMatch = false;
@@ -167,39 +165,59 @@ export const getImportedValueForProduct = (
     if (!isMatch || !row[valueIdx]) return sum;
 
     hasMatch = true;
-    if (nameIdx >= 0) matchedNames.add(normalizeExactText(rowName));
+    if (nameIdx >= 0) matchedNames.add(cleanImportName(rowName));
     return sum + parseNumber(row[valueIdx]);
   }, 0);
 
   if (!hasMatch) return null;
   if (matchedNames.size > 1) return null;
 
-  const div = importDivisor === '' || importDivisor === undefined ? 0 : Number(importDivisor);
-  if (div && div > 0) return Math.ceil(total / div);
-  return roundImportedValue(total);
+  return applyImportDivisor(total, importDivisor);
 };
 
-export const hasImportedProductMatch = (
-  csvData: string | undefined,
-  searchName: string,
-  nameColumnCandidates: string[] = PRODUCT_NAME_COLUMN_CANDIDATES
-): boolean => {
-  if (!csvData || !searchName.trim()) return false;
+const DESTINATION_COLUMN_CANDIDATES = ['destination de stock', 'destination stock'];
+const STOCK_UNIT_COLUMN_CANDIDATES = ['unite de stock'];
+
+export interface ImportRow {
+  name: string;
+  key: string;
+  destination: string;
+  stockUnit: string;
+}
+
+// Lignes de l'import inventaire utiles au rapprochement : libellé, clé nettoyée,
+// « Destination de Stock » et « Unité de stock » (vides si la colonne manque).
+export const readImportRows = (csvData: string | undefined): ImportRow[] => {
+  if (!csvData) return [];
 
   const rows = parseCSV(csvData);
-  if (rows.length < 2) return false;
+  if (rows.length < 2) return [];
 
   const header = rows[0].map((h) => h.trim());
-  const nameIdx = findHeaderIndex(header, nameColumnCandidates);
-  return rows.slice(1).some((row) => (
-    nameIdx >= 0
-      ? isConfidentImportMatch(searchName, String(row[nameIdx] || ''))
-      : row.some((cell) => isConfidentImportMatch(searchName, String(cell || '')))
-  ));
+  const nameIdx = findHeaderIndex(header, PRODUCT_NAME_COLUMN_CANDIDATES);
+  if (nameIdx === -1) return [];
+  const destinationIdx = findHeaderIndex(header, DESTINATION_COLUMN_CANDIDATES);
+  const stockUnitIdx = findHeaderIndex(header, STOCK_UNIT_COLUMN_CANDIDATES);
+
+  return rows.slice(1).flatMap((row) => {
+    const name = String(row[nameIdx] || '').trim();
+    const key = cleanImportName(name);
+    if (!key) return [];
+    return [{
+      name,
+      key,
+      destination: destinationIdx >= 0 ? cleanImportName(String(row[destinationIdx] || '')) : '',
+      stockUnit: stockUnitIdx >= 0 ? cleanImportName(String(row[stockUnitIdx] || '')) : '',
+    }];
+  });
 };
 
-export const matchesImportedProductName = (searchName: string, importName: string): boolean =>
-  isConfidentImportMatch(searchName, importName);
+// Vrai si un alias du produit désigne au moins une ligne de l'import.
+export const hasAliasInImport = (csvData: string | undefined, searchName: string): boolean => {
+  const aliasKeys = getAliasKeys(searchName);
+  if (aliasKeys.size === 0) return false;
+  return readImportRows(csvData).some((row) => aliasKeys.has(row.key));
+};
 
 const PERIOD_FROM_COLUMN_CANDIDATES = ['periode du'];
 const PERIOD_TO_COLUMN_CANDIDATES = ['periode au'];

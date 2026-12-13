@@ -368,3 +368,14 @@ Indexation générique des manuels PDF (pages, fiches, rubriques) et recherche s
 - [x] validation de Nicolas sur TEST : dépôt du PDF d'allergènes et contrôle de l'aperçu ; réindexation des trois manuels puis contrôle de la recherche ; dépôt des manuels Chaud, Froid et Sous-fiches, contrôle de l'aperçu et de la recherche ;
 - [x] promotion sur `main` après validation de Nicolas sur TEST ;
 - [x] structure SQL appliquée sur la production (projet npringy-design) : tables, fonctions et bucket des manuels et des allergènes, état final équivalent aux migrations 20261114120000 à 20261119100000, aucune donnée existante touchée ; reste à déposer les PDF en production (manuels Chaud, Froid, Sous-fiches puis allergènes).
+
+## Chantier fonctionnel — Rapprochement automatique de Calcul vente ratio (hors pourcentage)
+
+Alias de noms d'import, rapprochement à l'import et encart de revue. Ne modifie ni la feuille de route ni la progression globale (20 %). Aucune migration Supabase.
+
+- [x] module de nettoyage et d'alias `ratioImportNames.ts`, module de rapprochement `ratioImportMatching.ts`, lecture par alias dans `getImportedValueForProduct` (recherche approchée coupée côté ratio) ;
+- [x] déclencheurs : import inventaire, création depuis une trame, premier affichage du mois de travail (marqueur `ratioImportLinks` par produit et par mois) ;
+- [x] encart de revue, alias ajoutés par le popover, liste des alias avec retrait, diviseur automatique ;
+- [x] test `test-ratio-import-mapping` mis à jour, documentation `docs/RAPPROCHEMENT_AUTOMATIQUE_VENTE_RATIO.md` ;
+- [ ] `npm run verify` vert, commit TEST et déploiement à confirmer ;
+- [ ] validation de Nicolas sur TEST avant promotion sur `main`.
