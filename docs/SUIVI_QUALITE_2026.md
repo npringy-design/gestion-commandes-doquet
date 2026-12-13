@@ -377,5 +377,5 @@ Alias de noms d'import, rapprochement à l'import et encart de revue. Ne modifie
 - [x] déclencheurs : import inventaire, création depuis une trame, premier affichage du mois de travail (marqueur `ratioImportLinks` par produit et par mois) ;
 - [x] encart de revue, alias ajoutés par le popover, liste des alias avec retrait, diviseur automatique ;
 - [x] test `test-ratio-import-mapping` mis à jour, documentation `docs/RAPPROCHEMENT_AUTOMATIQUE_VENTE_RATIO.md` ;
-- [ ] `npm run verify` vert, commit TEST et déploiement à confirmer ;
+- [x] `npm run verify` vert ; commit TEST `7b53c78`, déploiement Vercel `gestion-commande-test` `dpl_HYyPi6N8JgHHRjHyCM69MnxU2CEh` `READY` (le déploiement du projet `gestion-commandes-doquet` est annulé, comme pour les commits précédents de la branche) ;
 - [ ] validation de Nicolas sur TEST avant promotion sur `main`.
