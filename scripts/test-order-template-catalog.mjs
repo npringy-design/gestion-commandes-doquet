@@ -390,7 +390,8 @@ try {
     rows: [], products: catalogProducts, supplierId: 'c10', makeProductId: index => `n-${index}`,
   });
   assert.deepEqual(clearedSync.removals.map(product => product.id), ['k1'], 'Une trame vide propose de retirer tous les produits du fournisseur');
-  assert.match(pageSource, /userEditedTemplateRef\.current = true;\s*setOrderTemplateRows\(\[\]\)/, 'Vider la trame est une modification voulue');
+  assert.match(pageSource, /userEditedTemplateRef\.current = true;\s*removeCatalogProducts\(removals\);\s*setOrderTemplateRows\(\[\]\)/, 'Vider la trame est une modification voulue et retire les produits du fournisseur (après confirmation)');
+  assert.match(pageSource, /Supprimer cette ligne retire aussi ce produit de Calcul vente ratio/, 'Supprimer une ligne liée à un produit demande confirmation et le retire du catalogue');
   assert.match(pageSource, /orderTemplateRows\.length === 0 && !currentSupplierHasProducts/, 'Avec des produits à retirer, le bouton reste actif sur une trame vide');
   assert.match(pageSource, /catalogOnlyProductCount > 0/, 'Les produits encore présents dans Calcul vente ratio sont signalés');
 

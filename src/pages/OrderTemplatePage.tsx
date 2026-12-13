@@ -705,8 +705,34 @@ const OrderTemplatePage: React.FC<OrderTemplatePageProps> = ({
     setOrderTemplateRows((prev) => prev.map((row) => (row.id === id ? { ...row, [field]: value } : row)));
   };
 
+  // Retire des produits du catalogue (Calcul vente ratio) comme le fait « Créer les
+  // nouveaux produits » : même fusion, mêmes états associés.
+  const removeCatalogProducts = (removals: ProductWithHistory[]) => {
+    if (removals.length === 0 || !selectedSupplierId) return;
+    setProducts(prev => mergeTemplateProductChanges({
+      products: prev,
+      updates: [],
+      creations: [],
+      removals,
+      supplierId: selectedSupplierId,
+    }));
+  };
+
   const deleteRow = (id: string) => {
+    const row = orderTemplateRows.find((candidate) => candidate.id === id);
+    const linkedId = row && selectedSupplierId
+      ? linkTemplateRowsToExistingProducts([row], products, selectedSupplierId)[0].productId
+      : undefined;
+    const linkedProduct = linkedId
+      ? products.find((product) => product.id === linkedId && product.supplierId === selectedSupplierId)
+      : undefined;
+    if (linkedProduct && !window.confirm(
+      `« ${linkedProduct.name} » est dans Calcul vente ratio avec ses ratios et son historique. `
+      + 'Supprimer cette ligne retire aussi ce produit de Calcul vente ratio, définitivement. Continuer ?',
+    )) return;
+
     userEditedTemplateRef.current = true;
+    if (linkedProduct) removeCatalogProducts([linkedProduct]);
     setOrderTemplateRows((prev) => prev.filter((row) => row.id !== id));
   };
 
@@ -716,8 +742,15 @@ const OrderTemplatePage: React.FC<OrderTemplatePageProps> = ({
 
   const clearAll = () => {
     if (orderTemplateRows.length === 0) return;
-    if (!window.confirm('Vider entièrement la trame de commande ?')) return;
+    const removals = selectedSupplierId
+      ? products.filter((product) => product.supplierId === selectedSupplierId)
+      : [];
+    const message = removals.length > 0
+      ? `Vider la trame retire aussi les ${removals.length} produit(s) de ce fournisseur de Calcul vente ratio, avec leurs ratios et leur historique, définitivement. Continuer ?`
+      : 'Vider entièrement la trame de commande ?';
+    if (!window.confirm(message)) return;
     userEditedTemplateRef.current = true;
+    removeCatalogProducts(removals);
     setOrderTemplateRows([]);
     disposeRasterSession();
     setImportQualityReport(null);
@@ -970,7 +1003,7 @@ const OrderTemplatePage: React.FC<OrderTemplatePageProps> = ({
 
               {catalogOnlyProductCount > 0 ? (
                 <span className="rounded-full bg-amber-100 px-3 py-2 text-xs font-black text-amber-900">
-                  {catalogOnlyProductCount} produit{catalogOnlyProductCount > 1 ? 's' : ''} de Calcul vente ratio {catalogOnlyProductCount > 1 ? 'ne figurent' : 'ne figure'} plus dans la trame : « {currentSupplierHasProducts ? 'Créer les nouveaux produits' : 'Créer les produits'} » {catalogOnlyProductCount > 1 ? 'les retire' : 'le retire'} (confirmation demandée).
+                  {catalogOnlyProductCount} produit{catalogOnlyProductCount > 1 ? 's' : ''} {catalogOnlyProductCount > 1 ? 'restent' : 'reste'} dans Calcul vente ratio alors que {catalogOnlyProductCount > 1 ? 'ils ne sont' : 'il n\'est'} plus dans la trame. Cliquez sur « {currentSupplierHasProducts ? 'Créer les nouveaux produits' : 'Créer les produits'} » pour {catalogOnlyProductCount > 1 ? 'les retirer' : 'le retirer'} (confirmation demandée).
                 </span>
               ) : null}
 
@@ -998,8 +1031,10 @@ const OrderTemplatePage: React.FC<OrderTemplatePageProps> = ({
               <div className="mt-4 flex flex-wrap gap-3">
                 {templateSupplierIds.map((supplierId) => {
                   const config = supplierConfigs[supplierId];
-                  const rowCount = orderTemplatesBySupplier[supplierId]?.length
-                    || products.filter(product => product.supplierId === supplierId).length;
+                  const savedTemplate = orderTemplatesBySupplier[supplierId];
+                  const rowCount = Array.isArray(savedTemplate)
+                    ? savedTemplate.length
+                    : products.filter(product => product.supplierId === supplierId).length;
                   const active = selectedSupplierId === supplierId;
                   return (
                     <button
