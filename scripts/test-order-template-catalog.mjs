@@ -369,6 +369,11 @@ try {
   );
   assert.ok(invalidTransfer.some(product => product.id === 'kept-jus') === true);
 
+  assert.match(
+    pageSource,
+    /latestDraftRef.current[\s\S]{0,400}setOrderTemplatesBySupplier\(prev => \(\s*prev\[supplierId\] === rows/,
+    'La trame en cours doit être écrite au catalogue au démontage de la page',
+  );
   assert.match(pageSource, /TemplateSavePlanDialog/, 'La confirmation passe par l’écran de reprise d’historique');
   assert.doesNotMatch(
     pageSource,

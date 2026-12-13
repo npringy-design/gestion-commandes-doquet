@@ -233,6 +233,28 @@ const OrderTemplatePage: React.FC<OrderTemplatePageProps> = ({
     setHydratedSupplierId(selectedSupplierId);
   }, [hydratedSupplierId, orderTemplateRows, orderTemplatesBySupplier, products, selectedSupplierId, setOrderTemplateRows, setOrderTemplatesBySupplier, supabaseLoaded, templateSupplierIds]);
 
+  // Quitter la page (ou l'onglet fournisseur) dans les 400 ms qui suivent un import
+  // annulait la sauvegarde différée : à son retour, l'ancienne trame était rechargée
+  // avec les produits censés disparaître. La trame en cours est donc écrite au
+  // catalogue au démontage de la page.
+  const latestDraftRef = useRef<{ supplierId: SupplierId | ''; rows: OrderTemplateRow[]; canSave: boolean }>({
+    supplierId: '',
+    rows: [],
+    canSave: false,
+  });
+  latestDraftRef.current = {
+    supplierId: selectedSupplierId,
+    rows: orderTemplateRows,
+    canSave: canImport && supabaseLoaded && Boolean(selectedSupplierId) && hydratedSupplierId === selectedSupplierId,
+  };
+  useEffect(() => () => {
+    const { supplierId, rows, canSave } = latestDraftRef.current;
+    if (!canSave || !supplierId) return;
+    setOrderTemplatesBySupplier(prev => (
+      prev[supplierId] === rows ? prev : { ...prev, [supplierId]: rows }
+    ));
+  }, [setOrderTemplatesBySupplier]);
+
   // Les lignes déjà rattachées sont enregistrées automatiquement après une
   // courte pause de saisie. Le catalogue, le produit et le colisage utilisé
   // par la page Commandes évoluent ensemble, sans bouton de validation.
