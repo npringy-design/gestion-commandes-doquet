@@ -14,7 +14,15 @@ import { useAppState } from '../hooks/useAppState';
 import { useAuth } from '../auth/AuthProvider';
 import { canEditRatios } from '../lib/permissions';
 import RatiosReviewPanel, { type RatioReviewItem } from '../components/RatiosReviewPanel';
-import { getImportedValueForProduct, hasAliasInImport } from '../utils/csvHelpers';
+import AiSuggestionsPanel, { type AiSuggestionRow } from '../components/AiSuggestionsPanel';
+import {
+  AiSuggestionError,
+  buildAiProducts,
+  checkAiSuggestionsAllowed,
+  isAiTestUser,
+  requestAiSuggestions,
+} from '../utils/aiLinkSuggestions';
+import { getImportedValueForProduct, hasAliasInImport, readImportRows } from '../utils/csvHelpers';
 import { cleanImportName, getAliasKeys, getNameGrammage, parseAliases } from '../utils/ratioImportNames';
 import { getImportCandidates, getRatioImportLink } from '../utils/ratioImportMatching';
 import { sortVisibleItemsAlphabetically } from '../utils/productOrder';
@@ -428,7 +436,7 @@ const ProductCard: React.FC<{
 const RatiosPage: React.FC<RatiosPageProps> = ({
   state,
 }) => {
-  const { profile } = useAuth();
+  const { profile, user } = useAuth();
   const canEdit = canEditRatios(profile);
   const [showOnlyUnlinked, setShowOnlyUnlinked] = React.useState(false);
   const [draggingId, setDraggingId] = React.useState<string | null>(null);
@@ -522,6 +530,96 @@ const RatiosPage: React.FC<RatiosPageProps> = ({
     supplierRatioProducts.forEach((product) => getAliasKeys(product.searchName).forEach((key) => claimed.add(key)));
     return availableImportNames.filter((name) => !claimed.has(cleanImportName(name)));
   }, [availableImportNames, supplierRatioProducts]);
+
+  // --- Test IA (compte réservé) : le bouton n'apparaît que si le serveur autorise ce compte.
+  const [aiAllowed, setAiAllowed] = React.useState(false);
+  const [aiLoading, setAiLoading] = React.useState(false);
+  const [aiError, setAiError] = React.useState<string | null>(null);
+  const [aiInfo, setAiInfo] = React.useState<string | null>(null);
+  const [aiRows, setAiRows] = React.useState<AiSuggestionRow[]>([]);
+
+  React.useEffect(() => {
+    // Sans VITE_AI_TEST_USER_ID (production, autres comptes) : aucun appel, aucun bouton.
+    if (!canEdit || !state.supabaseLoaded || !isAiTestUser(user?.id)) return;
+    let cancelled = false;
+    void checkAiSuggestionsAllowed().then((allowed) => {
+      if (!cancelled) setAiAllowed(allowed);
+    });
+    return () => { cancelled = true; };
+  }, [canEdit, state.supabaseLoaded, user?.id]);
+
+  // Les suggestions appartiennent à un fournisseur et à un mois : on les écarte si l'un change.
+  React.useEffect(() => {
+    setAiRows([]);
+    setAiError(null);
+    setAiInfo(null);
+  }, [safeRatioTab, workMonthKey]);
+
+  const aiProductChoices = React.useMemo(() => {
+    const ids = new Set(reviewItems.filter((item) => item.kind === 'link').map((item) => item.productId));
+    return supplierRatioProducts
+      .filter((product) => ids.has(product.id))
+      .map((product) => ({ id: product.id, name: product.name || product.searchName }));
+  }, [reviewItems, supplierRatioProducts]);
+
+  const runAiSuggestions = React.useCallback(async () => {
+    setAiError(null);
+    setAiInfo(null);
+    setAiRows([]);
+    // Seuls les libellés non retrouvés par les alias et les produits restant à relier partent à l'IA.
+    const labels = reviewOrphanNames;
+    const aiSource = supplierRatioProducts.filter((product) => aiProductChoices.some((choice) => choice.id === product.id));
+    if (labels.length === 0 || aiSource.length === 0) {
+      setAiInfo('Aucun libellé non lié ou aucun produit à relier : rien à proposer.');
+      return;
+    }
+    const { aiProducts, idByRef } = buildAiProducts(aiSource.map((product) => ({
+      id: product.id,
+      name: product.name || product.searchName,
+      packagingUnit: product.packagingUnit,
+      packaging: product.packaging,
+    })));
+
+    setAiLoading(true);
+    try {
+      const suggestions = await requestAiSuggestions(labels, aiProducts);
+      const kgKeys = new Set(
+        readImportRows(workMonthCsv).filter((row) => /kg|kilo/.test(row.stockUnit)).map((row) => row.key),
+      );
+      const rows = suggestions.flatMap((suggestion): AiSuggestionRow[] => {
+        const productId = idByRef.get(suggestion.productRef);
+        const product = aiSource.find((candidate) => candidate.id === productId);
+        if (!productId || !product) return [];
+        return [{
+          ...suggestion,
+          productId,
+          productName: product.name || product.searchName,
+          divisorApplicable: suggestion.divisor !== null
+            && kgKeys.has(cleanImportName(suggestion.label))
+            && !(Number(product.importDivisor) > 0),
+        }];
+      });
+      setAiRows(rows);
+      setAiInfo(rows.length === 0 ? "L'IA n'a trouvé aucune correspondance sûre." : null);
+    } catch (error) {
+      setAiError(error instanceof AiSuggestionError
+        ? error.message
+        : "Le service d'IA est indisponible. La liaison manuelle reste disponible.");
+    } finally {
+      setAiLoading(false);
+    }
+  }, [aiProductChoices, reviewOrphanNames, supplierRatioProducts, workMonthCsv]);
+
+  // Même chemin que « C'est celui-ci » : le libellé rejoint searchName, donc il sera retrouvé sans IA.
+  const acceptAiSuggestion = React.useCallback((row: AiSuggestionRow, productId: string, applyDivisor: boolean) => {
+    state.addRatioAlias(productId, row.label);
+    if (applyDivisor && row.divisor !== null) state.setRatioProductDivisor(productId, row.divisor);
+    setAiRows((prev) => prev.filter((candidate) => candidate.label !== row.label));
+  }, [state.addRatioAlias, state.setRatioProductDivisor]);
+
+  const rejectAiSuggestion = React.useCallback((label: string) => {
+    setAiRows((prev) => prev.filter((candidate) => candidate.label !== label));
+  }, []);
 
   React.useEffect(() => {
     setDisplayMonthKey(workMonthKey);
@@ -666,6 +764,20 @@ const RatiosPage: React.FC<RatiosPageProps> = ({
           onNoMovement={state.markRatioProductNoMovement}
           onSetDivisor={state.setRatioProductDivisor}
         />
+
+        {aiAllowed && (
+          <AiSuggestionsPanel
+            canEdit={canEdit}
+            loading={aiLoading}
+            error={aiError}
+            info={aiInfo}
+            rows={aiRows}
+            productChoices={aiProductChoices}
+            onRun={() => { void runAiSuggestions(); }}
+            onAccept={acceptAiSuggestion}
+            onReject={rejectAiSuggestion}
+          />
+        )}
 
         {!canEdit && (
           <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-800">
