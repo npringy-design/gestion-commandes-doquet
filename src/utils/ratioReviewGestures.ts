@@ -3,7 +3,7 @@
 import type { ReviewCard, ReviewCandidate } from './ratioPageModel';
 
 // Durée pendant laquelle « Annuler » reste proposé.
-export const UNDO_DELAY_MS = 5000;
+export const UNDO_DELAY_MS = 8000;
 
 export type RatioGestureKind = 'alias' | 'noMovement' | 'divisor';
 
@@ -36,11 +36,12 @@ export const restoreProductFromUndo = <P extends { id: string }>(
 // Une proposition peut être validée si le nom n'est pas déjà pris par un autre produit du même fournisseur.
 const isSelectable = (candidate: ReviewCandidate) => candidate.claimedSameSupplier !== true;
 
-// Proposition mise en avant d'une carte : la première, si elle est libre (jamais un nom déjà relié ailleurs).
+// Proposition mise en avant d'une carte (vert, coche, touche Entrée) : la première, seulement si elle est sûre :
+// sans écart de grammage et pas déjà reliée à un autre produit. Sinon aucune : tout reste en contour.
 export const getBestCandidate = (card: ReviewCard): ReviewCandidate | undefined => {
   if (card.kind === 'conversion') return undefined;
   const first = card.candidates[0];
-  return first && !first.claimedBy && isSelectable(first) ? first : undefined;
+  return first && !first.claimedBy && !first.grammageDiffers && isSelectable(first) ? first : undefined;
 };
 
 export interface SupplierReviewTab {

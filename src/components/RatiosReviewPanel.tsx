@@ -154,6 +154,7 @@ const RatiosReviewPanel: React.FC<RatiosReviewPanelProps> = ({
       <div className="space-y-2">
         {visibleCards.map((card) => {
           const label = CARD_LABELS[card.kind];
+          const bestCandidate = getBestCandidate(card);
           const showTemplateName = card.templateName && normalizeLabel(card.templateName) !== normalizeLabel(card.productName);
           return (
             <div key={card.productId} className="rounded-2xl border border-[#E2C39B] bg-[#FFFDF8] px-3 py-2">
@@ -188,7 +189,7 @@ const RatiosReviewPanel: React.FC<RatiosReviewPanelProps> = ({
                 ) : (
                   <>
                     {card.candidates.map((candidate, index) => {
-                      const best = index === 0 && !candidate.claimedBy;
+                      const best = candidate === bestCandidate;
                       const disabled = !canEdit || candidate.claimedSameSupplier === true;
                       return (
                         <span key={`${candidate.tag ?? 'name'}-${candidate.name}`} className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5">

@@ -8,6 +8,7 @@ import ts from 'typescript';
 
 const root = process.cwd();
 const tempDir = mkdtempSync(join(root, '.ratio-gestures-'));
+const read = (...parts) => readFileSync(join(root, ...parts), 'utf8').replace(/\r\n/g, '\n');
 const transpile = (dir, fileName) => {
   const sourcePath = join(root, 'src', dir, `${fileName}.ts`);
   const { outputText } = ts.transpileModule(readFileSync(sourcePath, 'utf8'), {
@@ -83,7 +84,7 @@ try {
     assert.equal(restored.find(product => product.id === productId), snapshot, `${kind} : la copie d'avant est remise telle quelle`);
   });
 
-  assert.equal(gestures.UNDO_DELAY_MS, 5000);
+  assert.equal(gestures.UNDO_DELAY_MS, 8000);
   assert.equal(gestures.buildUndoMessage('Pain losange', 'alias', 'Pain losange 40g'), 'Pain losange relié à Pain losange 40g');
 
   // « Fournisseur suivant » : prochain onglet (en repartant du début) qui a encore des produits à vérifier.
@@ -105,10 +106,16 @@ try {
   assert.equal(gestures.getBestCandidate({ ...cards.proposal, candidates: [{ name: 'X', grammageDiffers: false, claimedBy: 'Autre' }] }), undefined, 'un nom déjà relié n’est pas mis en avant');
   assert.equal(gestures.getBestCandidate({ ...cards.proposal, candidates: [{ name: 'X', grammageDiffers: false, claimedBy: 'Autre', claimedSameSupplier: true }] }), undefined);
   assert.equal(gestures.getBestCandidate({ ...cards.proposal, candidates: [] }), undefined);
-  assert.equal(gestures.getBestCandidate(cards.proposal)?.name, cards.proposal.candidates[0].name);
+  // Proposition douteuse : écart de grammage ⇒ jamais mise en avant, donc Entrée ne fait rien sur cette carte.
+  const doubtful = { ...cards.proposal, candidates: [{ name: 'Ail en mini tablette paquet 500 g MAGDA', grammageDiffers: true, grammageDetail: '200 g ≠ 500 g' }] };
+  assert.equal(gestures.getBestCandidate(doubtful), undefined, 'grammage différent : ni vert ni Entrée');
+  assert.equal(gestures.getBestCandidate({ ...doubtful, candidates: [{ ...doubtful.candidates[0], grammageDiffers: false }] })?.name, doubtful.candidates[0].name, 'sans écart : mise en avant');
+  assert.match(read('src', 'components', 'RatiosReviewPanel.tsx'), /const best = candidate === bestCandidate;/, 'le vert suit la même règle que Entrée');
+  assert.equal(cards.proposal.candidates[0].grammageDiffers, true, 'le jeu de test propose un nom de grammage différent');
+  assert.equal(gestures.getBestCandidate(cards.proposal), undefined, 'grammage différent : jamais mis en avant');
+  assert.equal(gestures.getBestCandidate({ ...cards.proposal, candidates: [{ name: 'Pain losange 45g', grammageDiffers: false }] })?.name, 'Pain losange 45g', 'proposition sûre : mise en avant');
 
   // Branchement : bandeau Annuler, en-tête fixe, bloc « Tout est prêt », Entrée sans action définitive.
-  const read = (...parts) => readFileSync(join(root, ...parts), 'utf8').replace(/\r\n/g, '\n');
   const page = read('src', 'pages', 'RatiosPage.tsx');
   const panel = read('src', 'components', 'RatiosReviewPanel.tsx');
   assert.match(page, /runCardGesture\(productId, 'alias'/);

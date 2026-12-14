@@ -215,7 +215,7 @@ const RatiosPage: React.FC<RatiosPageProps> = ({
     safeRatioTab,
   );
 
-  // « Annuler » : après un geste sur une carte, la copie complète du produit d'avant est gardée 5 secondes.
+  // « Annuler » : après un geste sur une carte, la copie complète du produit d'avant est gardée 8 secondes.
   // Annuler la remet telle quelle (écran et sauvegarde). Un nouveau geste remplace la proposition précédente.
   const [undoEntry, setUndoEntry] = React.useState<RatioUndoEntry<RatioViewProduct> | null>(null);
   const undoToken = React.useRef(0);
