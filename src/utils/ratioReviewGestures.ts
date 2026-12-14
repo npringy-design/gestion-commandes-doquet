@@ -20,6 +20,20 @@ export const buildBatchMessage = (count: number): string => (
   count > 1 ? `${count} propositions validées` : '1 proposition validée'
 );
 
+// Déplace un nom d'un produit à l'autre (même fournisseur) : l'ancien détenteur repasse à vérifier, le nouveau relie le nom.
+// `release` et `link` sont les gestes du modèle (retrait d'un nom, validation d'un nom) ; seuls ces deux produits changent.
+export const moveAliasBetweenProducts = <P extends { id: string }>(
+  products: P[],
+  fromProductId: string,
+  toProductId: string,
+  release: (product: P) => P,
+  link: (product: P) => P,
+): P[] => products.map((product) => {
+  if (product.id === fromProductId) return release(product);
+  if (product.id === toProductId) return link(product);
+  return product;
+});
+
 export const buildUndoMessage = (productName: string, kind: RatioGestureKind, importName?: string): string => {
   if (kind === 'alias') return `${productName} relié à ${importName ?? ''}`.trim();
   if (kind === 'noMovement') return `${productName} : pas vendu ce mois`;

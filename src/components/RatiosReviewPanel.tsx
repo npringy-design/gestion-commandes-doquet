@@ -14,6 +14,8 @@ interface RatiosReviewPanelProps {
   monthLabel: string;
   canEdit: boolean;
   onConfirmAlias: (productId: string, importName: string) => void;
+  // Déplace un nom d'un autre produit du même fournisseur vers ce produit (après confirmation dans la ligne).
+  onMoveAlias: (productId: string, importName: string, fromProductId: string) => void;
   // Propositions sûres qui passeront Prêt, validées d'un coup (un seul « Annuler » pour tout le lot).
   safeProposals: SafeProposal[];
   onConfirmBatch: (proposals: SafeProposal[]) => void;
@@ -110,6 +112,7 @@ const RatiosReviewPanel: React.FC<RatiosReviewPanelProps> = ({
   monthLabel,
   canEdit,
   onConfirmAlias,
+  onMoveAlias,
   safeProposals,
   onConfirmBatch,
   onNoMovement,
@@ -124,8 +127,8 @@ const RatiosReviewPanel: React.FC<RatiosReviewPanelProps> = ({
   // Une seule ligne dépliée à la fois (« Changer » / « Choisir un nom ») : elle s'agrandit sur place, rien ne flotte.
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [search, setSearch] = useState('');
-  // « Rechercher un autre nom… » devient un champ de saisie à la même place.
-  const [searching, setSearching] = useState(false);
+  // Nom déjà relié à un produit du même fournisseur : la confirmation de déplacement s'affiche dans la ligne.
+  const [confirmMove, setConfirmMove] = useState<{ productId: string; name: string } | null>(null);
   const sortedOrphans = useMemo(
     () => [...orphanNames].sort((a, b) => a.localeCompare(b, 'fr', { sensitivity: 'base' })),
     [orphanNames],
@@ -133,11 +136,11 @@ const RatiosReviewPanel: React.FC<RatiosReviewPanelProps> = ({
   const closeExpanded = () => {
     setExpandedId(null);
     setSearch('');
-    setSearching(false);
+    setConfirmMove(null);
   };
   const toggleExpanded = (productId: string) => {
     setSearch('');
-    setSearching(false);
+    setConfirmMove(null);
     setExpandedId(current => (current === productId ? null : productId));
   };
 
@@ -152,7 +155,7 @@ const RatiosReviewPanel: React.FC<RatiosReviewPanelProps> = ({
       if (event.key === 'Escape') {
         setExpandedId(null);
         setSearch('');
-        setSearching(false);
+        setConfirmMove(null);
       }
     };
     document.addEventListener('keydown', onKeyDown);
@@ -202,9 +205,11 @@ const RatiosReviewPanel: React.FC<RatiosReviewPanelProps> = ({
     );
   }
 
-  // Une seule liste alignée sur le nom proposé : mêmes lignes de 40 px, trait fin entre elles, fond léger au survol.
-  const rowClass = 'flex min-h-[40px] w-full items-center gap-x-1 break-words border-t border-[#E2C39B] px-2 py-2 text-left text-sm font-semibold text-[#2F1D14]';
-  const choiceClass = `${rowClass} transition hover:bg-[#EFE2CC] disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent`;
+  // Case dépliée : trois éléments distincts, alignés sur le nom proposé : la liste des noms (fond blanc, contour fin),
+  // la recherche (vrai champ de saisie), puis « Pas vendu ce mois » en petit bouton secondaire.
+  const listBoxClass = 'overflow-hidden rounded-xl border border-[#C9B8A3] bg-white';
+  const rowClass = 'flex min-h-[40px] w-full items-center gap-x-1 break-words px-3 py-2 text-left text-sm font-semibold text-[#2F1D14]';
+  const choiceClass = `${rowClass} cursor-pointer transition hover:bg-[#F4ECDD] disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent`;
 
   // Contenance courte à la suite du nom, en orange seulement si elle diffère de la trame.
   const renderContents = (name: string, differs: boolean) => {
@@ -229,72 +234,113 @@ const RatiosReviewPanel: React.FC<RatiosReviewPanelProps> = ({
         })
         .filter((_, index) => index < 8)
       : [];
+    const hasNameList = !!main || items.length > 0;
     return (
-      <div role="group" aria-label={`Changer le nom de ${card.productName}`} className="-mx-2">
-        {main && (
-          <p className="flex min-h-[40px] w-full items-center gap-x-1 break-words px-2 py-2 text-sm font-semibold text-[#2F1D14]">
-            {main.name}
-            {renderContents(main.name, main.grammageDiffers)}
-            <span className="text-[#6B4E3A]"> · proposé</span>
-          </p>
+      <div role="group" aria-label={`Changer le nom de ${card.productName}`} className="mt-1 space-y-2">
+        {hasNameList && (
+          <div className={`${listBoxClass} divide-y divide-[#EADBC4]`}>
+            {main && (
+              <p className={rowClass}>
+                <span>
+                  {main.name}
+                  {renderContents(main.name, main.grammageDiffers)}
+                  <span className="text-[#6B4E3A]"> · proposé</span>
+                </span>
+              </p>
+            )}
+            {items.map((candidate) => {
+              const claimed = !!candidate.claimedBy;
+              const asksToMove = claimed && candidate.claimedSameSupplier === true;
+              if (confirmMove?.productId === card.productId && confirmMove.name === candidate.name) {
+                return (
+                  <div key={`confirm-${candidate.name}`} className="space-y-2 bg-[#FDF3E1] px-3 py-2 text-sm font-semibold text-[#2F1D14]">
+                    <p className="break-words">
+                      Ce nom est relié à {candidate.claimedBy}. Le déplacer ici ? {candidate.claimedBy} repassera à vérifier.
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        disabled={!canEdit || !candidate.claimedById}
+                        onClick={() => {
+                          const fromId = candidate.claimedById;
+                          closeExpanded();
+                          if (fromId) onMoveAlias(card.productId, candidate.name, fromId);
+                        }}
+                        className={primaryButtonClass}
+                      >
+                        Déplacer
+                      </button>
+                      <button type="button" onClick={() => setConfirmMove(null)} className={outlineButtonClass}>Annuler</button>
+                    </div>
+                  </div>
+                );
+              }
+              return (
+                <button
+                  key={`${candidate.tag ?? 'name'}-${candidate.name}`}
+                  type="button"
+                  disabled={!canEdit}
+                  title={claimed ? `Déjà relié à ${candidate.claimedBy}` : undefined}
+                  onClick={() => {
+                    if (asksToMove) {
+                      setConfirmMove({ productId: card.productId, name: candidate.name });
+                      return;
+                    }
+                    closeExpanded();
+                    onConfirmAlias(card.productId, candidate.name);
+                  }}
+                  className={`${choiceClass} ${claimed ? 'text-[#8B7B6B]' : ''}`}
+                >
+                  <span>
+                    {candidate.name}
+                    {renderContents(candidate.name, candidate.grammageDiffers)}
+                    {candidate.tag === 'previous' && <span className="text-[#6B4E3A]"> · choix précédent</span>}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
         )}
-        {items.map((candidate) => {
-          const blocked = candidate.claimedSameSupplier === true || !!candidate.claimedBy;
-          return (
-            <button
-              key={`${candidate.tag ?? 'name'}-${candidate.name}`}
-              type="button"
-              disabled={!canEdit || blocked}
-              title={candidate.claimedBy ? `Déjà relié à ${candidate.claimedBy}` : undefined}
-              onClick={() => {
-                closeExpanded();
-                onConfirmAlias(card.productId, candidate.name);
-              }}
-              className={choiceClass}
-            >
-              <span>
-                {candidate.name}
-                {renderContents(candidate.name, candidate.grammageDiffers)}
-                {candidate.tag === 'previous' && <span className="text-[#6B4E3A]"> · choix précédent</span>}
-              </span>
-            </button>
-          );
-        })}
-        {searching ? (
-          <div className={rowClass}>
+
+        <div>
+          <div className="relative">
+            <svg aria-hidden="true" viewBox="0 0 20 20" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#6B4E3A]" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+              <circle cx="9" cy="9" r="6" />
+              <path d="M14 14l4 4" />
+            </svg>
             <input
               type="search"
-              autoFocus
               value={search}
               disabled={!canEdit}
-              placeholder="Rechercher un autre nom…"
-              aria-label="Rechercher un autre nom"
+              placeholder="Rechercher un autre nom du fichier"
+              aria-label="Rechercher un autre nom du fichier"
               onChange={(event) => setSearch(event.target.value)}
-              className="w-full bg-transparent text-sm font-semibold text-[#2F1D14] outline-none placeholder:text-[#6B4E3A]"
+              className="min-h-[40px] w-full rounded-xl border border-[#8B6B54] bg-white py-2 pl-9 pr-3 text-sm font-semibold text-[#2F1D14] outline-none placeholder:text-[#6B4E3A] focus:border-[#C86F24]"
             />
           </div>
-        ) : (
-          <button type="button" disabled={!canEdit} onClick={() => setSearching(true)} className={choiceClass}>
-            Rechercher un autre nom…
-          </button>
-        )}
-        {searching && query && (found.length > 0 ? found.map(name => (
-          <button
-            key={name}
-            type="button"
-            disabled={!canEdit}
-            onClick={() => {
-              closeExpanded();
-              onConfirmAlias(card.productId, name);
-            }}
-            className={choiceClass}
-          >
-            <span>
-              {name}
-              {renderContents(name, false)}
-            </span>
-          </button>
-        )) : <p className={`${rowClass} text-[#6B4E3A]`}>Aucun nom disponible</p>)}
+          {query && (
+            <div className={`${listBoxClass} mt-1 divide-y divide-[#EADBC4]`}>
+              {found.length > 0 ? found.map(name => (
+                <button
+                  key={name}
+                  type="button"
+                  disabled={!canEdit}
+                  onClick={() => {
+                    closeExpanded();
+                    onConfirmAlias(card.productId, name);
+                  }}
+                  className={choiceClass}
+                >
+                  <span>
+                    {name}
+                    {renderContents(name, false)}
+                  </span>
+                </button>
+              )) : <p className={`${rowClass} text-[#6B4E3A]`}>Aucun nom disponible</p>}
+            </div>
+          )}
+        </div>
+
         {main && (
           <button
             type="button"
@@ -303,9 +349,13 @@ const RatiosReviewPanel: React.FC<RatiosReviewPanelProps> = ({
               closeExpanded();
               onNoMovement(card.productId);
             }}
-            className={choiceClass}
+            className="inline-flex min-h-[40px] items-center gap-2 rounded-xl border border-[#8B6B54] bg-[#FFFDF8] px-3 py-2 text-sm font-bold text-[#2F1D14] transition hover:bg-white disabled:opacity-50"
           >
-            Pas vendu
+            <svg aria-hidden="true" viewBox="0 0 20 20" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+              <circle cx="10" cy="10" r="7" />
+              <path d="M5 15L15 5" />
+            </svg>
+            Pas vendu ce mois
           </button>
         )}
       </div>

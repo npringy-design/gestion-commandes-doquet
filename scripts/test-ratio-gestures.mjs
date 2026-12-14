@@ -186,6 +186,31 @@ try {
   })), 'écran identique après annulation du lot');
   assert.deepEqual(batchRestored.map(rowOf), batchProducts.map(rowOf), 'lignes enregistrées identiques après annulation du lot');
 
+  // Déplacement d'un nom entre deux produits du même fournisseur, puis Annuler : les deux produits reviennent à l'identique.
+  const names = await load('ratioImportNames');
+  const reopen = (product, name) => matching.reopenRatioLink({ ...product, searchName: names.removeAlias(product.searchName, name) }, month, name);
+  const moveCsv = ['Produit;Conso Théorique Qté;Destination de Stock;Unité de stock', 'Moutarde forte;1;Cuisine;à la pièce', 'Moutarde ancienne;2;Cuisine;à la pièce'].join('\n');
+  const moveCsvByMonth = { [month]: moveCsv };
+  const holder = make('holder', 'Moutarde forte', { ratioImportLinks: withLinks({ status: 'ok', alias: 'Moutarde forte' }), ratioOrigins: { aliases: { 'moutarde forte': 'user' } } });
+  const taker = make('taker', 'Moutarde forte de Dijon', { ratioImportLinks: withLinks({ status: 'toConfirm' }) });
+  const otherSupplier = make('other', 'Autre', { supplierId: 'autre' });
+  const moveInitial = [holder, taker, otherSupplier];
+  const takerCards = () => model.buildReviewCards({ products: moveInitial.filter(item => item.supplierId === 'c10'), allProducts: moveInitial, month, csvByMonth: moveCsvByMonth, months, isLegacyFrozen: () => false });
+  const claimedCandidate = takerCards().find(card => card.productId === 'taker')?.candidates.find(candidate => candidate.name === 'Moutarde forte');
+  assert.equal(claimedCandidate?.claimedById, 'holder', 'le nom est proposé comme déjà relié, avec son détenteur');
+  assert.equal(claimedCandidate?.claimedSameSupplier, true, 'même fournisseur : confirmation avant déplacement');
+  const moved = gestures.moveAliasBetweenProducts(moveInitial, 'holder', 'taker', item => reopen(item, 'Moutarde forte'), item => matching.confirmRatioAlias(item, month, 'Moutarde forte', moveCsvByMonth));
+  assert.equal(moved[2], otherSupplier, 'les autres produits ne changent pas');
+  assert.ok(readiness.isRatioLinkReady(moved[1], month), 'le nouveau produit relie le nom et passe Prêt');
+  assert.ok(!readiness.isRatioLinkReady(moved[0], month), 'l’ancien détenteur repasse à vérifier');
+  assert.ok(!names.getAliasKeys(moved[0].searchName).has(names.cleanImportName('Moutarde forte')), 'le nom est retiré de l’ancien détenteur');
+  assert.ok(model.buildReviewCards({ products: moved.filter(item => item.supplierId === 'c10'), allProducts: moved, month, csvByMonth: moveCsvByMonth, months, isLegacyFrozen: () => false }).some(card => card.productId === 'holder'), 'l’ancien détenteur réapparaît dans le bloc');
+  const moveUndo = gestures.createBatchUndo(3, [holder, taker], 'Moutarde forte de Dijon relié à Moutarde forte');
+  const moveRestored = gestures.restoreProductsFromUndo(moved, moveUndo.befores);
+  assert.deepEqual(moveRestored, moveInitial, 'Annuler rétablit les deux produits à l’identique');
+  assert.deepEqual(moveRestored.map(rowOf), moveInitial.map(rowOf), 'lignes enregistrées identiques après Annuler');
+  assert.equal(JSON.stringify(takerCards()), JSON.stringify(model.buildReviewCards({ products: moveRestored.filter(item => item.supplierId === 'c10'), allProducts: moveRestored, month, csvByMonth: moveCsvByMonth, months, isLegacyFrozen: () => false })), 'écran identique après Annuler');
+
   // Branchement : bandeau Annuler, en-tête fixe, bloc « Tout est prêt », Entrée sans action définitive.
   const page = read('src', 'pages', 'RatiosPage.tsx');
   const panel = read('src', 'components', 'RatiosReviewPanel.tsx');
@@ -203,20 +228,27 @@ try {
   assert.doesNotMatch(panel, /Voir les|VISIBLE_CARDS/, 'toutes les lignes sont affichées');
   assert.match(page, /getSafeProposals\(reviewCards, \(productId, name\)/, 'N est calculé sur ce qui passera vraiment Prêt');
   // « Changer » : la ligne se déplie sur place (aucune bulle flottante, aucune fenêtre), une seule à la fois.
-  assert.doesNotMatch(panel, /RatiosMappingPopover|absolute|position: 'fixed'|createPortal|role="menu"/, 'plus de liste flottante');
+  assert.doesNotMatch(panel, /RatiosMappingPopover|top-full|position: 'fixed'|createPortal|role="menu"/, 'plus de liste flottante');
   assert.doesNotMatch(panel, /mousedown|pointerdown/, 'un clic ailleurs ne ferme rien');
   assert.match(panel, /const \[expandedId, setExpandedId\] = useState<string \| null>\(null\)/, 'une seule ligne dépliée à la fois');
   assert.match(panel, /expanded \? 'Fermer' : label/, '« Changer » devient « Fermer »');
   assert.match(panel, /event\.key === 'Escape'/, 'Échap ferme');
   assert.match(panel, /expanded \? 'bg-\[#F6E7CC\]'/, 'ligne dépliée visible');
-  assert.match(panel, /placeholder="Rechercher un autre nom…"/, 'recherche directement dans la case');
+  assert.match(panel, /placeholder="Rechercher un autre nom du fichier"/, 'recherche : vrai champ de saisie dans la case');
+  assert.match(panel, /pl-9/, 'icône loupe à gauche du champ');
+  assert.match(panel, /Pas vendu ce mois\n/, '« Pas vendu ce mois » en petit bouton secondaire');
   assert.doesNotMatch(panel, /rounded-xl border border-\[#D8AE77\] bg-\[#FFFDF8\]">/, 'pas de cadre dans un cadre');
+  assert.match(panel, /const listBoxClass = 'overflow-hidden rounded-xl border border-\[#C9B8A3\] bg-white'/, 'liste : fond blanc, contour fin, coins arrondis');
   assert.match(panel, /const rowClass = 'flex min-h-\[40px\] w-full/, 'lignes de la liste : 40 px, pleine largeur');
+  assert.match(panel, /cursor-pointer/, 'curseur main');
   assert.match(panel, /· proposé/, 'ligne 1 : la proposition actuelle suivie de « · proposé »');
-  assert.match(panel, /title=\{candidate\.claimedBy \? `Déjà relié à \$\{candidate\.claimedBy\}` : undefined\}/, 'nom déjà relié : info-bulle seulement');
+  assert.match(panel, /title=\{claimed \? `Déjà relié à \$\{candidate\.claimedBy\}` : undefined\}/, 'nom déjà relié : info-bulle seulement');
   assert.doesNotMatch(panel, /· déjà relié à/, 'pas de texte « déjà relié » dans la liste');
-  assert.match(panel, /const blocked = candidate\.claimedSameSupplier === true \|\| !!candidate\.claimedBy;/, 'nom déjà relié : ligne grisée et non cliquable');
-  assert.match(panel, /const \[searching, setSearching\]/, 'la recherche remplace la ligne sur place');
+  assert.match(panel, /const asksToMove = claimed && candidate\.claimedSameSupplier === true;/, 'même fournisseur : confirmation de déplacement');
+  assert.match(panel, /Le déplacer ici \?/, 'confirmation dans la ligne');
+  assert.match(panel, /claimed \? 'text-\[#8B7B6B\]'/, 'nom déjà relié grisé mais cliquable');
+  assert.doesNotMatch(panel, /disabled=\{!canEdit \|\| blocked\}/, 'plus de ligne non cliquable');
+  assert.match(page, /onMoveAlias=\{runMoveGesture\}/);
   assert.match(panel, /xStarts - yStarts/, 'résultats : noms qui commencent par le texte tapé en premier');
   // Finitions 6.10 : défilement sous l'en-tête fixe et alignement des lignes sur la même ligne de base.
   assert.match(page, /scrollPaddingTop/, 'réserve de défilement sous l’en-tête fixe');

@@ -268,6 +268,18 @@ const RatiosPage: React.FC<RatiosPageProps> = ({
     undoToken.current += 1;
     setUndoEntry(createBatchUndo(undoToken.current, [before], buildUndoMessage(before.name || before.searchName, kind, importName)));
   };
+  // Déplacement d'un nom d'un produit à l'autre (même fournisseur) : un seul « Annuler » remet les deux produits.
+  const runMoveGesture = (toProductId: string, importName: string, fromProductId: string) => {
+    const befores = [fromProductId, toProductId]
+      .map(id => products.find(product => product.id === id))
+      .filter((product): product is RatioViewProduct => !!product);
+    state.moveRatioAlias(fromProductId, toProductId, importName, monthKey);
+    const target = befores.find(product => product.id === toProductId);
+    if (befores.length < 2 || !target) return;
+    undoToken.current += 1;
+    setUndoEntry(createBatchUndo(undoToken.current, befores, buildUndoMessage(target.name || target.searchName, 'alias', importName)));
+  };
+
   // Lot : toutes les propositions sûres d'un coup, un seul « Annuler » qui remet toutes les copies d'avant.
   const runBatchConfirm = (proposals: SafeProposal[]) => {
     const befores = proposals
@@ -382,6 +394,7 @@ const RatiosPage: React.FC<RatiosPageProps> = ({
           monthLabel={monthName}
           canEdit={canEdit}
           onConfirmAlias={(productId, importName) => runCardGesture(productId, 'alias', () => state.addRatioAlias(productId, importName, monthKey), importName)}
+          onMoveAlias={runMoveGesture}
           safeProposals={batchProposals}
           onConfirmBatch={runBatchConfirm}
           onNoMovement={(productId) => runCardGesture(productId, 'noMovement', () => state.markRatioProductNoMovement(productId, monthKey))}

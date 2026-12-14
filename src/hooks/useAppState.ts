@@ -28,7 +28,7 @@ import {
 } from '../utils/inventoryColumns';
 import { EMPTY_INVENTORY_SETTINGS, type InventorySettings } from './inventorySettingsModel';
 import { isRatioLinkReady } from '../utils/ratioReadiness';
-import { restoreProductsFromUndo } from '../utils/ratioReviewGestures';
+import { moveAliasBetweenProducts, restoreProductsFromUndo } from '../utils/ratioReviewGestures';
 import {
   confirmRatioAlias,
   confirmRatioDivisor,
@@ -785,6 +785,24 @@ useState<Record<string, SupplierConfig>>(() => mergeSupplierConfigsWithDefaults(
     )));
   }, [getRatioWorkMonthForSupplier, products, setProductsWithoutDeleted, settleRatioProductMonth]);
 
+  // Déplace un nom du fichier d'un produit vers un autre du même fournisseur, en une seule mise à jour :
+  // l'ancien détenteur repasse « À vérifier » (le nom reste proposé en premier choix), le nouveau relie le nom.
+  const moveRatioAlias = useCallback((fromProductId: string, toProductId: string, alias: string, monthOverride?: string) => {
+    const from = products.find(p => p.id === fromProductId);
+    const to = products.find(p => p.id === toProductId);
+    const trimmedAlias = alias.trim();
+    if (!from || !to || !trimmedAlias || fromProductId === toProductId) return;
+    if (String(from.supplierId || 'doquet') !== String(to.supplierId || 'doquet')) return;
+    const month = monthOverride ?? getRatioWorkMonthForSupplier(String(to.supplierId || 'doquet'));
+    setProductsWithoutDeleted(prev => moveAliasBetweenProducts<ProductWithHistory>(
+      prev,
+      fromProductId,
+      toProductId,
+      p => settleRatioProductMonth(reopenRatioLink({ ...p, searchName: removeAlias(p.searchName, trimmedAlias) }, month, trimmedAlias), month),
+      p => settleRatioProductMonth(confirmRatioAlias(p, month, trimmedAlias, detailedInventory), month),
+    ));
+  }, [detailedInventory, getRatioWorkMonthForSupplier, products, setProductsWithoutDeleted, settleRatioProductMonth]);
+
   const markRatioProductNoMovement = useCallback((productId: string, monthOverride?: string) => {
     const product = products.find(p => p.id === productId);
     if (!product) return;
@@ -994,6 +1012,7 @@ useState<Record<string, SupplierConfig>>(() => mergeSupplierConfigsWithDefaults(
     inventorySettings,
     confirmInventoryColumns,
     removeRatioAlias,
+    moveRatioAlias,
     markRatioProductNoMovement,
     setRatioProductDivisor,
     restoreRatioProducts,

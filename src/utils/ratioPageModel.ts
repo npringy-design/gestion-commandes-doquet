@@ -105,6 +105,8 @@ export interface ReviewCandidate {
   tag?: 'previous' | 'system' | 'lastMonth';
   // Nom déjà relié à un autre produit : proposé quand même, avec la mention « Déjà relié à … ».
   claimedBy?: string;
+  // Produit qui détient ce nom (pour le déplacer d'un produit à l'autre).
+  claimedById?: string;
   // Le produit qui le détient est chez le même fournisseur : la liaison est refusée (un nom par produit).
   claimedSameSupplier?: boolean;
 }
@@ -188,6 +190,7 @@ export const buildReviewCards = <P extends ReconcilableProduct>({
     return {
       ...candidate,
       claimedBy: holder.name || holder.searchName,
+      claimedById: holder.id,
       claimedSameSupplier: String(holder.supplierId || 'doquet') === String(product.supplierId || 'doquet'),
     };
   };
