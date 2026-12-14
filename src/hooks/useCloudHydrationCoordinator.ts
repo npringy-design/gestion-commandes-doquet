@@ -90,7 +90,12 @@ export const useCloudHydrationCoordinator = ({
     await loadFromCloud(options);
   }, [loadFromCloud]);
 
+  // Chargement initial : une seule fois. Un changement d'identité d'un callback ne doit jamais
+  // relancer un rechargement complet qui écraserait l'écran avec l'état du cloud.
+  const initialLoadStartedRef = useRef(false);
   useEffect(() => {
+    if (initialLoadStartedRef.current) return;
+    initialLoadStartedRef.current = true;
     void hydrateFromCloud();
   }, [hydrateFromCloud]);
 

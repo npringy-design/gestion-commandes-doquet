@@ -18,7 +18,6 @@ import InventoryImportSettingsPanel from '../components/InventoryImportSettingsP
 import { hasAliasInImport, inspectInventoryCsv, readImportRows } from '../utils/csvHelpers';
 import { cleanImportName, getAliasKeys, getNameGrammage, parseAliases } from '../utils/ratioImportNames';
 import { getImportCandidates, getRatioImportLink, reconcileProductsForDisplay } from '../utils/ratioImportMatching';
-import { orderProductsByTemplate } from '../utils/productOrder';
 import { getOrderTemplateSupplierOptions } from '../utils/orderTemplateCatalog';
 import {
   countRatioStates,
@@ -102,8 +101,8 @@ const ProductRow: React.FC<ProductRowProps> = ({
   return (
     <li className="rounded-2xl border border-[#D8CAB8] bg-[#FFFDF8] shadow-[0_6px_16px_rgba(66,42,24,0.06)]">
       <div className="flex flex-wrap items-center gap-3 p-3">
-        <span className={`inline-flex min-h-[32px] w-[116px] shrink-0 items-center justify-center rounded-full border px-3 text-[11px] font-black uppercase tracking-[0.06em] ${badge.className}`}>
-          {monthCsv ? badge.label : '—'}
+        <span className={`inline-flex min-h-[32px] w-[132px] shrink-0 items-center justify-center rounded-full border px-3 text-[11px] font-black uppercase tracking-[0.06em] ${badge.className}`}>
+          {monthCsv || rowState === 'legacyFrozen' ? badge.label : 'Pas d\'inventaire'}
         </span>
         <div className="min-w-0 flex-1 basis-[220px]">
           <p className="truncate text-sm font-black text-[#2F1D14]">{p.name}</p>
@@ -343,16 +342,16 @@ const RatiosPage: React.FC<RatiosPageProps> = ({
   const progressPercent = activeCounts.total > 0 ? Math.round((doneCount / activeCounts.total) * 100) : 0;
 
   const templateRows = state.orderTemplatesBySupplier[safeRatioTab] ?? [];
-  const templateProductIds = React.useMemo(() => templateRows.map(row => row.productId), [templateRows]);
   const templateProductIdSet = React.useMemo(
-    () => new Set(templateProductIds.filter((id): id is string => !!id)),
-    [templateProductIds],
+    () => new Set(templateRows.map(row => row.productId).filter((id): id is string => !!id)),
+    [templateRows],
   );
 
-  // Ordre de la trame (produit lié à plusieurs lignes : sa première ligne), puis produits hors trame.
+  // Ordre = celui de la page de commande : la liste des produits (ratioProductOrder), partagée par les
+  // deux pages. La trame enregistrée est triée par nom : elle ne sert pas à ordonner cette page.
   const orderedProducts = React.useMemo(
-    () => orderProductsByTemplate(visibleProductsOf(safeRatioTab), templateProductIds),
-    [safeRatioTab, templateProductIds, visibleProductsOf],
+    () => visibleProductsOf(safeRatioTab),
+    [safeRatioTab, visibleProductsOf],
   );
 
   const supplierRatioProducts = React.useMemo(

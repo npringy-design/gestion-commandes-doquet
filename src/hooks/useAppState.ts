@@ -9,7 +9,7 @@
 // - Les pages reçoivent exactement ce dont elles ont besoin
 // =============================================================
 
-import { useState, useMemo, useCallback, useEffect } from 'react';
+import { useState, useMemo, useCallback, useEffect, useRef } from 'react';
 import { useToast } from '../components/Toast';
 import {
   MONTHLY_COVERS as INITIAL_COVERS,
@@ -202,16 +202,23 @@ useState<Record<string, SupplierConfig>>(() => mergeSupplierConfigsWithDefaults(
     [products, deletedRatioProductIdSet]
   );
 
+  // Setter STABLE (identité constante) : la liste des produits supprimés est lue par une référence.
+  // Avant, chaque suppression recréait ce setter, donc le registre de setters du cloud, donc
+  // l'effet de chargement initial : un rechargement complet depuis le cloud repartait à chaque
+  // suppression et pouvait écraser l'écran avec un état antérieur.
+  const deletedRatioProductIdSetRef = useRef(deletedRatioProductIdSet);
+  deletedRatioProductIdSetRef.current = deletedRatioProductIdSet;
   const setProductsWithoutDeleted = useCallback((updater: ProductWithHistory[] | ((prev: ProductWithHistory[]) => ProductWithHistory[])) => {
     setProducts(prev => {
       const next = typeof updater === 'function'
         ? (updater as (prev: ProductWithHistory[]) => ProductWithHistory[])(prev)
         : updater;
 
-      if (!deletedRatioProductIdSet.size) return next;
-      return next.filter(p => !deletedRatioProductIdSet.has(p.id));
+      const deleted = deletedRatioProductIdSetRef.current;
+      if (!deleted.size) return next;
+      return next.filter(p => !deleted.has(p.id));
     });
-  }, [deletedRatioProductIdSet]);
+  }, []);
 
   const [prepItems, setPrepItems] =
     useState<PrepItem[]>([]);

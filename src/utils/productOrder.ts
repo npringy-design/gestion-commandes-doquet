@@ -2,30 +2,6 @@ type OrderedItem = {
   id: string;
 };
 
-// Ordre d'affichage de Calcul vente ratio : les produits liés à une ligne de la trame, dans l'ordre
-// des lignes (un produit lié à plusieurs lignes prend la place de sa première ligne), puis les
-// produits hors trame, dans leur ordre d'origine (ratioProductOrder). Ne modifie rien : renvoie une
-// nouvelle liste, et la même référence si l'ordre est déjà celui-là.
-export const orderProductsByTemplate = <T extends OrderedItem>(
-  items: T[],
-  templateProductIds: ReadonlyArray<string | undefined>,
-): T[] => {
-  const byId = new Map(items.map(item => [item.id, item]));
-  const placed = new Set<string>();
-  const ordered: T[] = [];
-  templateProductIds.forEach((id) => {
-    if (!id || placed.has(id)) return;
-    const item = byId.get(id);
-    if (!item) return;
-    placed.add(id);
-    ordered.push(item);
-  });
-  items.forEach((item) => {
-    if (!placed.has(item.id)) ordered.push(item);
-  });
-  return ordered.every((item, index) => item === items[index]) ? items : ordered;
-};
-
 const compareNames = (a: string, b: string) =>
   a.localeCompare(b, 'fr', { sensitivity: 'base', numeric: true });
 

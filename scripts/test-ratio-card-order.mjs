@@ -29,34 +29,14 @@ try {
 
   const compiledPath = join(tempDir, 'productOrder.mjs');
   writeFileSync(compiledPath, outputText, 'utf8');
-  const { orderProductsByTemplate, sortVisibleItemsAlphabetically } = await import(pathToFileURL(compiledPath).href);
+  const { sortVisibleItemsAlphabetically } = await import(pathToFileURL(compiledPath).href);
 
-  // L'ordre affiché est celui de la trame ; les produits hors trame passent après, dans l'ordre d'origine.
-  const products = [{ id: 'a' }, { id: 'manual-1' }, { id: 'b' }, { id: 'c' }, { id: 'manual-2' }];
-  assert.deepEqual(
-    orderProductsByTemplate(products, ['c', 'a', 'b']).map(product => product.id),
-    ['c', 'a', 'b', 'manual-1', 'manual-2'],
-    'Ordre des lignes de la trame, puis produits hors trame',
-  );
-  assert.deepEqual(
-    orderProductsByTemplate(products, ['b', undefined, 'c', 'b', 'a']).map(product => product.id),
-    ['b', 'c', 'a', 'manual-1', 'manual-2'],
-    'Un produit lié à plusieurs lignes prend la place de sa première ligne ; ligne sans produit ignorée',
-  );
-  assert.deepEqual(
-    orderProductsByTemplate(products, ['inconnu', 'c']).map(product => product.id),
-    ['c', 'a', 'manual-1', 'b', 'manual-2'],
-    'Un produit absent de la liste est ignoré',
-  );
-  assert.equal(orderProductsByTemplate(products, []), products, 'Sans trame : ordre d’origine, même référence');
-  assert.equal(
-    orderProductsByTemplate(products, ['a', 'manual-1', 'b', 'c', 'manual-2']),
-    products,
-    'Déjà dans l’ordre de la trame : même référence',
-  );
-  const input = Object.freeze(products.map(product => Object.freeze({ ...product })));
-  orderProductsByTemplate(input, ['c', 'a']);
-  assert.deepEqual(input.map(product => product.id), products.map(product => product.id), 'La liste d’origine n’est jamais modifiée');
+  // L'ordre de la page est celui de la page de commande : la liste des produits, sans re-tri.
+  assert.equal(typeof (await import(pathToFileURL(compiledPath).href)).orderProductsByTemplate, 'undefined', 'Plus de re-tri par la trame (triée par nom)');
+  assert.doesNotMatch(pageSource, /orderProductsByTemplate|\.sort\(/, 'La page ne re-trie pas les produits');
+  assert.match(pageSource, /const orderedProducts = React\.useMemo\(\s*\(\) => visibleProductsOf\(safeRatioTab\)/, 'Ordre = liste des produits du fournisseur, comme la page de commande');
+  const orderPageSource = readFileSync(join(process.cwd(), 'src', 'pages', 'SupplierOrderPage.tsx'), 'utf8');
+  assert.match(orderPageSource, /const displayedProducts = products\.filter\(p => p\.supplierId === currentSupplierId\);/, 'La page de commande lit la même liste, sans tri');
 
   // Le tri A→Z de la page Commandes reste disponible.
   const named = [{ id: '2', name: 'B' }, { id: '1', name: 'A' }];
@@ -75,7 +55,6 @@ try {
   ].forEach((forbidden) => {
     assert.doesNotMatch(pageSource, forbidden, `La page ne contient plus ${forbidden}`);
   });
-  assert.match(pageSource, /orderProductsByTemplate\(/, 'La page affiche l’ordre de la trame');
 
   // Vocabulaire visible : aucun des anciens termes techniques à l'écran.
   const visibleStrings = [pageSource, readFileSync(join(process.cwd(), 'src', 'components', 'RatiosReviewPanel.tsx'), 'utf8')]
@@ -85,7 +64,7 @@ try {
     assert.doesNotMatch(text, /alias|÷ ?KG|nom attendu|conso|libellé/i, `Terme technique visible : ${text}`);
   });
 
-  console.log('Ordre ratio OK : ordre de la trame, ajout en fin, glisser-déposer et sélection retirés.');
+  console.log('Ordre ratio OK : même ordre que la page de commande, ajout en fin, glisser-déposer et sélection retirés.');
 } finally {
   rmSync(tempDir, { recursive: true, force: true });
 }
