@@ -202,6 +202,15 @@ try {
   assert.doesNotMatch(panel, /onNoMovement\(firstSafeCard|onSetDivisor\(firstSafeCard/, 'Entrée ne déclenche jamais d’action définitive');
   assert.doesNotMatch(panel, /Voir les|VISIBLE_CARDS/, 'toutes les lignes sont affichées');
   assert.match(page, /getSafeProposals\(reviewCards, \(productId, name\)/, 'N est calculé sur ce qui passera vraiment Prêt');
+  // « Changer » : la ligne se déplie sur place (aucune bulle flottante, aucune fenêtre), une seule à la fois.
+  assert.doesNotMatch(panel, /RatiosMappingPopover|absolute|position: 'fixed'|createPortal|role="menu"/, 'plus de liste flottante');
+  assert.doesNotMatch(panel, /mousedown|pointerdown/, 'un clic ailleurs ne ferme rien');
+  assert.match(panel, /const \[expandedId, setExpandedId\] = useState<string \| null>\(null\)/, 'une seule ligne dépliée à la fois');
+  assert.match(panel, /expanded \? 'Fermer' : label/, '« Changer » devient « Fermer »');
+  assert.match(panel, /event\.key === 'Escape'/, 'Échap ferme');
+  assert.match(panel, /expanded \? 'bg-\[#F6E7CC\]'/, 'ligne dépliée visible');
+  assert.match(panel, /placeholder="Rechercher un autre nom…"/, 'recherche directement dans la case');
+  assert.match(panel, /min-h-\[40px\] w-full break-words/, 'choix pleine largeur de 40 px');
   assert.match(panel, /Valider les \{safeProposals\.length\} proposition/, 'bouton d’en-tête du lot');
   assert.match(panel, /safeProposals\.length > 0/, 'bouton d’en-tête masqué quand il n’y a aucune proposition sûre');
   assert.match(read('src', 'components', 'RatioProductPanel.tsx'), /event\.key === 'Escape'\) onClose\(\)/, 'Échap ferme le panneau');

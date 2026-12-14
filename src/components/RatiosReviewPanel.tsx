@@ -1,5 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
-import RatiosMappingPopover from './RatiosMappingPopover';
+import React, { useEffect, useMemo, useState } from 'react';
 import type { ReviewCandidate, ReviewCard } from '../utils/ratioPageModel';
 import { getBestCandidate, getMainCandidate, type SafeProposal } from '../utils/ratioReviewGestures';
 
@@ -29,7 +28,7 @@ interface RatiosReviewPanelProps {
   keyboardEnabled: boolean;
 }
 
-const GRID = 'grid grid-cols-1 gap-x-4 gap-y-2 md:grid-cols-[36%_34%_30%]';
+const GRID = '-mx-2 grid grid-cols-1 gap-x-4 gap-y-2 rounded-xl px-2 md:grid-cols-[36%_34%_30%]';
 
 const primaryButtonClass =
   'min-h-[40px] rounded-xl border border-[#2F1D14] bg-[#2F1D14] px-4 py-2 text-sm font-black text-[#FFF7EA] transition hover:bg-[#4A2817] disabled:opacity-50';
@@ -121,37 +120,42 @@ const RatiosReviewPanel: React.FC<RatiosReviewPanelProps> = ({
   onNextSupplier,
   keyboardEnabled,
 }) => {
-  // Une seule liste « Changer » ouverte à la fois ; la recherche libre garde son propre popover.
-  const [menuFor, setMenuFor] = useState<string | null>(null);
-  const [searchFor, setSearchFor] = useState<{ productId: string; rect: DOMRect } | null>(null);
-  const menuRef = useRef<HTMLDivElement | null>(null);
+  // Une seule ligne dépliée à la fois (« Changer » / « Choisir un nom ») : elle s'agrandit sur place, rien ne flotte.
+  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [search, setSearch] = useState('');
+  const sortedOrphans = useMemo(
+    () => [...orphanNames].sort((a, b) => a.localeCompare(b, 'fr', { sensitivity: 'base' })),
+    [orphanNames],
+  );
+  const closeExpanded = () => {
+    setExpandedId(null);
+    setSearch('');
+  };
+  const toggleExpanded = (productId: string) => {
+    setSearch('');
+    setExpandedId(current => (current === productId ? null : productId));
+  };
 
   // Ligne qui porte le bouton plein « Valider » : la première ligne sûre.
   const firstSafeCard = cards.find(card => getBestCandidate(card));
   const firstSafeBest = firstSafeCard ? getBestCandidate(firstSafeCard) : undefined;
 
-  // La liste se ferme avec Échap ou par un clic à l'extérieur.
+  // La ligne dépliée se ferme avec Échap, « Fermer » ou le choix d'un nom ; un clic ailleurs ne ferme rien.
   useEffect(() => {
-    if (!menuFor) return undefined;
+    if (!expandedId) return undefined;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setMenuFor(null);
-    };
-    const onPointerDown = (event: MouseEvent) => {
-      const target = event.target;
-      if (!(target instanceof Element) || menuRef.current?.contains(target) || target.closest('[data-menu-toggle]')) return;
-      setMenuFor(null);
+      if (event.key === 'Escape') {
+        setExpandedId(null);
+        setSearch('');
+      }
     };
     document.addEventListener('keydown', onKeyDown);
-    document.addEventListener('mousedown', onPointerDown);
-    return () => {
-      document.removeEventListener('keydown', onKeyDown);
-      document.removeEventListener('mousedown', onPointerDown);
-    };
-  }, [menuFor]);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [expandedId]);
 
   // Touche Entrée : valide la première ligne sûre. Aucune action définitive (ni « Pas vendu » ni conversion)
   // n'a de raccourci ; Entrée sur un bouton, un champ ou une liste garde son rôle.
-  const menuOrSearchOpen = menuFor !== null || searchFor !== null;
+  const menuOrSearchOpen = expandedId !== null;
   useEffect(() => {
     if (!keyboardEnabled || !canEdit || menuOrSearchOpen || !firstSafeCard || !firstSafeBest) return undefined;
     const onKeyDown = (event: KeyboardEvent) => {
@@ -186,15 +190,21 @@ const RatiosReviewPanel: React.FC<RatiosReviewPanelProps> = ({
     );
   }
 
-  const renderMenu = (card: ReviewCard, main: ReviewCandidate | undefined) => {
+  const choiceClass = 'block min-h-[40px] w-full break-words px-3 py-2 text-left text-sm font-semibold text-[#2F1D14] transition hover:bg-[#EFE2CC] disabled:opacity-50';
+
+  // Contenu déplié dans la case « Nom trouvé dans le fichier » : autres noms, recherche, puis « Pas vendu ».
+  const renderExpanded = (card: ReviewCard, main: ReviewCandidate | undefined) => {
     const items = getMenuCandidates(card, main);
+    const query = search.trim().toLocaleLowerCase('fr-FR');
+    const known = new Set(card.candidates.map(candidate => normalizeLabel(candidate.name)));
+    const found = query
+      ? sortedOrphans.filter((name, index, all) => (
+        name.toLocaleLowerCase('fr-FR').includes(query) && !known.has(normalizeLabel(name)) && all.indexOf(name) === index
+      ))
+      .filter((_, index) => index < 8)
+      : [];
     return (
-      <div
-        ref={menuRef}
-        role="menu"
-        aria-label={`Changer le nom de ${card.productName}`}
-        className="absolute left-0 top-full z-20 mt-1 w-full rounded-xl border border-[#8B6B54] bg-[#FFFDF8] py-1 shadow-[0_12px_28px_rgba(66,42,24,0.22)]"
-      >
+      <div role="group" aria-label={`Changer le nom de ${card.productName}`} className="mt-2 rounded-xl border border-[#D8AE77] bg-[#FFFDF8]">
         {items.map((candidate) => {
           const contents = candidate.grammageDiffers ? readContents(candidate) : null;
           const blocked = candidate.claimedSameSupplier === true;
@@ -202,14 +212,13 @@ const RatiosReviewPanel: React.FC<RatiosReviewPanelProps> = ({
             <button
               key={`${candidate.tag ?? 'name'}-${candidate.name}`}
               type="button"
-              role="menuitem"
               disabled={!canEdit || blocked}
               title={blocked ? 'Ce nom est déjà relié à un autre produit de ce fournisseur' : undefined}
               onClick={() => {
-                setMenuFor(null);
+                closeExpanded();
                 onConfirmAlias(card.productId, candidate.name);
               }}
-              className="block min-h-[40px] w-full break-words px-3 py-2 text-left text-sm font-semibold text-[#2F1D14] hover:bg-[#F4ECDD] disabled:opacity-50"
+              className={choiceClass}
             >
               {candidate.name}
               {candidate.grammageDiffers && (
@@ -220,28 +229,42 @@ const RatiosReviewPanel: React.FC<RatiosReviewPanelProps> = ({
             </button>
           );
         })}
-        <button
-          type="button"
-          role="menuitem"
-          disabled={!canEdit}
-          onClick={(event) => {
-            setSearchFor({ productId: card.productId, rect: event.currentTarget.getBoundingClientRect() });
-            setMenuFor(null);
-          }}
-          className="block min-h-[40px] w-full px-3 py-2 text-left text-sm font-bold text-[#2F1D14] hover:bg-[#F4ECDD] disabled:opacity-50"
-        >
-          Rechercher un autre nom…
-        </button>
+        <div className={items.length > 0 ? 'border-t border-[#E2C39B] p-2' : 'p-2'}>
+          <input
+            type="search"
+            value={search}
+            disabled={!canEdit}
+            placeholder="Rechercher un autre nom…"
+            aria-label="Rechercher un autre nom"
+            onChange={(event) => setSearch(event.target.value)}
+            className="min-h-[40px] w-full rounded-lg border border-[#8B6B54] bg-white px-3 py-2 text-sm font-semibold text-[#2F1D14] outline-none focus:border-[#C86F24]"
+          />
+        </div>
+        {query && (
+          found.length > 0 ? found.map(name => (
+            <button
+              key={name}
+              type="button"
+              disabled={!canEdit}
+              onClick={() => {
+                closeExpanded();
+                onConfirmAlias(card.productId, name);
+              }}
+              className={choiceClass}
+            >
+              {name}
+            </button>
+          )) : <p className="px-3 pb-2 text-sm font-semibold text-[#6B4E3A]">Aucun nom disponible</p>
+        )}
         {main && (
           <button
             type="button"
-            role="menuitem"
             disabled={!canEdit}
             onClick={() => {
-              setMenuFor(null);
+              closeExpanded();
               onNoMovement(card.productId);
             }}
-            className="block min-h-[40px] w-full border-t border-[#E2C39B] px-3 py-2 text-left text-sm font-bold text-[#2F1D14] hover:bg-[#F4ECDD] disabled:opacity-50"
+            className={`${choiceClass} border-t border-[#E2C39B] font-bold`}
           >
             Pas vendu
           </button>
@@ -254,21 +277,20 @@ const RatiosReviewPanel: React.FC<RatiosReviewPanelProps> = ({
     const main = getMainCandidate(card);
     const best = getBestCandidate(card);
     const alertText = getAlertText(card, main);
+    const expanded = expandedId === card.productId;
     const menuToggle = (label: string) => (
       <button
         type="button"
         disabled={!canEdit}
-        aria-haspopup="menu"
-        data-menu-toggle="true"
-        aria-expanded={menuFor === card.productId}
-        onClick={() => setMenuFor(current => (current === card.productId ? null : card.productId))}
+        aria-expanded={expanded}
+        onClick={() => toggleExpanded(card.productId)}
         className={outlineButtonClass}
       >
-        {label}
+        {expanded ? 'Fermer' : label}
       </button>
     );
     return (
-      <div key={card.productId} className={`${GRID} border-t border-[#E2C39B] py-3`}>
+      <div key={card.productId} className={`${GRID} border-t border-[#E2C39B] py-3 ${expanded ? 'bg-[#F6E7CC]' : ''}`}>
         <div className="min-w-0">
           <button
             type="button"
@@ -287,7 +309,7 @@ const RatiosReviewPanel: React.FC<RatiosReviewPanelProps> = ({
           <ConversionCells card={card} canEdit={canEdit} onSetDivisor={onSetDivisor} />
         ) : (
           <>
-            <div className="relative min-w-0">
+            <div className="min-w-0">
               {main ? (
                 <p className="break-words text-sm font-semibold text-[#2F1D14]">{main.name}</p>
               ) : (
@@ -297,18 +319,7 @@ const RatiosReviewPanel: React.FC<RatiosReviewPanelProps> = ({
                 </>
               )}
               {alertText && <p className="mt-0.5 break-words text-sm font-bold text-[#8A4A1E]">{alertText}</p>}
-              {menuFor === card.productId && renderMenu(card, main)}
-              {searchFor?.productId === card.productId && (
-                <RatiosMappingPopover
-                  anchorRect={searchFor.rect}
-                  orphanNames={orphanNames}
-                  onSelect={(name) => {
-                    onConfirmAlias(card.productId, name);
-                    setSearchFor(null);
-                  }}
-                  onClose={() => setSearchFor(null)}
-                />
-              )}
+              {expanded && renderExpanded(card, main)}
             </div>
             <div className="flex flex-wrap items-start gap-2">
               {main ? (
