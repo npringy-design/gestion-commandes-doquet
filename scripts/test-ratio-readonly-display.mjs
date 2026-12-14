@@ -111,7 +111,7 @@ try {
   assert.doesNotMatch(pageSource, /reconcileRatioMonth/, 'La page n’appelle plus le rapprochement qui écrit');
   assert.match(pageSource, /reconcileProductsForDisplay\(/);
   const effects = [...pageSource.matchAll(/React\.useEffect\(\(\) => \{([\s\S]*?)\n  \}, \[/g)].map(match => match[1]);
-  assert.ok(effects.length >= 2, 'Les effets de la page sont bien repérés');
+  assert.ok(effects.length >= 1, 'Les effets de la page sont bien repérés');
   effects.forEach((body) => {
     assert.doesNotMatch(
       body,

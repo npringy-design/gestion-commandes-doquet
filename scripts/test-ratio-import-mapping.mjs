@@ -418,27 +418,10 @@ try {
   assert.equal(readiness.isRatioLinkReady(matching.reopenRatioLink(confirmed, 'may'), 'may'), false);
   assert.equal(matching.clearRatioLink(confirmed, 'may').ratioImportLinks.may, undefined);
 
-  // --- Garde-fous de la page --------------------------------------------
-  assert.match(
-    ratioPageSource,
-    /type LinkState = 'linked' \| 'linkedZero' \| 'unlinked';/,
-    'Calcul vente ratio doit conserver trois états de liaison distincts',
-  );
-  assert.match(
-    ratioPageSource,
-    /linkedZero:\s*\{[\s\S]*?border-l-\[#7C3AED\][\s\S]*?bg-\[#F5F0FF\][\s\S]*?bg-\[#7C3AED\]/,
-    'L’état lié à zéro doit utiliser la palette violette sur la carte et le bouton',
-  );
-  assert.match(
-    ratioPageSource,
-    /if \(liveImportedValue === null\) \{[\s\S]*?'noMovement'[\s\S]*?return isNoMovement \? 'linkedZero' : 'unlinked';\s*\}\s*return Number\(liveImportedValue\) === 0 \? 'linkedZero' : 'linked';/,
-    'null reste non lié, sauf « aucun mouvement » (violet) ; la valeur zéro est liée',
-  );
-  assert.match(
-    ratioPageSource,
-    /\) !== 'unlinked',/,
-    'Le filtre et les compteurs doivent considérer le violet comme un produit lié',
-  );
+  // --- Garde-fous de la page : deux états seulement (Prêt / À vérifier) ---
+  assert.doesNotMatch(ratioPageSource, /type LinkState/, 'Plus d’état de liaison à trois couleurs : deux états seulement');
+  assert.match(ratioPageSource, /getRatioRowState\(product, month, isLegacyFrozen\(product\)\)/, 'L’état d’une ligne vient de la règle Prêt');
+  assert.match(ratioPageSource, /label: 'Prêt'[\s\S]*?label: 'À vérifier'[\s\S]*?label: 'Figé \(ancien\)'/);
   assert.equal(
     (ratioPageSource.match(/getImportedValueForProduct\(/g) ?? []).length,
     (ratioPageSource.match(/approximateFallback: false/g) ?? []).length,

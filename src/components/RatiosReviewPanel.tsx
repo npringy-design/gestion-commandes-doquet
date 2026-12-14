@@ -4,6 +4,8 @@ import RatiosMappingPopover from './RatiosMappingPopover';
 export interface RatioReviewCandidate {
   name: string;
   grammageDiffers: boolean;
+  // Nom que l'utilisateur vient de retirer : proposé en premier choix.
+  previous?: boolean;
 }
 
 export type RatioReviewItem =
@@ -19,6 +21,8 @@ export type RatioReviewItem =
       productId: string;
       productName: string;
       expectedName: string;
+      // « Conversion d'unité (kg → pièce) » : unités réelles du fichier et du produit.
+      unitLabel: string;
     };
 
 interface RatiosReviewPanelProps {
@@ -32,12 +36,13 @@ interface RatiosReviewPanelProps {
 }
 
 const actionButtonClass =
-  'rounded-xl border border-[#D8AE77] bg-[#FFFDF8] px-3 py-2 text-[11px] font-black uppercase tracking-[0.08em] text-[#6A432D] transition hover:bg-white disabled:opacity-50';
+  'min-h-[44px] rounded-xl border border-[#D8AE77] bg-[#FFFDF8] px-3 py-2 text-[11px] font-black uppercase tracking-[0.08em] text-[#6A432D] transition hover:bg-white disabled:opacity-50';
 
 const DivisorEditor: React.FC<{
   disabled: boolean;
+  unitLabel: string;
   onSubmit: (divisor: number) => void;
-}> = ({ disabled, onSubmit }) => {
+}> = ({ disabled, unitLabel, onSubmit }) => {
   const [draft, setDraft] = useState('');
   const parsed = Number(draft.replace(',', '.'));
   const isValid = draft.trim() !== '' && Number.isFinite(parsed) && parsed > 0;
@@ -48,10 +53,11 @@ const DivisorEditor: React.FC<{
         type="text"
         inputMode="decimal"
         value={draft}
-        placeholder="÷ KG→U (ex : 0,15)"
+        placeholder="Ex : 0,15"
+        aria-label={unitLabel}
         onChange={(event) => setDraft(event.target.value)}
         disabled={disabled}
-        className="w-40 rounded-xl border border-[#E2C39B] bg-[#FFFDF8] px-3 py-2 text-xs font-black text-[#6A432D] outline-none focus:border-[#C86F24]"
+        className="min-h-[44px] w-40 rounded-xl border border-[#E2C39B] bg-[#FFFDF8] px-3 py-2 text-xs font-black text-[#6A432D] outline-none focus:border-[#C86F24]"
       />
       <button
         type="button"
@@ -59,7 +65,7 @@ const DivisorEditor: React.FC<{
         onClick={() => onSubmit(parsed)}
         className={actionButtonClass}
       >
-        Valider le diviseur
+        Valider la conversion
       </button>
     </div>
   );
@@ -94,7 +100,7 @@ const RatiosReviewPanel: React.FC<RatiosReviewPanelProps> = ({
               <div className="min-w-0">
                 <p className="truncate text-sm font-black text-[#2F1D14]">{item.productName}</p>
                 <p className="truncate text-[11px] font-semibold italic text-[#8B6B54]">
-                  Nom attendu : {item.expectedName}
+                  Produit de la trame : {item.expectedName}
                 </p>
               </div>
             </div>
@@ -102,10 +108,11 @@ const RatiosReviewPanel: React.FC<RatiosReviewPanelProps> = ({
             {item.kind === 'divisor' ? (
               <div className="mt-2">
                 <p className="mb-1 text-[11px] font-bold text-[#6A432D]">
-                  L'import est au kilo mais aucun poids n'est lisible (ou deux poids se contredisent) : saisissez le diviseur.
+                  {item.unitLabel} : aucun poids n'est lisible (ou deux poids se contredisent), saisissez la valeur de conversion.
                 </p>
                 <DivisorEditor
                   disabled={!canEdit}
+                  unitLabel={item.unitLabel}
                   onSubmit={(divisor) => onSetDivisor(item.productId, divisor)}
                 />
               </div>
@@ -118,6 +125,11 @@ const RatiosReviewPanel: React.FC<RatiosReviewPanelProps> = ({
                   >
                     <span className="min-w-0 truncate text-xs font-bold text-[#6C3C2B]">
                       {candidate.name}
+                      {candidate.previous && (
+                        <span className="ml-2 rounded-md bg-[#E4F0DA] px-1.5 py-0.5 text-[9px] font-black uppercase text-[#2F6B38]">
+                          Choix précédent
+                        </span>
+                      )}
                       {candidate.grammageDiffers && (
                         <span className="ml-2 rounded-md bg-[#FDE2C0] px-1.5 py-0.5 text-[9px] font-black uppercase text-[#A05A28]">
                           Grammage différent

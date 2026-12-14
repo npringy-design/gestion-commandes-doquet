@@ -2,40 +2,28 @@ type OrderedItem = {
   id: string;
 };
 
-// Réordonne uniquement les cartes actuellement visibles. Les produits masqués
-// par un filtre et ceux des autres fournisseurs gardent exactement leur place.
-export const reorderVisibleItems = <T extends OrderedItem>(
+// Ordre d'affichage de Calcul vente ratio : les produits liés à une ligne de la trame, dans l'ordre
+// des lignes (un produit lié à plusieurs lignes prend la place de sa première ligne), puis les
+// produits hors trame, dans leur ordre d'origine (ratioProductOrder). Ne modifie rien : renvoie une
+// nouvelle liste, et la même référence si l'ordre est déjà celui-là.
+export const orderProductsByTemplate = <T extends OrderedItem>(
   items: T[],
-  visibleIds: string[],
-  draggedId: string,
-  targetId: string,
+  templateProductIds: ReadonlyArray<string | undefined>,
 ): T[] => {
-  if (draggedId === targetId) return items;
-
-  const visibleIdSet = new Set(visibleIds);
-  if (!visibleIdSet.has(draggedId) || !visibleIdSet.has(targetId)) return items;
-
-  const visibleItems = visibleIds
-    .map(id => items.find(item => item.id === id))
-    .filter((item): item is T => !!item);
-  const draggedIndex = visibleItems.findIndex(item => item.id === draggedId);
-  const targetIndex = visibleItems.findIndex(item => item.id === targetId);
-  if (draggedIndex < 0 || targetIndex < 0) return items;
-
-  const reorderedVisibleItems = [...visibleItems];
-  const [draggedItem] = reorderedVisibleItems.splice(draggedIndex, 1);
-  const targetIndexAfterRemoval = reorderedVisibleItems.findIndex(item => item.id === targetId);
-  const insertionIndex = draggedIndex < targetIndex
-    ? targetIndexAfterRemoval + 1
-    : targetIndexAfterRemoval;
-  reorderedVisibleItems.splice(insertionIndex, 0, draggedItem);
-
-  let visibleIndex = 0;
-  return items.map(item => (
-    visibleIdSet.has(item.id)
-      ? reorderedVisibleItems[visibleIndex++] ?? item
-      : item
-  ));
+  const byId = new Map(items.map(item => [item.id, item]));
+  const placed = new Set<string>();
+  const ordered: T[] = [];
+  templateProductIds.forEach((id) => {
+    if (!id || placed.has(id)) return;
+    const item = byId.get(id);
+    if (!item) return;
+    placed.add(id);
+    ordered.push(item);
+  });
+  items.forEach((item) => {
+    if (!placed.has(item.id)) ordered.push(item);
+  });
+  return ordered.every((item, index) => item === items[index]) ? items : ordered;
 };
 
 const compareNames = (a: string, b: string) =>

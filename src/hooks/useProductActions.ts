@@ -3,7 +3,7 @@ import { ProductWithHistory } from '../data';
 import { SupplierId } from '../constants';
 import { OrderLineField } from '../types';
 import { getSupplierIdForResetView, getSupplierIdForView } from './appStateHelpers';
-import { reorderVisibleItems, sortVisibleItemsAlphabetically } from '../utils/productOrder';
+import { sortVisibleItemsAlphabetically } from '../utils/productOrder';
 
 type Setter<T> = Dispatch<SetStateAction<T>>;
 
@@ -11,26 +11,20 @@ interface UseProductActionsParams {
   products: ProductWithHistory[];
   view: string;
   ratioTab: SupplierId;
-  selectedProductIds: Set<string>;
   setProducts: Setter<ProductWithHistory[]>;
-  setSelectedProductIds: Setter<Set<string>>;
   setShowResetConfirm: Setter<boolean>;
   showToast: (message: string, type?: 'success' | 'error' | 'info') => void;
   updateOrderLineField: (productId: string, field: OrderLineField, value: number | '') => void;
-  deleteOrderLineForProduct: (productId: string) => void;
 }
 
 export const useProductActions = ({
   products,
   view,
   ratioTab,
-  selectedProductIds,
   setProducts,
-  setSelectedProductIds,
   setShowResetConfirm,
   showToast,
   updateOrderLineField,
-  deleteOrderLineForProduct,
 }: UseProductActionsParams) => {
   // stock/upcomingDelivery/targetStock/packaging vivent désormais dans
   // order_line_states (une ligne par produit) : plus d'écriture dans le
@@ -69,68 +63,19 @@ export const useProductActions = ({
       defaultMargin: 0,
       salesHistory: {},
     };
-    setProducts((prev) => [newProd, ...prev]);
-    setSelectedProductIds(new Set());
-  }, [ratioTab, setProducts, setSelectedProductIds, view]);
-
-  const deleteSelectedProducts = useCallback(() => {
-    if (selectedProductIds.size === 0) return;
-    const n = selectedProductIds.size;
-    if (window.confirm(`Confirmer la suppression de ${n} produit(s) ?`)) {
-      selectedProductIds.forEach((id) => deleteOrderLineForProduct(id));
-      setProducts((prev) => prev.filter((p) => !selectedProductIds.has(p.id)));
-      setSelectedProductIds(new Set());
-      showToast(`${n} produit${n > 1 ? 's supprimés' : ' supprimé'} ✓`, 'success');
-    }
-  }, [deleteOrderLineForProduct, selectedProductIds, setProducts, setSelectedProductIds, showToast]);
-
-  const toggleProductSelection = useCallback((id: string) => {
-    setSelectedProductIds((prev) => {
-      const next = new Set(prev);
-      next.has(id) ? next.delete(id) : next.add(id);
-      return next;
-    });
-  }, [setSelectedProductIds]);
-
-  const reorderProducts = useCallback((draggedId: string, targetId: string, visibleIds: string[]) => {
-    setProducts(prev => reorderVisibleItems(prev, visibleIds, draggedId, targetId));
-  }, [setProducts]);
+    // Un produit ajouté à la main va en fin de liste (ordre écrit dans ratioProductOrder).
+    setProducts((prev) => [...prev, newProd]);
+  }, [ratioTab, setProducts, view]);
 
   const sortProductsAlphabetically = useCallback((visibleIds: string[]) => {
     setProducts(prev => sortVisibleItemsAlphabetically(prev, visibleIds));
   }, [setProducts]);
 
-  const jumpProductTo = useCallback((id: string, pos: number) => {
-    setProducts((prev) => {
-      const idx = prev.findIndex((p) => p.id === id);
-      if (idx === -1) return prev;
-      const targetIdx = Math.max(0, Math.min(prev.length - 1, pos - 1));
-      const next = [...prev];
-      const [moved] = next.splice(idx, 1);
-      next.splice(targetIdx, 0, moved);
-      return next;
-    });
-  }, [setProducts]);
-
+  // Renommer ne déplace jamais le produit : l'ordre de Calcul vente ratio vient de la trame,
+  // et un produit ajouté à la main reste en fin de liste.
   const handleNameChange = useCallback((id: string, newName: string) => {
-    setProducts((prev) => prev.map((p) => {
-      if (p.id !== id) return p;
-      const wasNew = p.name === 'NOUVEAU PRODUIT';
-      if (wasNew && newName !== 'NOUVEAU PRODUIT' && newName.trim() !== '') {
-        setTimeout(() => {
-          const pos = window.prompt(
-            `À quel numéro de ligne placer "${newName}" ? (1 à ${products.length})`,
-            '1',
-          );
-          if (pos) {
-            const n = parseInt(pos, 10);
-            if (!Number.isNaN(n)) jumpProductTo(id, n);
-          }
-        }, 100);
-      }
-      return { ...p, name: newName };
-    }));
-  }, [jumpProductTo, products.length, setProducts]);
+    setProducts((prev) => prev.map((p) => (p.id === id ? { ...p, name: newName } : p)));
+  }, [setProducts]);
 
   const updateSearchName = useCallback((id: string, searchName: string) => {
     const normalizedSearchName = searchName.trim().toLowerCase();
@@ -165,9 +110,6 @@ export const useProductActions = ({
     updateProductValue,
     performReset,
     addNewProduct,
-    deleteSelectedProducts,
-    toggleProductSelection,
-    reorderProducts,
     sortProductsAlphabetically,
     handleNameChange,
     updateSearchName,

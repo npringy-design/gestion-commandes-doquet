@@ -29,7 +29,6 @@ import {
 import { EMPTY_INVENTORY_SETTINGS, type InventorySettings } from './inventorySettingsModel';
 import { isRatioLinkReady } from '../utils/ratioReadiness';
 import {
-  clearRatioLink,
   confirmRatioAlias,
   confirmRatioDivisor,
   getRatioImportLink,
@@ -122,9 +121,6 @@ export const useAppState = () => {
 
   // Produit dont le popover de mapping est ouvert
   const [activeMappingId, setActiveMappingId] = useState<string | null>(null);
-
-  // Sélection multi-produits (page Ratios)
-  const [selectedProductIds, setSelectedProductIds] = useState<Set<string>>(new Set());
 
   // --- Etats metier persistés dans Supabase ---
   const [deliveryDateBySupplier, setDeliveryDateBySupplier] =
@@ -365,21 +361,6 @@ useState<Record<string, SupplierConfig>>(() => mergeSupplierConfigsWithDefaults(
     setProducts(prev => {
       const filtered = prev.filter(p => !deletedRatioProductIdSet.has(p.id));
       return filtered.length === prev.length ? prev : filtered;
-    });
-
-    setSelectedProductIds(prev => {
-      let changed = false;
-      const next = new Set<string>();
-
-      prev.forEach(id => {
-        if (deletedRatioProductIdSet.has(id)) {
-          changed = true;
-        } else {
-          next.add(id);
-        }
-      });
-
-      return changed ? next : prev;
     });
   }, [deletedRatioProductIdSet]);
 
@@ -757,7 +738,8 @@ useState<Record<string, SupplierConfig>>(() => mergeSupplierConfigsWithDefaults(
   }), [detailedInventory, inventoryPeriod, inventorySettings.importedAt]);
 
   // Ajoute un alias (liaison manuelle, « C'est celui-ci », « Autre »).
-  const addRatioAlias = useCallback((productId: string, alias: string) => {
+  // `monthOverride` : mois choisi sur la page ; sans lui, mois de travail du fournisseur.
+  const addRatioAlias = useCallback((productId: string, alias: string, monthOverride?: string) => {
     const product = products.find(p => p.id === productId);
     const trimmedAlias = alias.trim();
     if (!product || !trimmedAlias) return;
@@ -774,7 +756,7 @@ useState<Record<string, SupplierConfig>>(() => mergeSupplierConfigsWithDefaults(
       return;
     }
 
-    const month = getRatioWorkMonthForSupplier(supplierId);
+    const month = monthOverride ?? getRatioWorkMonthForSupplier(supplierId);
     setProductsWithoutDeleted(prev => prev.map(p => (
       p.id === productId
         ? settleRatioProductMonth(confirmRatioAlias(p, month, trimmedAlias, detailedInventory), month)
@@ -782,30 +764,32 @@ useState<Record<string, SupplierConfig>>(() => mergeSupplierConfigsWithDefaults(
     )));
   }, [detailedInventory, getRatioWorkMonthForSupplier, products, setProductsWithoutDeleted, settleRatioProductMonth, showToast]);
 
-  const removeRatioAlias = useCallback((productId: string, alias: string) => {
+  // Retirer un nom repasse le produit « À vérifier » sans geste préalable ; le nom retiré reste proposé
+  // en premier choix (conservé dans le statut du mois).
+  const removeRatioAlias = useCallback((productId: string, alias: string, monthOverride?: string) => {
     const product = products.find(p => p.id === productId);
     if (!product) return;
-    const month = getRatioWorkMonthForSupplier(String(product.supplierId || 'doquet'));
+    const month = monthOverride ?? getRatioWorkMonthForSupplier(String(product.supplierId || 'doquet'));
     setProductsWithoutDeleted(prev => prev.map(p => (
       p.id === productId
-        ? settleRatioProductMonth(clearRatioLink({ ...p, searchName: removeAlias(p.searchName, alias) }, month), month)
+        ? settleRatioProductMonth(reopenRatioLink({ ...p, searchName: removeAlias(p.searchName, alias) }, month, alias), month)
         : p
     )));
   }, [getRatioWorkMonthForSupplier, products, setProductsWithoutDeleted, settleRatioProductMonth]);
 
-  const markRatioProductNoMovement = useCallback((productId: string) => {
+  const markRatioProductNoMovement = useCallback((productId: string, monthOverride?: string) => {
     const product = products.find(p => p.id === productId);
     if (!product) return;
-    const month = getRatioWorkMonthForSupplier(String(product.supplierId || 'doquet'));
+    const month = monthOverride ?? getRatioWorkMonthForSupplier(String(product.supplierId || 'doquet'));
     setProductsWithoutDeleted(prev => prev.map(p => (
       p.id === productId ? settleRatioProductMonth(markRatioNoMovement(p, month), month) : p
     )));
   }, [getRatioWorkMonthForSupplier, products, setProductsWithoutDeleted, settleRatioProductMonth]);
 
-  const setRatioProductDivisor = useCallback((productId: string, divisor: number) => {
+  const setRatioProductDivisor = useCallback((productId: string, divisor: number, monthOverride?: string) => {
     const product = products.find(p => p.id === productId);
     if (!product) return;
-    const month = getRatioWorkMonthForSupplier(String(product.supplierId || 'doquet'));
+    const month = monthOverride ?? getRatioWorkMonthForSupplier(String(product.supplierId || 'doquet'));
     setProductsWithoutDeleted(prev => prev.map(p => (
       p.id === productId ? settleRatioProductMonth(confirmRatioDivisor(p, month, divisor), month) : p
     )));
@@ -910,9 +894,6 @@ useState<Record<string, SupplierConfig>>(() => mergeSupplierConfigsWithDefaults(
     updateProductValue,
     performReset,
     addNewProduct,
-    deleteSelectedProducts: deleteSelectedProductsBase,
-    toggleProductSelection,
-    reorderProducts,
     sortProductsAlphabetically,
     handleNameChange,
     updateSearchName,
@@ -921,22 +902,20 @@ useState<Record<string, SupplierConfig>>(() => mergeSupplierConfigsWithDefaults(
     products: mergedProducts,
     view,
     ratioTab,
-    selectedProductIds,
     setProducts: setProductsWithoutDeleted,
-    setSelectedProductIds,
     setShowResetConfirm,
     showToast,
     updateOrderLineField,
-    deleteOrderLineForProduct,
   });
 
-  const deleteSelectedProducts = useCallback(() => {
-    const idsToDelete = Array.from(selectedProductIds);
-    if (idsToDelete.length > 0) {
-      setDeletedRatioProductIds(prev => Array.from(new Set([...prev, ...idsToDelete])));
-    }
-    deleteSelectedProductsBase();
-  }, [deleteSelectedProductsBase, selectedProductIds]);
+  // Suppression d'un produit (définitive). La page n'appelle ceci que pour un produit hors trame,
+  // après une confirmation explicite : un produit de la trame se supprime par la trame.
+  const deleteRatioProduct = useCallback((productId: string) => {
+    setDeletedRatioProductIds(prev => Array.from(new Set([...prev, productId])));
+    deleteOrderLineForProduct(productId);
+    setProductsWithoutDeleted(prev => prev.filter(p => p.id !== productId));
+    showToast('Produit supprimé ✓', 'success');
+  }, [deleteOrderLineForProduct, setProductsWithoutDeleted, showToast]);
 
 
   return {
@@ -950,7 +929,6 @@ useState<Record<string, SupplierConfig>>(() => mergeSupplierConfigsWithDefaults(
     activeCalendarSupplier, setActiveCalendarSupplier,
     calendarAnchorRectBySupplier, setCalendarAnchorRectBySupplier,
     activeMappingId, setActiveMappingId,
-    selectedProductIds, setSelectedProductIds,
 
     // Données persistées
     deliveryDateBySupplier, setDeliveryDateBySupplier,
@@ -1014,9 +992,7 @@ useState<Record<string, SupplierConfig>>(() => mergeSupplierConfigsWithDefaults(
     updateImportDivisor,
     performReset,
     addNewProduct,
-    deleteSelectedProducts,
-    toggleProductSelection,
-    reorderProducts,
+    deleteRatioProduct,
     sortProductsAlphabetically,
     handleNameChange,
   };
