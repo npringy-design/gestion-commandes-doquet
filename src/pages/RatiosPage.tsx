@@ -219,24 +219,6 @@ const RatiosPage: React.FC<RatiosPageProps> = ({
     [monthCsv, state.inventorySettings.columns],
   );
 
-  // En-tête fixe : tout le contenu défile dessous sans être caché. La réserve de défilement de la page suit la
-  // hauteur réelle de l'en-tête (onglets sur plusieurs lignes, barre de progression), pour que les lignes ouvertes,
-  // le focus clavier et les ancres se placent dessous et non derrière.
-  const stickyNavRef = React.useRef<HTMLElement | null>(null);
-  React.useEffect(() => {
-    const nav = stickyNavRef.current;
-    if (!nav) return undefined;
-    const root = document.documentElement;
-    const apply = () => { root.style.scrollPaddingTop = `${Math.ceil(nav.getBoundingClientRect().height) + 24}px`; };
-    apply();
-    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(apply) : null;
-    observer?.observe(nav);
-    return () => {
-      observer?.disconnect();
-      root.style.scrollPaddingTop = '';
-    };
-  });
-
   const activeSupplierLabel = supplierTabs.find(tab => tab.id === safeRatioTab)?.label ?? 'Fournisseur';
   const nextSupplier = getNextSupplierToReview(
     supplierTabs.map(tab => ({ id: tab.id, label: tab.label, toReview: countsBySupplier[tab.id]?.toReview ?? 0 })),
@@ -324,7 +306,7 @@ const RatiosPage: React.FC<RatiosPageProps> = ({
           </div>
         )}
 
-        <nav ref={stickyNavRef} className="sticky top-2 z-30 flex-none rounded-[24px] border border-[#EBC28A] bg-[#FFF7EA] p-3 shadow-[0_10px_22px_rgba(66,42,24,0.12)]">
+        <nav className="flex-none rounded-[24px] border border-[#EBC28A] bg-[#FFF7EA] p-3 shadow-[0_10px_22px_rgba(66,42,24,0.08)]">
           <div className="flex flex-wrap items-center gap-2">
             <label className="mr-2 flex items-center gap-3">
               <span className="text-sm font-black text-[#8A4A1E]">Mois en cours</span>

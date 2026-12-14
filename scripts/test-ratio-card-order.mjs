@@ -72,7 +72,7 @@ try {
   assert.match(panelSource, /Nom changé ce mois \(avant : \$\{card\.previousName\}\)/, 'Renommage automatique : phrase « Nom changé ce mois (avant : … ) »');
   assert.match(panelSource, /Déjà relié à \$\{main\.claimedBy\}/, 'Nom déjà relié : mention affichée');
   assert.match(panelSource, /data-primary-validate/, 'La ligne sûre porte le bouton plein « Valider »');
-  ['Changer', 'Choisir un nom', 'Rechercher un autre nom du fichier', 'Pas vendu', 'Valider quand même', 'Valider'].forEach((label) => {
+  ['Changer', 'Rechercher un autre nom du fichier', 'Rechercher un nom du fichier', 'Pas vendu', 'Valider'].forEach((label) => {
     assert.ok((panelSource + componentSource('RatioDivisorEditor.tsx')).includes(label), `Bouton « ${label} »`);
   });
   // Boutons et champs de 44 px minimum dans le bloc.

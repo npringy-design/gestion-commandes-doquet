@@ -92,24 +92,24 @@ const RatiosTable: React.FC<RatiosTableProps> = ({ rows, monthHasInventory, sele
                   onClick={() => onOpen(row.productId)}
                   aria-label={`Ouvrir le détail de ${row.name}`}
                   aria-pressed={selectedProductId === row.productId}
-                  className={`flex min-h-[56px] w-full min-w-0 max-w-full flex-wrap items-baseline gap-x-3 gap-y-1 rounded-2xl border p-3 text-left md:grid md:grid-cols-[132px_minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,160px)_64px] md:items-baseline md:gap-y-0 shadow-[0_6px_16px_rgba(66,42,24,0.06)] transition hover:bg-white ${selectedProductId === row.productId ? 'border-[#C86F24] bg-white' : 'border-[#D8CAB8] bg-[#FFFDF8]'}`}
+                  className={`flex min-h-[56px] w-full min-w-0 max-w-full flex-wrap items-start gap-x-3 gap-y-1 rounded-2xl border p-3 text-left md:grid md:grid-cols-[132px_minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,160px)_64px] md:items-start md:gap-y-0 shadow-[0_6px_16px_rgba(66,42,24,0.06)] transition hover:bg-white ${selectedProductId === row.productId ? 'border-[#C86F24] bg-white' : 'border-[#D8CAB8] bg-[#FFFDF8]'}`}
                 >
-                  <span className={`inline-flex min-h-[32px] w-[132px] max-w-full shrink-0 items-center justify-center rounded-full border px-3 text-sm font-black ${badge.className}`}>
+                  <span className={`mt-1 inline-flex min-h-[32px] w-[132px] max-w-full shrink-0 items-center justify-center rounded-full border px-3 text-sm font-black ${badge.className}`}>
                     {stateLabel}
                   </span>
-                  <span className="min-w-0 flex-1 basis-[200px] md:basis-auto">
+                  <span className="flex min-h-[40px] min-w-0 flex-1 basis-[200px] flex-col justify-center md:basis-auto">
                     <span className="line-clamp-2 break-words text-sm font-black text-[#2F1D14]">{row.name}</span>
                     <span className="line-clamp-2 break-words text-sm font-semibold italic text-[#6B4E3A] md:hidden">
                       {row.retainedName || 'Aucun nom retenu'}
                     </span>
                   </span>
-                  <span className="hidden min-w-0 line-clamp-2 break-words text-sm font-semibold italic text-[#6B4E3A] md:block">
+                  <span className="hidden min-h-[40px] min-w-0 items-center break-words text-sm font-semibold italic text-[#6B4E3A] md:flex">
                     {row.retainedName || '–'}
                   </span>
-                  <span className="min-w-0 max-w-full break-words text-sm font-bold text-[#6A432D]">
+                  <span className="flex min-h-[40px] min-w-0 max-w-full items-center break-words text-sm font-bold text-[#6A432D]">
                     {row.conversion || '–'}
                   </span>
-                  <span className="min-w-0 text-center text-sm font-black text-[#2F1D14]">
+                  <span className="flex min-h-[40px] min-w-0 items-center justify-center text-sm font-black text-[#2F1D14]">
                     {monthHasInventory || row.state === 'legacyFrozen' ? row.salesText : '–'}
                   </span>
                 </button>

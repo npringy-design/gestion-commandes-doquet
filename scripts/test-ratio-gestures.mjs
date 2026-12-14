@@ -229,7 +229,7 @@ try {
   assert.match(page, /state\.restoreRatioProducts\(undoEntry\.befores\)/);
   assert.match(page, /onConfirmBatch=\{runBatchConfirm\}/);
   assert.match(page, />\s*Annuler\s*</);
-  assert.match(page, /<nav ref=\{stickyNavRef\} className="sticky top-2 z-30/, 'mois, onglets et barre de progression restent en haut');
+  assert.doesNotMatch(page, /sticky|stickyNavRef|scrollPaddingTop|ResizeObserver/, 'plus d’en-tête fixe ni de réserve de défilement : le bloc défile avec la page');
   assert.match(panel, /Tout est prêt pour \{supplierLabel\}/);
   assert.match(panel, /Fournisseur suivant : \{nextSupplier\.label\}/);
   assert.match(panel, /event\.key !== 'Enter'/);
@@ -243,7 +243,7 @@ try {
   assert.match(panel, /expanded \? 'Fermer' : label/, '« Changer » devient « Fermer »');
   assert.match(panel, /event\.key === 'Escape'/, 'Échap ferme');
   assert.match(panel, /expanded \? 'bg-\[#F6E7CC\]'/, 'ligne dépliée visible');
-  assert.match(panel, /placeholder="Rechercher un autre nom du fichier"/, 'recherche : vrai champ de saisie dans la case');
+  assert.match(panel, /renderSearch\(card, 'Rechercher un autre nom du fichier'\)/, 'recherche : vrai champ de saisie dans la case dépliée');
   assert.match(panel, /pl-9/, 'icône loupe à gauche du champ');
   assert.match(panel, /Pas vendu ce mois\n/, '« Pas vendu ce mois » en petit bouton secondaire');
   assert.doesNotMatch(panel, /rounded-xl border border-\[#D8AE77\] bg-\[#FFFDF8\]">/, 'pas de cadre dans un cadre');
@@ -260,11 +260,15 @@ try {
   assert.match(page, /onMoveAlias=\{runMoveGesture\}/);
   assert.match(panel, /xStarts - yStarts/, 'résultats : noms qui commencent par le texte tapé en premier');
   // Finitions 6.10 : défilement sous l'en-tête fixe et alignement des lignes sur la même ligne de base.
-  assert.match(page, /scrollPaddingTop/, 'réserve de défilement sous l’en-tête fixe');
-  assert.match(page, /new ResizeObserver\(apply\)/, 'la réserve suit la hauteur réelle de l’en-tête');
   assert.match(panel, /scrollIntoView\(\{ block: 'nearest'/, 'une ligne ouverte se place sous l’en-tête');
-  assert.match(panel, /md:items-baseline/, 'À vérifier : produit, nom et boutons alignés');
-  assert.match(read('src', 'components', 'RatiosTable.tsx'), /md:items-baseline/, 'Tous les produits : même alignement');
+  assert.match(panel, /md:items-start/, 'À vérifier : trois colonnes alignées en haut');
+  assert.match(panel, /flex min-h-\[40px\] items-center/, 'À vérifier : première ligne centrée sur la hauteur des boutons');
+  assert.match(read('src', 'components', 'RatiosTable.tsx'), /md:items-start/, 'Tous les produits : même alignement en haut');
+  assert.match(read('src', 'components', 'RatiosTable.tsx'), /flex min-h-\[40px\]/, 'Tous les produits : première ligne centrée sur 40 px');
+  assert.doesNotMatch(panel, /Valider quand même|Choisir un nom|Peut-être pas vendu/, 'un seul bouton « Valider », plus d’étape « Choisir un nom »');
+  assert.match(panel, /Aucun nom trouvé/);
+  assert.match(panel, /Rechercher un nom du fichier/, 'ligne sans proposition : champ de recherche direct');
+  assert.match(panel, /className=\{primaryButtonClass\}\n\s*>\n\s*Valider\n/, 'toute proposition : même bouton plein « Valider »');
   assert.match(panel, /Valider les \{safeProposals\.length\} proposition/, 'bouton d’en-tête du lot');
   assert.match(panel, /safeProposals\.length > 0/, 'bouton d’en-tête masqué quand il n’y a aucune proposition sûre');
   assert.match(read('src', 'components', 'RatioProductPanel.tsx'), /event\.key === 'Escape'\) onClose\(\)/, 'Échap ferme le panneau');
