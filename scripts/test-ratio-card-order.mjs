@@ -80,7 +80,7 @@ try {
   assert.ok(classNames.length > 0);
   assert.match(panelSource, /const outlineButtonClass =\s*'min-h-\[40px\]/);
   assert.match(panelSource, /const primaryButtonClass =\s*'min-h-\[40px\]/);
-  assert.match(panelSource, /md:grid-cols-\[36%_34%_30%\]/, 'Colonnes 36 % / 34 % / 30 %');
+  assert.match(panelSource, /md:grid-cols-\[minmax\(0,1fr\)_minmax\(0,1fr\)_228px\]/, 'Colonnes produit / nom trouvé égales, Action fixe 228 px (2 × 110 px + 8 px)');
   assert.doesNotMatch(panelSource, /text-\[(?:[0-9]|1[0-3])px\]/, 'Aucun texte sous 14 px dans le bloc');
   assert.doesNotMatch(panelSource, /h-\[(?:[0-9]|[1-2][0-9]|3[0-9])px\]/, 'Aucune hauteur fixe sous 40 px dans le bloc');
   // Vocabulaire : aucun terme technique dans les textes du bloc, y compris les libellés définis en constantes.

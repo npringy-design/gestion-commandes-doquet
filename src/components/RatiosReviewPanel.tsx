@@ -31,7 +31,7 @@ interface RatiosReviewPanelProps {
   keyboardEnabled: boolean;
 }
 
-const GRID = '-mx-2 grid grid-cols-1 gap-x-4 gap-y-2 rounded-xl px-2 md:grid-cols-[36%_34%_30%] md:items-start';
+const GRID = '-mx-2 grid grid-cols-1 gap-x-4 gap-y-2 rounded-xl px-2 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_228px] md:items-start';
 
 const primaryButtonClass =
   'min-h-[40px] rounded-xl border border-[#2F1D14] bg-[#2F1D14] px-4 py-2 text-sm font-black text-[#FFF7EA] transition hover:bg-[#4A2817] disabled:opacity-50';
@@ -40,7 +40,7 @@ const outlineButtonClass =
 
 // Colonne Action : deux emplacements de largeur fixe, identiques sur toutes les lignes.
 const SLOT = 'w-[110px] shrink-0 justify-center text-center';
-const ACTION_CELL = 'flex flex-wrap items-start justify-end gap-2';
+const ACTION_CELL = 'flex flex-wrap items-start justify-start gap-2 md:flex-nowrap';
 const EmptySlot = () => <span aria-hidden="true" className="w-[110px] shrink-0" />;
 
 const normalizeLabel = (value: string) => value.trim().toLocaleLowerCase('fr-FR');
