@@ -88,6 +88,39 @@ try {
     'Refiger le fournisseur doit supprimer l’exception produit',
   );
 
+  // --- Modèle « Prêt » : protégé = ancien figé sans surcharge OU Prêt ---
+  const ready = (status, flag) => ({
+    id: 'p',
+    ratioImportLinks: { jan: { status } },
+    ratioSnapshots: { jan: flag === undefined ? {} : { ready: flag } },
+  });
+  assert.equal(model.isRatioProductMonthReady(ready('ok', true), 'jan'), true);
+  assert.equal(model.isRatioProductMonthReady(ready('auto', true), 'jan'), true);
+  assert.equal(model.isRatioProductMonthReady(ready('noMovement', true), 'jan'), true, 'Pas vendu = Prêt');
+  assert.equal(model.isRatioProductMonthReady(ready('toConfirm', true), 'jan'), false, 'À vérifier : snapshot ignoré');
+  assert.equal(model.isRatioProductMonthReady(ready('divisorToConfirm', true), 'jan'), false);
+  assert.equal(model.isRatioProductMonthReady(ready('unlinked', true), 'jan'), false);
+  assert.equal(model.isRatioProductMonthReady(ready('ok', undefined), 'jan'), false, 'Ancien snapshot sans marqueur : jamais Prêt');
+  assert.equal(model.isRatioProductMonthReady(ready('ok', false), 'jan'), false);
+  assert.equal(model.isRatioProductMonthReady({ id: 'p', ratioImportLinks: {}, ratioSnapshots: { jan: { ready: true } } }, 'jan'), false, 'Sans statut de liaison : pas Prêt');
+  assert.equal(model.isRatioProductMonthReady({ id: 'p' }, 'jan'), false);
+  assert.equal(model.isRatioProductMonthReady(ready('ok', true), 'feb'), false, 'Un mois ne protège pas un autre mois');
+
+  // Cas des données de TEST : fournisseur sans valeur explicite = ancien statut global (5 mois) ;
+  // valeur explicite par fournisseur = prioritaire (seul vins/janvier est figé) ; anciens snapshots non Prêt.
+  const testLegacy = { jan: true, feb: true, mar: true, apr: true, may: true, jun: false, jul: false };
+  const testSuppliers = { vins: { jan: true, feb: false }, doquet: { jan: false, feb: false } };
+  const protectedOf = (supplierId, product, month, unfrozen = {}) => model.isRatioProductMonthProtected(testLegacy, testSuppliers, unfrozen, supplierId, product, month);
+  const stale = { id: 'x', ratioImportLinks: { feb: { status: 'ok' } }, ratioSnapshots: { feb: { salesValue: 0 } } };
+  assert.equal(protectedOf('domafrais', { id: 'd' }, 'mar'), true, 'domafrais : ancien statut global');
+  assert.equal(protectedOf('domafrais', { id: 'd' }, 'jun'), false);
+  assert.equal(protectedOf('vins', { id: 'v' }, 'jan'), true);
+  assert.equal(protectedOf('vins', stale, 'feb'), false, 'Snapshot d’un mois non figé : ignoré');
+  assert.equal(protectedOf('doquet', stale, 'feb'), false);
+  assert.equal(protectedOf('doquet', { ...ready('ok', true), id: 'q' }, 'jan'), true, 'Prêt protège un mois ouvert');
+  assert.equal(protectedOf('vins', { id: 'v' }, 'jan', { v: { jan: true } }), false, 'Surcharge « défigé » du produit : non protégé');
+  assert.equal(protectedOf('doquet', { id: 'orphan' }, 'jan', { orphan: { jan: true } }), false, 'Surcharge orpheline sans effet');
+
   console.log('Figement vente OK : migration, fournisseur isolé et douze mois du nouveau produit ouverts.');
 } finally {
   rmSync(tempDir, { recursive: true, force: true });

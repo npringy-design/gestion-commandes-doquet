@@ -48,6 +48,7 @@ import { useCloudSync } from './useCloudSync';
 import {
   clearRatioProductMonthOverrides,
   isRatioProductMonthFrozen as resolveRatioProductMonthFrozen,
+  isRatioProductMonthProtected,
   isRatioSupplierMonthFrozen as resolveRatioSupplierMonthFrozen,
   openNewRatioProductsForMonths,
   setRatioProductMonthUnfrozen,
@@ -63,6 +64,8 @@ type RatioProductMonthSnapshot = {
   searchName: string;
   mappingId?: string;
   isLinked: boolean;
+  // Écrit par le modèle « Prêt » : la valeur du mois est enregistrée pour ce produit.
+  ready?: boolean;
 };
 
 type ProductWithRatioSnapshots = ProductWithHistory & {
@@ -468,12 +471,13 @@ useState<Record<string, SupplierConfig>>(() => mergeSupplierConfigsWithDefaults(
     const supplierId = String(p.supplierId || 'doquet');
     const productWorkMonth = getRatioWorkMonthForSupplier(supplierId);
     MONTHS_ORDER.forEach(m => {
-      const isValidated = resolveRatioProductMonthFrozen(
+      // Protégé = ancien figé OU produit « Prêt » pour ce mois.
+      const isValidated = isRatioProductMonthProtected(
         ratioValidatedMonths,
         ratioValidatedMonthsBySupplier,
         ratioProductUnfrozenMonths,
         supplierId,
-        p.id,
+        p as ProductWithRatioSnapshots & { id: string },
         m,
       );
       const isWorkMonth = m === productWorkMonth;

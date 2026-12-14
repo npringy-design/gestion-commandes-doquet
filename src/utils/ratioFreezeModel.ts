@@ -86,3 +86,41 @@ export const clearRatioProductMonthOverrides = (
   (next, productId) => setRatioProductMonthUnfrozen(next, productId, month, false),
   current,
 );
+
+// --- Modèle « Prêt » (protection par produit et par mois) ----------------------
+// Un produit est « Prêt » pour un mois quand sa liaison avec l'import est validée
+// (ok, auto ou « pas vendu ») ET que sa valeur du mois a été enregistrée par ce modèle
+// (snapshot marqué ready). Un ancien snapshot sans ce marqueur ne vaut jamais « Prêt » :
+// il reste régi par l'ancien figé. Rien n'est supprimé : un snapshot dont la liaison
+// repasse à vérifier est simplement ignoré, puis réécrit au prochain « Prêt ».
+export interface RatioReadinessProduct {
+  ratioImportLinks?: Record<string, { status: string } | undefined>;
+  ratioSnapshots?: Record<string, { ready?: boolean } | undefined>;
+}
+
+const READY_LINK_STATUSES: readonly string[] = ['ok', 'auto', 'noMovement'];
+
+export const isRatioProductMonthReady = (
+  product: RatioReadinessProduct,
+  month: string,
+): boolean => {
+  const status = product.ratioImportLinks?.[month]?.status;
+  return product.ratioSnapshots?.[month]?.ready === true
+    && status !== undefined
+    && READY_LINK_STATUSES.includes(status);
+};
+
+// Protégé = ancien figé (fournisseur + mois, sans surcharge « défigé » du produit)
+// OU « Prêt ». Les deux états ne se contredisent jamais : défiger un produit ou un mois
+// retire aussi le marqueur « Prêt » (voir unreadyRatioProductMonth).
+export const isRatioProductMonthProtected = (
+  legacyMonths: Record<string, boolean>,
+  supplierMonths: RatioSupplierMonthFreezeMap,
+  productUnfrozenMonths: RatioProductMonthUnfreezeMap,
+  supplierId: string,
+  product: RatioReadinessProduct & { id: string },
+  month: string,
+): boolean => (
+  isRatioProductMonthFrozen(legacyMonths, supplierMonths, productUnfrozenMonths, supplierId, product.id, month)
+  || isRatioProductMonthReady(product, month)
+);
