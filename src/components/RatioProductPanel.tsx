@@ -93,12 +93,12 @@ const RatioProductPanel: React.FC<RatioProductPanelProps> = ({
       <aside
         role="dialog"
         aria-label={`Détail de ${product.name}`}
-        className="flex h-full w-full max-w-[560px] flex-col gap-4 overflow-y-auto bg-[#FFFDF8] p-4 shadow-[-12px_0_32px_rgba(66,42,24,0.25)]"
+        className="flex h-full w-full min-w-0 max-w-[560px] flex-col gap-4 overflow-y-auto overflow-x-hidden bg-[#FFFDF8] p-4 shadow-[-12px_0_32px_rgba(66,42,24,0.25)]"
       >
         <div className="flex items-start gap-3">
           <div className="min-w-0 flex-1">
             <p className="text-[10px] font-black uppercase tracking-[0.18em] text-[#A85F2A]">{monthLabel}</p>
-            <h3 className="break-words text-lg font-black text-[#2F1D14]">{product.name}</h3>
+            <h3 className="min-w-0 [overflow-wrap:anywhere] text-lg font-black text-[#2F1D14]">{product.name}</h3>
             {templateName && (
               <p className="truncate text-[11px] font-semibold italic text-[#8B6B54]">Produit de la trame : {templateName}</p>
             )}
@@ -138,9 +138,9 @@ const RatioProductPanel: React.FC<RatioProductPanelProps> = ({
             {aliases.map((name) => (
               <span
                 key={name}
-                className="inline-flex max-w-full items-center gap-1 rounded-lg border border-[#E2C39B] bg-[#FFFDF8] py-1 pl-2 pr-1 text-[11px] font-bold text-[#6C3C2B]"
+                className="inline-flex min-w-0 max-w-full items-center gap-1 rounded-lg border border-[#E2C39B] bg-[#FFFDF8] py-1 pl-2 pr-1 text-[11px] font-bold text-[#6C3C2B]"
               >
-                <span className="break-words">{name}</span>
+                <span className="min-w-0 [overflow-wrap:anywhere]">{name}</span>
                 {editable && (
                   <button
                     type="button"
@@ -204,8 +204,8 @@ const RatioProductPanel: React.FC<RatioProductPanelProps> = ({
           <p className={sectionTitleClass}>Ventes sur 12 mois · ratio moyen {avgRatio.toFixed(3)}</p>
           <ul className="grid grid-cols-2 gap-x-4 gap-y-1 sm:grid-cols-3">
             {sales.map((entry) => (
-              <li key={entry.month} className="flex items-baseline justify-between gap-2 border-b border-[#EEDFC9] py-1 text-xs">
-                <span className="font-black text-[#6A432D]">{entry.label}</span>
+              <li key={entry.month} className="flex min-w-0 items-baseline justify-between gap-2 border-b border-[#EEDFC9] py-1 text-xs">
+                <span className="min-w-0 font-black text-[#6A432D]">{entry.label}</span>
                 <span className={`text-right font-bold ${entry.text === 'Pas d\'inventaire' ? 'text-[11px] italic text-[#8B6B54]' : 'text-[#2F1D14]'}`}>
                   {entry.text}
                 </span>
@@ -240,7 +240,7 @@ const RatioProductPanel: React.FC<RatioProductPanelProps> = ({
             </button>
           ) : (
             <>
-              <span className="text-xs font-bold text-[#8A2F20]">Suppression définitive de « {product.name} ».</span>
+              <span className="min-w-0 [overflow-wrap:anywhere] text-xs font-bold text-[#8A2F20]">Suppression définitive de « {product.name} ».</span>
               <button
                 type="button"
                 className="min-h-[44px] rounded-xl border border-[#B5412D] bg-[#B5412D] px-3 py-2 text-xs font-black uppercase tracking-[0.08em] text-white"

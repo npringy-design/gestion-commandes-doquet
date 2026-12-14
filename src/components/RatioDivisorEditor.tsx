@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 
 const actionButtonClass =
   'min-h-[44px] rounded-xl border border-[#D8AE77] bg-[#FFFDF8] px-3 py-2 text-[11px] font-black uppercase tracking-[0.08em] text-[#6A432D] transition hover:bg-white disabled:opacity-50';
@@ -22,17 +22,21 @@ const RatioDivisorEditor: React.FC<RatioDivisorEditorProps> = ({
   onSubmit,
 }) => {
   const [draft, setDraft] = useState(initialValue !== undefined ? String(initialValue).replace('.', ',') : '');
+  // La valeur enregistrée est toujours reprise dans le champ, même si elle change pendant que le panneau est ouvert.
+  useEffect(() => {
+    setDraft(initialValue !== undefined ? String(initialValue).replace('.', ',') : '');
+  }, [initialValue]);
   const parsed = Number(draft.replace(',', '.'));
   const isValid = draft.trim() !== '' && Number.isFinite(parsed) && parsed > 0;
 
   return (
-    <div className="flex flex-wrap items-center gap-2">
+    <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
       <span className="text-xs font-black text-[#6A432D]">1 {productUnit || 'unité du produit'} =</span>
       <input
         type="text"
         inputMode="decimal"
         value={draft}
-        placeholder="Ex : 1,818"
+        placeholder="valeur"
         aria-label={unitLabel}
         onChange={(event) => setDraft(event.target.value)}
         disabled={disabled}

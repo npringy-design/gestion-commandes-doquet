@@ -179,7 +179,9 @@ const RatiosPage: React.FC<RatiosPageProps> = ({
     return MONTHS_ORDER.map((key) => ({
       month: key,
       label: MONTH_KEY_TO_NAME[key] ?? key,
-      text: state.detailedInventory[key] || hasFrozenMonthData(openProduct, key)
+      // Mois avec fichier : la valeur, « – » s'il n'y a pas de vente reconnue. Sans fichier : « Pas d'inventaire »,
+      // sauf un ancien mois figé qui garde une valeur enregistrée.
+      text: state.detailedInventory[key] || Number(stats.mS[key]?.value ?? 0) > 0
         ? formatWhole(stats.mS[key]?.value ?? 0)
         : 'Pas d\'inventaire',
     }));

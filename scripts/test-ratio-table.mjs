@@ -151,7 +151,7 @@ try {
   assert.match(cardsPanel, /onOpenProduct\(card\.productId\)/);
 
   // Ventes sur 12 mois : « Pas d'inventaire » pour un mois sans fichier, jamais 0.
-  assert.match(page, /MONTHS_ORDER\.map\(\(key\) => \(\{[\s\S]*?state\.detailedInventory\[key\] \|\| hasFrozenMonthData\(openProduct, key\)[\s\S]*?'Pas d\\'inventaire'/);
+  assert.match(page, /MONTHS_ORDER\.map\(\(key\) => \(\{[\s\S]*?state\.detailedInventory\[key\] \|\| Number\(stats\.mS\[key\]\?\.value \?\? 0\) > 0[\s\S]*?'Pas d\\'inventaire'/);
   assert.match(panel, /sales\.map/);
 
   // Panneau : noms reconnus, conversion, suppression hors trame avec confirmation, boutons de 44 px.
@@ -167,6 +167,36 @@ try {
   assert.doesNotMatch(panel, /useAppState|state\./, 'le panneau ne touche pas l’état : il reçoit des actions');
   // Plus de liste provisoire.
   assert.doesNotMatch(page, /ProductRow|expanded/, 'liste provisoire retirée');
+
+  // --- Rendu réel du panneau (serveur) : champ de conversion prérempli, mois sans fichier, largeurs ---
+  const jsxTranspile = (dir, name) => {
+    const sourcePath = join(root, 'src', dir, name);
+    const { outputText } = ts.transpileModule(read('src', dir, name), {
+      fileName: sourcePath,
+      compilerOptions: { module: ts.ModuleKind.ES2022, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX, verbatimModuleSyntax: false },
+    });
+    writeFileSync(join(tempDir, name.replace(/\.tsx?$/, '.mjs')), outputText.replace(/from '(?:\.\.\/utils|\.)\/(\w+)'/g, "from './$1.mjs'"), 'utf8');
+  };
+  ['RatiosMappingPopover.tsx', 'RatioDivisorEditor.tsx', 'RatiosTable.tsx', 'RatioProductPanel.tsx'].forEach(name => jsxTranspile('components', name));
+  const React = (await import('react')).default;
+  const { renderToStaticMarkup } = await import('react-dom/server');
+  const Panel = (await import(pathToFileURL(join(tempDir, 'RatioProductPanel.mjs')).href)).default;
+  const noop = () => undefined;
+  const panelHtml = renderToStaticMarkup(React.createElement(Panel, {
+    product: { id: 'r', name: 'Ribs', searchName: 'Ribs de porc cuit', importDivisor: 1.818 },
+    rowState: 'ready', noMovement: false, monthLabel: 'Septembre', monthHasInventory: true, canEdit: true, offTemplate: false, templateName: '', avgRatio: 0,
+    sales: [{ month: 'jan', label: 'Janvier', text: 'Pas d\'inventaire' }, { month: 'sep', label: 'Septembre', text: '–' }],
+    unitLabel: 'Conversion', importUnit: 'pièce', productUnit: 'kg', importNamesToLink: [],
+    onClose: noop, onRename: noop, onAddAlias: noop, onRemoveAlias: noop, onSetDivisor: noop, onNoMovement: noop, onUnfreeze: noop, onDelete: noop,
+  }));
+  assert.match(panelHtml, /<input[^>]*aria-label="Conversion"[^>]*value="1,818"/, 'champ de conversion prérempli avec la valeur actuelle');
+  assert.doesNotMatch(panelHtml, /placeholder="Ex/, 'aucun exemple en dur dans le champ');
+  assert.match(panelHtml, /Janvier<\/span><span[^>]*>Pas d(?:'|&#x27;)inventaire/, 'mois sans fichier : Pas d’inventaire');
+  assert.match(panelHtml, /Septembre<\/span><span[^>]*>–/, 'mois avec fichier sans vente reconnue : « – »');
+  // Largeurs : aucune largeur fixe qui dépasse, aucun défilement horizontal.
+  assert.match(panelHtml, /max-w-\[560px\][^"]*overflow-x-hidden/, 'panneau : borné, sans défilement horizontal');
+  assert.match(table, /md:grid-cols-\[132px_minmax\(0,1\.3fr\)_minmax\(0,1fr\)_minmax\(0,160px\)_64px\]/, 'tableau : colonnes en grille qui se réduisent');
+  assert.doesNotMatch(table, /w-\[(?:170|70)px\]/, 'plus de colonnes à largeur fixe qui débordent');
 
   console.log('Tableau OK : une ligne par produit, À vérifier = badge, recherche/filtre sans écriture, même panneau depuis cartes et lignes.');
 } finally {
