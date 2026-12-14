@@ -37,10 +37,12 @@ export const restoreProductFromUndo = <P extends { id: string }>(
 const isSelectable = (candidate: ReviewCandidate) => candidate.claimedSameSupplier !== true;
 
 // Proposition mise en avant d'une carte (vert, coche, touche Entrée) : la première, seulement si elle est sûre :
-// sans écart de grammage et pas déjà reliée à un autre produit. Sinon aucune : tout reste en contour.
+// sans écart de grammage, pas déjà reliée à un autre produit et pas un « choix précédent » retiré à la main. Sinon aucune : tout reste en contour.
 export const getBestCandidate = (card: ReviewCard): ReviewCandidate | undefined => {
   if (card.kind === 'conversion') return undefined;
   const first = card.candidates[0];
+  // « Choix précédent » : nom retiré à la main par l'utilisateur, donc rejeté ; jamais mis en avant.
+  if (first?.tag === 'previous') return undefined;
   return first && !first.claimedBy && !first.grammageDiffers && isSelectable(first) ? first : undefined;
 };
 

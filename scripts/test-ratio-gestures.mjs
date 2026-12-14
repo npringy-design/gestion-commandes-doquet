@@ -110,6 +110,21 @@ try {
   const doubtful = { ...cards.proposal, candidates: [{ name: 'Ail en mini tablette paquet 500 g MAGDA', grammageDiffers: true, grammageDetail: '200 g ≠ 500 g' }] };
   assert.equal(gestures.getBestCandidate(doubtful), undefined, 'grammage différent : ni vert ni Entrée');
   assert.equal(gestures.getBestCandidate({ ...doubtful, candidates: [{ ...doubtful.candidates[0], grammageDiffers: false }] })?.name, doubtful.candidates[0].name, 'sans écart : mise en avant');
+  // « Choix précédent » (nom retiré à la main) : jamais mis en avant, même sans écart de grammage.
+  assert.equal(gestures.getBestCandidate({ ...cards.proposal, candidates: [{ name: 'Pain losange 45g', grammageDiffers: false, tag: 'previous' }] }), undefined, 'choix précédent : contour, pas d’Entrée');
+  // Le choix précédent d'une vraie carte passe la vérification de grammage (cas Ail en mini tablette).
+  const ailCsv = ['Produit;Conso Théorique Qté;Destination de Stock;Unité de stock', 'Ail en mini tablette (surg) -p Hippo;4;Cuisine;à la pièce'].join('\n');
+  const ailProduct = make('ail', 'Ail en mini tablette paquet 200 g MAGDA', {
+    ratioImportLinks: withLinks({ status: 'toConfirm', alias: 'Ail en mini tablette (surg) -p Hippo' }),
+  });
+  const ailCard = model.buildReviewCards({
+    products: [ailProduct], allProducts: [ailProduct], month, csvByMonth: { [month]: ailCsv }, months, isLegacyFrozen: () => false,
+  })[0];
+  const previous = ailCard.candidates.find(candidate => candidate.tag === 'previous');
+  assert.ok(previous, 'le choix précédent reste proposé');
+  assert.equal(ailCard.candidates[0], previous, 'et reste proposé en premier');
+  assert.equal(gestures.getBestCandidate(ailCard), undefined, 'jamais mis en avant');
+  assert.equal(previous.grammageDiffers, true, 'écart de grammage détecté sur le choix précédent');
   assert.match(read('src', 'components', 'RatiosReviewPanel.tsx'), /const best = candidate === bestCandidate;/, 'le vert suit la même règle que Entrée');
   assert.equal(cards.proposal.candidates[0].grammageDiffers, true, 'le jeu de test propose un nom de grammage différent');
   assert.equal(gestures.getBestCandidate(cards.proposal), undefined, 'grammage différent : jamais mis en avant');

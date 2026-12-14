@@ -262,7 +262,13 @@ export const buildReviewCards = <P extends ReconcilableProduct>({
     const previousRow = previousKey && !ownKeys.has(previousKey) ? rowByKey.get(previousKey) : undefined;
     const ordered: ReviewCandidate[] = previousRow
       ? [
-        annotate({ name: previousRow.name, grammageDiffers: false, tag: 'previous' }, product),
+        annotate({
+          name: previousRow.name,
+          // Le choix précédent passe la même vérification de grammage que les autres propositions.
+          grammageDiffers: getNameGrammage(previousRow.name) !== getNameGrammage(expectedName),
+          grammageDetail: describeGrammageDifference(expectedName, previousRow.name),
+          tag: 'previous',
+        }, product),
         ...candidates.filter(candidate => cleanImportName(candidate.name) !== previousKey),
       ]
       : candidates;
