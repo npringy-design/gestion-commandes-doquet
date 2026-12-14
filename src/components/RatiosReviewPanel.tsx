@@ -1,13 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
 import RatiosMappingPopover from './RatiosMappingPopover';
 import type { ReviewCandidate, ReviewCard } from '../utils/ratioPageModel';
-import { getBestCandidate, getMainCandidate, getSafeProposals, type SafeProposal } from '../utils/ratioReviewGestures';
+import { getBestCandidate, getMainCandidate, type SafeProposal } from '../utils/ratioReviewGestures';
 
 // Bloc « À vérifier » : un tableau, une ligne par produit non Prêt du mois et du fournisseur choisis.
 // Colonne 1 : le produit (un clic ouvre le détail). Colonne 2 : le nom trouvé dans le fichier (une seule
 // proposition, sans couleur) et, au besoin, une phrase d'alerte. Colonne 3 : les actions.
-// Six lignes visibles, puis « Voir les N autres ». Les lignes arrivent déjà dans l'ordre de la page.
-const VISIBLE_CARDS = 6;
+// Toutes les lignes sont affichées (le bouton groupé n'agit que sur des lignes visibles). Elles arrivent dans l'ordre de la page.
 
 interface RatiosReviewPanelProps {
   cards: ReviewCard[];
@@ -15,7 +14,8 @@ interface RatiosReviewPanelProps {
   monthLabel: string;
   canEdit: boolean;
   onConfirmAlias: (productId: string, importName: string) => void;
-  // Valide d'un coup les propositions sûres (un seul « Annuler » pour tout le lot).
+  // Propositions sûres qui passeront Prêt, validées d'un coup (un seul « Annuler » pour tout le lot).
+  safeProposals: SafeProposal[];
   onConfirmBatch: (proposals: SafeProposal[]) => void;
   onNoMovement: (productId: string) => void;
   onSetDivisor: (productId: string, divisor: number) => void;
@@ -110,6 +110,7 @@ const RatiosReviewPanel: React.FC<RatiosReviewPanelProps> = ({
   monthLabel,
   canEdit,
   onConfirmAlias,
+  safeProposals,
   onConfirmBatch,
   onNoMovement,
   onSetDivisor,
@@ -123,14 +124,10 @@ const RatiosReviewPanel: React.FC<RatiosReviewPanelProps> = ({
   // Une seule liste « Changer » ouverte à la fois ; la recherche libre garde son propre popover.
   const [menuFor, setMenuFor] = useState<string | null>(null);
   const [searchFor, setSearchFor] = useState<{ productId: string; rect: DOMRect } | null>(null);
-  const [showAll, setShowAll] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
 
-  const visibleCards = showAll ? cards : cards.slice(0, VISIBLE_CARDS);
-  const hiddenCount = cards.length - visibleCards.length;
-  const safeProposals = getSafeProposals(cards);
-  // Ligne qui porte le bouton plein « Valider » : la première ligne sûre visible.
-  const firstSafeCard = visibleCards.find(card => getBestCandidate(card));
+  // Ligne qui porte le bouton plein « Valider » : la première ligne sûre.
+  const firstSafeCard = cards.find(card => getBestCandidate(card));
   const firstSafeBest = firstSafeCard ? getBestCandidate(firstSafeCard) : undefined;
 
   // La liste se ferme avec Échap ou par un clic à l'extérieur.
@@ -370,18 +367,9 @@ const RatiosReviewPanel: React.FC<RatiosReviewPanelProps> = ({
           <span role="columnheader">Nom trouvé dans le fichier</span>
           <span role="columnheader">Action</span>
         </div>
-        {visibleCards.map(renderRow)}
+        {cards.map(renderRow)}
       </div>
 
-      {cards.length > VISIBLE_CARDS && (
-        <button
-          type="button"
-          onClick={() => setShowAll(value => !value)}
-          className={`${outlineButtonClass} mt-2 w-full`}
-        >
-          {showAll ? 'Voir moins' : `Voir les ${hiddenCount} autres`}
-        </button>
-      )}
     </section>
   );
 };

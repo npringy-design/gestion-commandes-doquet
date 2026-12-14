@@ -136,6 +136,7 @@ try {
     'Produit;Conso Théorique Qté;Destination de Stock;Unité de stock',
     'Moutarde forte;1;Cuisine;à la pièce',
     'Sel fin;5;Cuisine;au kg',
+    'Beurre doux;4;Cuisine;à la pièce',
     'Pain losange 40g;50;Cuisine;à la pièce',
   ].join('\n');
   const batchCsvByMonth = { [month]: batchCsv };
@@ -145,7 +146,9 @@ try {
   });
   const batchProducts = [
     autoProduct('safe1', 'Moutarde forte'),
-    autoProduct('safe2', 'Sel fin'),
+    autoProduct('safe2', 'Beurre doux'),
+    // Nom sûr, mais la validation laisse une conversion à confirmer : la ligne reste à vérifier, donc n'est pas comptée.
+    { ...autoProduct('needsConversion', 'Sel fin'), importDivisor: '', storageUnit: 'pièce' },
     autoProduct('safeSameName', 'Moutarde forte'),
     make('doubtful', 'Pain losange 45g', { ratioImportLinks: withLinks({ status: 'toConfirm' }) }),
     make('conv', 'Crème fleurette', {
@@ -157,20 +160,23 @@ try {
   const batchCards = () => model.buildReviewCards({
     products: batchProducts, allProducts: batchProducts, month, csvByMonth: batchCsvByMonth, months, isLegacyFrozen: () => false,
   });
-  const safe = gestures.getSafeProposals(batchCards());
-  assert.deepEqual(safe.map(item => item.productId), ['safe1', 'safe2'], 'N = lignes sûres seulement : ni douteuse, ni conversion, ni nom en double');
+  const readiness = await load('ratioReadiness');
+  const willBecomeReady = (productId, name) => {
+    const product = batchProducts.find(item => item.id === productId);
+    return readiness.isRatioLinkReady(matching.confirmRatioAlias(product, month, name, batchCsvByMonth), month);
+  };
+  assert.equal(gestures.getSafeProposals(batchCards()).length, 3, 'sans la vérification, la ligne à conversion serait comptée');
+  const safe = gestures.getSafeProposals(batchCards(), willBecomeReady);
+  assert.deepEqual(safe.map(item => item.productId), ['safe1', 'safe2'], 'N = produits qui passeront Prêt : ni douteuse, ni conversion, ni nom en double');
   assert.deepEqual(gestures.getSafeProposals(batchCards().filter(card => card.productId === 'doubtful' || card.productId === 'conv')), [], 'aucune ligne sûre : N = 0, bouton masqué');
   const befores = safe.map(item => batchProducts.find(product => product.id === item.productId));
   const batchAfter = batchProducts.map((product) => {
     const item = safe.find(entry => entry.productId === product.id);
     return item ? matching.confirmRatioAlias(product, month, item.name, batchCsvByMonth) : product;
   });
-  assert.equal(
-    model.buildReviewCards({ products: batchAfter, allProducts: batchAfter, month, csvByMonth: batchCsvByMonth, months, isLegacyFrozen: () => false })
-      .filter(card => safe.some(item => item.productId === card.productId)).length,
-    0,
-    'le lot valide toutes les lignes sûres',
-  );
+  const cardsAfterBatch = model.buildReviewCards({ products: batchAfter, allProducts: batchAfter, month, csvByMonth: batchCsvByMonth, months, isLegacyFrozen: () => false });
+  assert.equal(cardsAfterBatch.filter(card => safe.some(item => item.productId === card.productId)).length, 0, 'le lot valide toutes les lignes comptées');
+  assert.equal(batchCards().length - cardsAfterBatch.length, safe.length, 'le compteur À vérifier baisse exactement de N');
   const undoBatch = gestures.createBatchUndo(2, befores, gestures.buildBatchMessage(befores.length));
   assert.equal(undoBatch.message, '2 propositions validées');
   const batchRestored = gestures.restoreProductsFromUndo(batchAfter, undoBatch.befores);
@@ -194,6 +200,8 @@ try {
   assert.match(panel, /Fournisseur suivant : \{nextSupplier\.label\}/);
   assert.match(panel, /event\.key !== 'Enter'/);
   assert.doesNotMatch(panel, /onNoMovement\(firstSafeCard|onSetDivisor\(firstSafeCard/, 'Entrée ne déclenche jamais d’action définitive');
+  assert.doesNotMatch(panel, /Voir les|VISIBLE_CARDS/, 'toutes les lignes sont affichées');
+  assert.match(page, /getSafeProposals\(reviewCards, \(productId, name\)/, 'N est calculé sur ce qui passera vraiment Prêt');
   assert.match(panel, /Valider les \{safeProposals\.length\} proposition/, 'bouton d’en-tête du lot');
   assert.match(panel, /safeProposals\.length > 0/, 'bouton d’en-tête masqué quand il n’y a aucune proposition sûre');
   assert.match(read('src', 'components', 'RatioProductPanel.tsx'), /event\.key === 'Escape'\) onClose\(\)/, 'Échap ferme le panneau');

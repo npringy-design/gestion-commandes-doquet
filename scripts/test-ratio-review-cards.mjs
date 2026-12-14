@@ -252,6 +252,11 @@ try {
   assert.equal(names.describeGrammageDifference('Coca 50 cl', 'Coca 100 cl'), '50 cl ≠ 100 cl');
   assert.equal(names.describeGrammageDifference('Riz 1 kg', 'Riz 2,5 kg'), '1 kg ≠ 2,5 kg');
   assert.equal(names.describeGrammageDifference('Coca 50 cl', 'Coca 500 ml'), undefined, 'valeurs équivalentes');
+  assert.equal(
+    names.describeGrammageDifference('Brochette de poulet carton 5 Kg', 'Brochette poulet 300 g, carton 5 kg'),
+    'carton 5 kg ≠ 300 g, carton 5 kg',
+    'toutes les valeurs lisibles de chaque nom, avec l’emballage',
+  );
   assert.equal(names.describeGrammageDifference('Coca', 'Coca 100 cl'), undefined, 'aucune valeur lisible');
 
   console.log('Cartes À vérifier OK : 5 types, cartes = badge sur 12 mois et après chaque geste, nom puis conversion sur la même carte.');

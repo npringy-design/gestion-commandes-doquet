@@ -54,23 +54,29 @@ export const getNameGrammage = (value: string): string =>
     .sort()
     .join(',');
 
-// Différence lisible entre les grammages de deux libellés (« 50 cl ≠ 100 cl »).
-// Rien si l'un des deux n'a pas de grammage lisible ou si les grammages sont équivalents.
-export const describeGrammageDifference = (referenceName: string, otherName: string): string | undefined => {
-  const read = (value: string) => Array.from(
-    stripAccents(String(value || '')).matchAll(new RegExp(GRAMMAGE_PATTERN.source, 'g')),
-  ).map((match) => ({
-    canonical: toCanonicalGrammage(match[1], match[2]),
-    label: `${match[1].replace('.', ',')} ${match[2] === 'gr' ? 'g' : match[2]}`,
+// Contenances lues dans un libellé, avec le mot d'emballage qui les précède (« 300 g, carton 5 kg »).
+const PACKAGING_BEFORE_GRAMMAGE = '(?:carton|colis|paquet|sachet|sac|boite|bac|seau|barquette|poche|pot|bouteille|fut|lot)';
+const readContents = (value: string) => {
+  const pattern = new RegExp(`(?:(${PACKAGING_BEFORE_GRAMMAGE})\\s+)?(\\d+(?:[.,]\\d+)?)\\s*(kg|gr|g|ml|cl|l)(?![a-z0-9])`, 'g');
+  const items = Array.from(stripAccents(String(value || '')).matchAll(pattern)).map((match) => ({
+    canonical: toCanonicalGrammage(match[2], match[3]),
+    label: `${match[1] ? `${match[1]} ` : ''}${match[2].replace('.', ',')} ${match[3] === 'gr' ? 'g' : match[3]}`,
   }));
-  const reference = read(referenceName);
-  const other = read(otherName);
+  return items.filter((item, index) => items.findIndex(other => other.label === item.label) === index);
+};
+
+// Différence lisible entre les contenances de deux libellés : toutes les valeurs de chacun
+// (« carton 5 kg ≠ 300 g, carton 5 kg »). Rien si l'un des deux n'a pas de valeur lisible
+// ou si les contenances sont équivalentes (« 50 cl » et « 500 ml »).
+export const describeGrammageDifference = (referenceName: string, otherName: string): string | undefined => {
+  const reference = readContents(referenceName);
+  const other = readContents(otherName);
   if (reference.length === 0 || other.length === 0) return undefined;
-  const otherKeys = new Set(other.map((item) => item.canonical));
   const referenceKeys = new Set(reference.map((item) => item.canonical));
-  const left = reference.find((item) => !otherKeys.has(item.canonical));
-  const right = other.find((item) => !referenceKeys.has(item.canonical));
-  return left && right ? `${left.label} ≠ ${right.label}` : undefined;
+  const otherKeys = new Set(other.map((item) => item.canonical));
+  const sameValues = referenceKeys.size === otherKeys.size && Array.from(referenceKeys).every((key) => otherKeys.has(key));
+  if (sameValues) return undefined;
+  return `${reference.map((item) => item.label).join(', ')} ≠ ${other.map((item) => item.label).join(', ')}`;
 };
 
 // Mots significatifs du libellé nettoyé, grammage exclu.

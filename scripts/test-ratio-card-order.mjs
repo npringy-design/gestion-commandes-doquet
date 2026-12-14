@@ -65,12 +65,10 @@ try {
     assert.doesNotMatch(text, /alias|÷ ?KG|nom attendu|conso|libellé/i, `Terme technique visible : ${text}`);
   });
 
-  // Bloc « À vérifier » : branché sur le modèle de cartes, six cartes puis « Voir les N autres », boutons de 44 px.
+  // Bloc « À vérifier » : branché sur le modèle de cartes, toutes les lignes affichées (aucun « Voir les N autres »), boutons de 40 px.
   const panelSource = readFileSync(join(process.cwd(), 'src', 'components', 'RatiosReviewPanel.tsx'), 'utf8');
   assert.match(pageSource, /buildReviewCards\(\{\s*products: orderedProducts,/, 'Les cartes viennent des mêmes produits que le badge, dans l’ordre de la page');
-  assert.match(panelSource, /const VISIBLE_CARDS = 6;/);
-  assert.match(panelSource, /Voir les \$\{hiddenCount\} autres/);
-  assert.match(panelSource, /Voir moins/);
+  assert.doesNotMatch(panelSource, /VISIBLE_CARDS|Voir les|Voir moins|slice\(0,/, 'Toutes les lignes À vérifier sont affichées');
   assert.match(panelSource, /Nom changé ce mois \(avant : \$\{card\.previousName\}\)/, 'Renommage automatique : phrase « Nom changé ce mois (avant : … ) »');
   assert.match(panelSource, /Déjà relié à \$\{main\.claimedBy\}/, 'Nom déjà relié : mention affichée');
   assert.match(panelSource, /data-primary-validate/, 'La ligne sûre porte le bouton plein « Valider »');

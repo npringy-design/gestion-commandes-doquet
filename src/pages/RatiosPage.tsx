@@ -20,6 +20,7 @@ import {
   buildUndoMessage,
   createBatchUndo,
   getNextSupplierToReview,
+  getSafeProposals,
   UNDO_DELAY_MS,
   type RatioGestureKind,
   type RatioBatchUndo,
@@ -29,7 +30,7 @@ import RatiosReviewPanel from '../components/RatiosReviewPanel';
 import InventoryImportSettingsPanel from '../components/InventoryImportSettingsPanel';
 import { inspectInventoryCsv, readImportRows } from '../utils/csvHelpers';
 import { cleanImportName, getAliasKeys } from '../utils/ratioImportNames';
-import { reconcileProductsForDisplay } from '../utils/ratioImportMatching';
+import { confirmRatioAlias, reconcileProductsForDisplay } from '../utils/ratioImportMatching';
 import { getOrderTemplateSupplierOptions } from '../utils/orderTemplateCatalog';
 import {
   buildReviewCards,
@@ -168,6 +169,13 @@ const RatiosPage: React.FC<RatiosPageProps> = ({
     isLegacyFrozen,
     templateNameOf: (productId) => templateNameById.get(productId),
   }), [isLegacyFrozen, monthKey, orderedProducts, state.detailedInventory, templateNameById, viewProducts]);
+
+  // Propositions du bouton groupé : lignes sûres dont la validation rend vraiment le produit Prêt (simulée sur la copie
+  // enregistrée, comme le fait le geste). Une ligne qui resterait à vérifier (conversion) n'est pas comptée.
+  const batchProposals = React.useMemo(() => getSafeProposals(reviewCards, (productId, name) => {
+    const product = products.find(item => item.id === productId);
+    return !!product && isRatioLinkReady(confirmRatioAlias(product, monthKey, name, state.detailedInventory), monthKey);
+  }), [monthKey, products, reviewCards, state.detailedInventory]);
 
   // Lignes du tableau : une par produit du fournisseur (même liste que le badge).
   const tableRows = React.useMemo(() => buildTableRows({
@@ -356,6 +364,7 @@ const RatiosPage: React.FC<RatiosPageProps> = ({
           monthLabel={monthName}
           canEdit={canEdit}
           onConfirmAlias={(productId, importName) => runCardGesture(productId, 'alias', () => state.addRatioAlias(productId, importName, monthKey), importName)}
+          safeProposals={batchProposals}
           onConfirmBatch={runBatchConfirm}
           onNoMovement={(productId) => runCardGesture(productId, 'noMovement', () => state.markRatioProductNoMovement(productId, monthKey))}
           onSetDivisor={(productId, divisor) => runCardGesture(productId, 'divisor', () => state.setRatioProductDivisor(productId, divisor, monthKey))}

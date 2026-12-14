@@ -59,14 +59,19 @@ export interface SafeProposal {
   name: string;
 }
 
-// Propositions sûres du fournisseur et du mois affichés, dans l'ordre de la page. Un même nom du fichier
+// Propositions sûres du fournisseur et du mois affichés, dans l'ordre de la page. Le nombre est exactement celui
+// des produits qui passeront Prêt : une ligne dont la validation laisse une conversion à confirmer n'est pas comptée. Un même nom du fichier
 // n'est proposé qu'une fois : le premier produit le prend, les autres restent à vérifier.
-export const getSafeProposals = (cards: ReviewCard[]): SafeProposal[] => {
+export const getSafeProposals = (
+  cards: ReviewCard[],
+  // Vrai si valider ce nom rend vraiment le produit Prêt (sinon il reste à vérifier, par exemple pour une conversion).
+  willBecomeReady: (productId: string, name: string) => boolean = () => true,
+): SafeProposal[] => {
   const taken = new Set<string>();
   const proposals: SafeProposal[] = [];
   cards.forEach((card) => {
     const best = getBestCandidate(card);
-    if (!best) return;
+    if (!best || !willBecomeReady(card.productId, best.name)) return;
     const key = cleanImportName(best.name);
     if (taken.has(key)) return;
     taken.add(key);
