@@ -27,6 +27,7 @@ import {
   type InventoryColumnChoices,
 } from '../utils/inventoryColumns';
 import { EMPTY_INVENTORY_SETTINGS, type InventorySettings } from './inventorySettingsModel';
+import { isRatioLinkReady } from '../utils/ratioReadiness';
 import {
   clearRatioLink,
   confirmRatioAlias,
@@ -50,7 +51,6 @@ import { useCloudSync } from './useCloudSync';
 import {
   clearRatioProductMonthOverrides,
   isRatioProductMonthFrozen as resolveRatioProductMonthFrozen,
-  isRatioLinkStatusReady,
   isRatioProductMonthProtected,
   isRatioProductMonthReady,
   setRatioSnapshotReady,
@@ -613,7 +613,7 @@ useState<Record<string, SupplierConfig>>(() => mergeSupplierConfigsWithDefaults(
   ): ProductWithHistory => {
     const csvForMonth = csv ?? detailedInventory[month];
     if (!csvForMonth) return product;
-    if (!isRatioLinkStatusReady(getRatioImportLink(product, month)?.status)) {
+    if (!isRatioLinkReady(product, month)) {
       return setRatioSnapshotReady(product, month, false);
     }
     const names = importNames ?? Array.from(extractAllNamesFromCsvs({ [month]: csvForMonth }));
@@ -664,7 +664,11 @@ useState<Record<string, SupplierConfig>>(() => mergeSupplierConfigsWithDefaults(
       return next.map(product => {
         const old = before.get(product.id);
         if (!old || (old === product && !options.replace)) return product;
-        if (options.replace && isRatioProductMonthReady(old as ProductWithRatioSnapshots, month)) {
+        if (
+          options.replace
+          && !isRatioProductMonthFrozen(product.id, String(product.supplierId || 'doquet'), month)
+          && isRatioLinkReady(old, month)
+        ) {
           // Produit Prêt avant le réimport : recalculé avec le nouveau fichier. Un produit « pas
           // vendu » absent du fichier reste Prêt (normal pour lui) ; un produit lié dont le libellé
           // a disparu repasse À vérifier plutôt que de tomber à 0 sans le dire.
@@ -679,8 +683,8 @@ useState<Record<string, SupplierConfig>>(() => mergeSupplierConfigsWithDefaults(
             importNames,
           );
         }
-        const wasReady = isRatioLinkStatusReady(getRatioImportLink(old, month)?.status);
-        const isReady = isRatioLinkStatusReady(getRatioImportLink(product, month)?.status);
+        const wasReady = isRatioLinkReady(old, month);
+        const isReady = isRatioLinkReady(product, month);
         if (isReady && !wasReady) {
           importNames ??= Array.from(extractAllNamesFromCsvs({ [month]: csvByMonth[month] }));
           return settleRatioProductMonth(product, month, csvByMonth[month], importNames);
@@ -737,8 +741,8 @@ useState<Record<string, SupplierConfig>>(() => mergeSupplierConfigsWithDefaults(
     let ready = 0;
     let frozen = 0;
     products.forEach(product => {
-      if (isRatioProductMonthReady(product as ProductWithRatioSnapshots, month)) ready++;
-      else if (isRatioProductMonthFrozen(product.id, String(product.supplierId || 'doquet'), month)) frozen++;
+      if (isRatioProductMonthFrozen(product.id, String(product.supplierId || 'doquet'), month)) frozen++;
+      else if (isRatioLinkReady(product, month)) ready++;
     });
     return { ready, frozen };
   }, [isRatioProductMonthFrozen, products]);

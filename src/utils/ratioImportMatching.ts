@@ -5,7 +5,7 @@
 // Fonctions pures : aucune lecture d'état, aucune écriture.
 // =============================================================
 
-import type { RatioImportLink, RatioImportLinkStatus } from '../types';
+import type { RatioImportLink, RatioImportLinkStatus, RatioOriginKind, RatioOrigins } from '../types';
 import { readImportRows, type ImportRow } from './csvHelpers';
 import {
   addAlias,
@@ -29,6 +29,7 @@ export interface ReconcilableProduct {
   salesHistory?: Record<string, number>;
   ratioSnapshots?: Record<string, unknown>;
   ratioImportLinks?: Record<string, RatioImportLink>;
+  ratioOrigins?: RatioOrigins;
 }
 
 export interface ImportCandidates {
@@ -101,6 +102,18 @@ const resolveDivisor = (product: ReconcilableProduct, matchedRows: ImportRow[]):
   return { action: 'confirm' };
 };
 
+// Origine d'un alias ou du diviseur : enregistrée sans toucher aux autres entrées.
+const mergeOrigins = (
+  current: RatioOrigins | undefined,
+  patch: { alias?: { name: string; origin: RatioOriginKind }; divisor?: RatioOriginKind },
+): RatioOrigins => ({
+  ...current,
+  ...(patch.alias
+    ? { aliases: { ...current?.aliases, [cleanImportName(patch.alias.name)]: patch.alias.origin } }
+    : {}),
+  ...(patch.divisor ? { divisor: patch.divisor } : {}),
+});
+
 const withLink = <P extends ReconcilableProduct>(
   product: P,
   month: string,
@@ -121,7 +134,12 @@ const applyDivisorResolution = <P extends ReconcilableProduct>(
   changes: Partial<ReconcilableProduct> = {},
 ): P => {
   if (resolution.action === 'set') {
-    return withLink(product, month, { status, alias }, { ...changes, importDivisor: resolution.divisor });
+    // Diviseur déduit du poids : posé automatiquement, donc pas encore validé par l'utilisateur.
+    return withLink(product, month, { status, alias }, {
+      ...changes,
+      importDivisor: resolution.divisor,
+      ratioOrigins: mergeOrigins(changes.ratioOrigins ?? product.ratioOrigins, { divisor: 'auto' }),
+    });
   }
   if (resolution.action === 'confirm') {
     return withLink(product, month, { status: 'divisorToConfirm', alias }, changes);
@@ -321,7 +339,10 @@ export const reconcileRatioProducts = <P extends ReconcilableProduct>(
         'auto',
         alias,
         resolveDivisor(product, rowsMatchingAliases(rows, searchName)),
-        { searchName },
+        {
+          searchName,
+          ratioOrigins: mergeOrigins(product.ratioOrigins, { alias: { name: alias, origin: 'auto' } }),
+        },
       ));
       return;
     }
@@ -354,7 +375,7 @@ export const confirmRatioAlias = <P extends ReconcilableProduct>(
     'ok',
     alias,
     resolveDivisor(product, rowsMatchingAliases(rows, searchName)),
-    { searchName },
+    { searchName, ratioOrigins: mergeOrigins(product.ratioOrigins, { alias: { name: alias, origin: 'user' } }) },
   );
 };
 
@@ -368,11 +389,19 @@ export const confirmRatioDivisor = <P extends ReconcilableProduct>(
   divisor: number,
 ): P => {
   if (!Number.isFinite(divisor) || divisor <= 0) return product;
+  // Valider le diviseur de la carte valide aussi l'alias proposé sur cette carte.
+  const alias = product.ratioImportLinks?.[month]?.alias;
   return withLink(
     product,
     month,
-    { status: 'ok', alias: product.ratioImportLinks?.[month]?.alias },
-    { importDivisor: divisor },
+    { status: 'ok', alias },
+    {
+      importDivisor: divisor,
+      ratioOrigins: mergeOrigins(product.ratioOrigins, {
+        divisor: 'user',
+        ...(alias ? { alias: { name: alias, origin: 'user' as const } } : {}),
+      }),
+    },
   );
 };
 

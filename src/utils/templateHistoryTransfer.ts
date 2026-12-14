@@ -124,5 +124,6 @@ export const transferProductHistory = (
   };
   if (source.ratioSnapshots) target.ratioSnapshots = { ...source.ratioSnapshots };
   if (removed.ratioImportLinks) target.ratioImportLinks = { ...removed.ratioImportLinks };
+  if (removed.ratioOrigins) target.ratioOrigins = { ...removed.ratioOrigins };
   return target;
 };

@@ -26,8 +26,17 @@ try {
   );
 
   const compiledPath = join(tempDir, 'ratioFreezeModel.mjs');
-  writeFileSync(compiledPath, outputText, 'utf8');
+  writeFileSync(compiledPath, outputText.replace(/from '\.\/(\w+)'/g, "from './$1.mjs'"), 'utf8');
+  ['ratioImportNames', 'ratioReadiness'].forEach((name) => {
+    const path = join(process.cwd(), 'src', 'utils', `${name}.ts`);
+    const compiled = ts.transpileModule(readFileSync(path, 'utf8'), {
+      fileName: path,
+      compilerOptions: { module: ts.ModuleKind.ES2022, target: ts.ScriptTarget.ES2022, verbatimModuleSyntax: false },
+    }).outputText;
+    writeFileSync(join(tempDir, `${name}.mjs`), compiled.replace(/from '\.\/(\w+)'/g, "from './$1.mjs'"), 'utf8');
+  });
   const model = await import(pathToFileURL(compiledPath).href);
+  const readiness = await import(pathToFileURL(join(tempDir, 'ratioReadiness.mjs')).href);
 
   const legacy = { oct: true };
   let suppliers = {};
@@ -89,22 +98,47 @@ try {
   );
 
   // --- Modèle « Prêt » : protégé = ancien figé sans surcharge OU Prêt ---
-  const ready = (status, flag) => ({
+  const ready = (status, flag, link = {}) => ({
     id: 'p',
-    ratioImportLinks: { jan: { status } },
+    name: 'Produit',
+    ratioImportLinks: { jan: { status, ...link } },
     ratioSnapshots: { jan: flag === undefined ? {} : { ready: flag } },
   });
-  assert.equal(model.isRatioProductMonthReady(ready('ok', true), 'jan'), true);
-  assert.equal(model.isRatioProductMonthReady(ready('auto', true), 'jan'), true);
-  assert.equal(model.isRatioProductMonthReady(ready('noMovement', true), 'jan'), true, 'Pas vendu = Prêt');
+  assert.equal(model.isRatioProductMonthReady(ready('ok', true, { alias: 'Libelle import' }), 'jan'), true);
+  assert.equal(model.isRatioProductMonthReady(ready('auto', true, { alias: 'Libelle import' }), 'jan'), false, 'Renommage automatique : À vérifier');
+  assert.equal(model.isRatioProductMonthReady(ready('noMovement', true, { manual: true }), 'jan'), true, 'Pas vendu coché = Prêt');
+  assert.equal(model.isRatioProductMonthReady(ready('noMovement', true), 'jan'), false, 'Pas vendu posé par le système : À vérifier');
   assert.equal(model.isRatioProductMonthReady(ready('toConfirm', true), 'jan'), false, 'À vérifier : snapshot ignoré');
   assert.equal(model.isRatioProductMonthReady(ready('divisorToConfirm', true), 'jan'), false);
   assert.equal(model.isRatioProductMonthReady(ready('unlinked', true), 'jan'), false);
-  assert.equal(model.isRatioProductMonthReady(ready('ok', undefined), 'jan'), false, 'Ancien snapshot sans marqueur : jamais Prêt');
-  assert.equal(model.isRatioProductMonthReady(ready('ok', false), 'jan'), false);
+  assert.equal(model.isRatioProductMonthReady(ready('ok', undefined, { alias: 'A' }), 'jan'), false, 'Ancien snapshot sans marqueur : valeur non enregistrée');
+  assert.equal(model.isRatioProductMonthReady(ready('ok', false, { alias: 'A' }), 'jan'), false);
   assert.equal(model.isRatioProductMonthReady({ id: 'p', ratioImportLinks: {}, ratioSnapshots: { jan: { ready: true } } }, 'jan'), false, 'Sans statut de liaison : pas Prêt');
   assert.equal(model.isRatioProductMonthReady({ id: 'p' }, 'jan'), false);
-  assert.equal(model.isRatioProductMonthReady(ready('ok', true), 'feb'), false, 'Un mois ne protège pas un autre mois');
+  assert.equal(model.isRatioProductMonthReady(ready('ok', true, { alias: 'A' }), 'feb'), false, 'Un mois ne protège pas un autre mois');
+
+  // --- Règle « Prêt » (utils/ratioReadiness.ts) ---
+  const linked = (extra = {}, link = { status: 'ok', alias: 'Libellé du fichier' }) => ({
+    name: 'Crème fraîche 1 L',
+    ratioImportLinks: { sep: link },
+    ...extra,
+  });
+  assert.equal(readiness.isRatioLinkReady(linked(), 'sep'), true, 'ok, alias existant sans origine enregistrée : confirmé');
+  assert.equal(readiness.isRatioLinkReady(linked({}, { status: 'ok', alias: 'creme fraiche 1l' }), 'sep'), true, 'Nom identique au nom attendu');
+  assert.equal(readiness.isRatioLinkReady(linked({ ratioOrigins: { aliases: { 'libelle du fichier': 'auto' } } }), 'sep'), false, 'Alias créé automatiquement : À vérifier');
+  assert.equal(readiness.isRatioLinkReady(linked({ ratioOrigins: { aliases: { 'creme fraiche 1 l': 'auto' } } }, { status: 'ok', alias: 'Crème fraîche 1 L' }), 'sep'), true, 'Nom identique : Prêt même si l’alias est marqué automatique');
+  assert.equal(readiness.isRatioLinkReady(linked({ ratioOrigins: { aliases: { 'libelle du fichier': 'user' } } }), 'sep'), true, 'Alias validé par un geste');
+  assert.equal(readiness.isRatioLinkReady(linked({ ratioImportLinks: { sep: { status: 'ok', alias: 'Libellé du fichier' }, aug: { status: 'auto', alias: 'Libellé du fichier' } } }), 'sep'), false, 'Ancienne trace automatique dans un autre mois : À vérifier');
+  assert.equal(readiness.isRatioLinkReady(linked({ ratioImportLinks: { sep: { status: 'ok', alias: 'Libellé du fichier' }, aug: { status: 'auto', alias: 'Libellé du fichier' } }, ratioOrigins: { aliases: { 'libelle du fichier': 'user' } } }), 'sep'), true, 'Un geste de l’utilisateur l’emporte sur l’ancienne trace');
+  assert.equal(readiness.isRatioLinkReady(linked({ ratioOrigins: { divisor: 'auto' } }), 'sep'), false, 'Conversion posée automatiquement : À vérifier');
+  assert.equal(readiness.isRatioLinkReady(linked({ ratioOrigins: { divisor: 'user' } }), 'sep'), true, 'Conversion validée');
+  assert.equal(readiness.isRatioLinkReady(linked({}, { status: 'divisorToConfirm', alias: 'A' }), 'sep'), false);
+  assert.equal(readiness.isRatioLinkReady(linked({}, { status: 'toConfirm' }), 'sep'), false);
+  assert.equal(readiness.isRatioLinkReady(linked({}, { status: 'noMovement', manual: true }), 'sep'), true);
+  assert.equal(readiness.isRatioLinkReady(linked({}, { status: 'noMovement' }), 'sep'), false);
+  assert.equal(readiness.isRatioLinkReady({ name: 'X' }, 'sep'), false, 'Sans liaison : pas Prêt');
+  // Les anciens marqueurs sans validation ne comptent pas : marqueur ready + renommage automatique = pas Prêt.
+  assert.equal(model.isRatioProductMonthReady({ name: 'X', ratioImportLinks: { sep: { status: 'auto', alias: 'Y' } }, ratioSnapshots: { sep: { ready: true } } }, 'sep'), false, 'Ancien marqueur ignoré');
 
   // Cas des données de TEST : fournisseur sans valeur explicite = ancien statut global (5 mois) ;
   // valeur explicite par fournisseur = prioritaire (seul vins/janvier est figé) ; anciens snapshots non Prêt.
@@ -117,16 +151,12 @@ try {
   assert.equal(protectedOf('vins', { id: 'v' }, 'jan'), true);
   assert.equal(protectedOf('vins', stale, 'feb'), false, 'Snapshot d’un mois non figé : ignoré');
   assert.equal(protectedOf('doquet', stale, 'feb'), false);
-  assert.equal(protectedOf('doquet', { ...ready('ok', true), id: 'q' }, 'jan'), true, 'Prêt protège un mois ouvert');
+  assert.equal(protectedOf('doquet', { ...ready('ok', true, { alias: 'A' }), id: 'q' }, 'jan'), true, 'Prêt protège un mois ouvert');
   assert.equal(protectedOf('vins', { id: 'v' }, 'jan', { v: { jan: true } }), false, 'Surcharge « défigé » du produit : non protégé');
   assert.equal(protectedOf('doquet', { id: 'orphan' }, 'jan', { orphan: { jan: true } }), false, 'Surcharge orpheline sans effet');
 
   // --- Marqueur Prêt : pose, retrait, et cohérence avec Figer / Défiger ---
-  const sealed = { id: 's', ratioImportLinks: { jan: { status: 'ok' } }, ratioSnapshots: { jan: { salesValue: 5, ready: true } } };
-  assert.equal(model.isRatioLinkStatusReady('ok'), true);
-  assert.equal(model.isRatioLinkStatusReady('noMovement'), true);
-  assert.equal(model.isRatioLinkStatusReady('toConfirm'), false);
-  assert.equal(model.isRatioLinkStatusReady(undefined), false);
+  const sealed = { id: 's', name: 'S', ratioImportLinks: { jan: { status: 'ok', alias: 'A' } }, ratioSnapshots: { jan: { salesValue: 5, ready: true } } };
   const reopened = model.setRatioSnapshotReady(sealed, 'jan', false);
   assert.equal(model.isRatioProductMonthReady(reopened, 'jan'), false, 'Retrait du marqueur : le produit relit le CSV');
   assert.equal(reopened.ratioSnapshots.jan.salesValue, 5, 'Le snapshot n’est pas supprimé, il est ignoré');
@@ -165,7 +195,9 @@ try {
   assert.match(hookSource, /registerInventoryImport = useCallback\(\(month: string, csv: string, replaced = false\)[\s\S]*?importedAt: \{ \.\.\.prev\.importedAt, \[month\]: new Date\(\)\.toISOString\(\) \}/, 'Date en ISO UTC');
   assert.match(hookSource, /reconcileRatioMonth\(month, \{ csv, replace: replaced \}\)/);
   // Oui : seuls les produits Prêt sont recalculés ; libellé disparu = À vérifier, sauf « pas vendu ».
-  assert.match(hookSource, /options\.replace && isRatioProductMonthReady\(old as ProductWithRatioSnapshots, month\)/);
+  assert.match(hookSource, /options\.replace\s*&& !isRatioProductMonthFrozen\(product\.id, String\(product\.supplierId \|\| 'doquet'\), month\)\s*&& isRatioLinkReady\(old, month\)/, 'Oui : seuls les produits Prêt (règle) et non figés sont recalculés');
+  assert.doesNotMatch(hookSource, /isRatioLinkStatusReady/, 'Plus de Prêt déduit du seul statut de liaison');
+  assert.match(hookSource, /if \(isRatioProductMonthFrozen\(product\.id, String\(product\.supplierId \|\| 'doquet'\), month\)\) frozen\+\+;\s*else if \(isRatioLinkReady\(product, month\)\) ready\+\+;/, 'La question compte les produits Prêt selon la règle, jamais les anciens marqueurs');
   assert.match(hookSource, /oldStatus === 'ok' \|\| oldStatus === 'auto'\)\s*&& !hasAliasInImport\(csvByMonth\[month\], product\.searchName\)/);
   assert.match(hookSource, /vanished \? reopenRatioLink\(product, month\) : product/);
 

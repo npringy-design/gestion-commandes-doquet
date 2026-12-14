@@ -1,3 +1,5 @@
+import { isRatioLinkReady, type RatioLinkReadinessProduct } from './ratioReadiness';
+
 export type RatioSupplierMonthFreezeMap = Record<string, Record<string, boolean>>;
 export type RatioProductMonthUnfreezeMap = Record<string, Record<string, boolean>>;
 
@@ -88,27 +90,19 @@ export const clearRatioProductMonthOverrides = (
 );
 
 // --- Modèle « Prêt » (protection par produit et par mois) ----------------------
-// Un produit est « Prêt » pour un mois quand sa liaison avec l'import est validée
-// (ok, auto ou « pas vendu ») ET que sa valeur du mois a été enregistrée par ce modèle
-// (snapshot marqué ready). Un ancien snapshot sans ce marqueur ne vaut jamais « Prêt » :
+// Un produit est « Prêt » pour un mois quand sa liaison avec l'import est validée (règle de
+// utils/ratioReadiness.ts) ; sa valeur est « enregistrée » quand de plus son snapshot du mois est
+// marqué ready. Seul un produit Prêt ET enregistré protège sa valeur. Un ancien snapshot sans ce marqueur ne vaut jamais « Prêt » :
 // il reste régi par l'ancien figé. Rien n'est supprimé : un snapshot dont la liaison
 // repasse à vérifier est simplement ignoré, puis réécrit au prochain « Prêt ».
-export interface RatioReadinessProduct {
-  ratioImportLinks?: Record<string, { status: string } | undefined>;
+export interface RatioReadinessProduct extends RatioLinkReadinessProduct {
   ratioSnapshots?: Record<string, { ready?: boolean } | undefined>;
 }
-
-const READY_LINK_STATUSES: readonly string[] = ['ok', 'auto', 'noMovement'];
 
 export const isRatioProductMonthReady = (
   product: RatioReadinessProduct,
   month: string,
-): boolean => {
-  const status = product.ratioImportLinks?.[month]?.status;
-  return product.ratioSnapshots?.[month]?.ready === true
-    && status !== undefined
-    && READY_LINK_STATUSES.includes(status);
-};
+): boolean => product.ratioSnapshots?.[month]?.ready === true && isRatioLinkReady(product, month);
 
 // Protégé = ancien figé (fournisseur + mois, sans surcharge « défigé » du produit)
 // OU « Prêt ». Les deux états ne se contredisent jamais : défiger un produit ou un mois
@@ -124,9 +118,6 @@ export const isRatioProductMonthProtected = (
   isRatioProductMonthFrozen(legacyMonths, supplierMonths, productUnfrozenMonths, supplierId, product.id, month)
   || isRatioProductMonthReady(product, month)
 );
-
-export const isRatioLinkStatusReady = (status: string | undefined): boolean =>
-  status !== undefined && READY_LINK_STATUSES.includes(status);
 
 // Pose ou retire le marqueur « Prêt » du snapshot d'un mois. Sans snapshot, rien à retirer ;
 // on ne crée jamais de snapshot ici (c'est snapshotRatioProduct qui enregistre la valeur).

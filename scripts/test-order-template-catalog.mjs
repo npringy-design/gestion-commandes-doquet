@@ -414,10 +414,12 @@ try {
     id: 'old', name: 'Ancien', searchName: 'Steak', salesHistory: { jan: 5 }, importDivisor: '',
     ratioSnapshots: { jan: { salesValue: 5, ready: true, isLinked: true } },
     ratioImportLinks: { jan: { status: 'ok' } },
+    ratioOrigins: { aliases: { steak: 'user' }, divisor: 'user' },
   };
   const transferred = transferModule.transferProductHistory(withReady, { id: 'new', name: 'Nouveau', searchName: '', salesHistory: {}, importDivisor: '' });
   assert.equal(transferred.ratioSnapshots.jan.ready, true, 'Le marqueur Prêt suit le produit repris');
   assert.equal(transferred.ratioImportLinks.jan.status, 'ok', 'Le statut de liaison suit le produit repris');
+  assert.deepEqual(transferred.ratioOrigins, withReady.ratioOrigins, 'L’origine des alias et du diviseur suit le produit repris');
   assert.equal(transferred.ratioSnapshots.jan.isLinked, true, 'La garde de commande relira le même isLinked');
 
   console.log('Catalogue trames OK : réactivation ciblée, sauvegarde automatique, création et paramètres ratio conservés.');

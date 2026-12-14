@@ -40,6 +40,15 @@ export interface RatioImportLink {
   manual?: boolean;
 }
 
+// Origine d'un réglage de liaison : posé automatiquement (« auto ») ou validé par l'utilisateur.
+// Les alias sont indexés par leur libellé nettoyé. Absent = ancienne donnée, considérée confirmée.
+export type RatioOriginKind = 'auto' | 'user';
+
+export interface RatioOrigins {
+  aliases?: Record<string, RatioOriginKind>;
+  divisor?: RatioOriginKind;
+}
+
 export interface Product {
   id:              string;
   name:            string;
@@ -57,6 +66,8 @@ export interface Product {
   packagingUnit?:  string;        // Libellé complet du conditionnement (ex: "carton x 16")
   // Statut du rapprochement automatique avec l'import inventaire, par mois.
   ratioImportLinks?: Record<string, RatioImportLink>;
+  // Origine (automatique ou validée) des alias et du diviseur : voir utils/ratioReadiness.ts.
+  ratioOrigins?: RatioOrigins;
 }
 
 export interface OrderState {

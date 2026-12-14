@@ -49,7 +49,7 @@ try {
     }).outputText,
     'utf8',
   );
-  ['inventoryColumns', 'csvHelpers', 'ratioImportNames', 'ratioImportMatching'].forEach(transpile);
+  ['inventoryColumns', 'csvHelpers', 'ratioImportNames', 'ratioReadiness', 'ratioImportMatching'].forEach(transpile);
   assert.doesNotMatch(
     readFileSync(join(root, 'src', 'utils', 'csvHelpers.ts'), 'utf8'),
     /'conso theorique|'destination de stock'|'periode du'/,
@@ -60,6 +60,7 @@ try {
   const { getImportedValueForProduct } = await load('csvHelpers');
   const names = await load('ratioImportNames');
   const matching = await load('ratioImportMatching');
+  const readiness = await load('ratioReadiness');
 
   const NO_APPROX = { approximateFallback: false };
   const ratioValue = (csv, searchName, divisor) =>
@@ -226,6 +227,9 @@ try {
   assert.equal(byId.beurre.ratioImportLinks.may.status, 'ok', 'Un alias présent dans l’import reste lié');
   assert.equal(byId.beurre.searchName, 'Beurre doux');
   assert.equal(byId.entrecote.ratioImportLinks.may.status, 'auto', 'Un seul candidat de même grammage est lié automatiquement');
+  assert.equal(byId.entrecote.ratioOrigins.aliases['entrecote pieces 300g'] ?? byId.entrecote.ratioOrigins.aliases['entrecote piece 300g'], 'auto', 'Un alias créé automatiquement porte son origine');
+  assert.equal(readiness.isRatioLinkReady(byId.entrecote, 'may'), false, 'Liaison automatique : À vérifier, jamais Prêt à l’import');
+  assert.equal(readiness.isRatioLinkReady(byId.beurre, 'may'), true, 'Alias existant présent dans le fichier : Prêt dès l’import');
   assert.equal(
     byId.entrecote.searchName,
     'Entrecôte VBF pièce 300g || Entrecôte pièce 300g',
@@ -351,6 +355,8 @@ try {
     { month: 'may', csvByMonth: { may: mayCsv }, isProductOpen: () => true },
   );
   assert.equal(mayoCsvProducts[0].importDivisor, 2.75, 'Le poids du conditionnement devient le diviseur');
+  assert.equal(mayoCsvProducts[0].ratioOrigins.divisor, 'auto', 'Un diviseur déduit du poids n’est pas validé');
+  assert.equal(readiness.isRatioLinkReady(mayoCsvProducts[0], 'may'), false, 'Conversion non validée : À vérifier');
   assert.equal(
     matching.reconcileRatioProducts(
       [products.find(product => product.id === 'divisor-kept')],
@@ -405,6 +411,11 @@ try {
   assert.equal(confirmed.ratioImportLinks.may.status, 'ok');
   assert.equal(matching.markRatioNoMovement(byId.pain, 'may').ratioImportLinks.may.status, 'noMovement');
   assert.equal(matching.confirmRatioDivisor(conflicting, 'may', 1.5).importDivisor, 1.5);
+  assert.equal(matching.confirmRatioDivisor(conflicting, 'may', 1.5).ratioOrigins.divisor, 'user', 'Diviseur validé par l’utilisateur');
+  assert.equal(readiness.isRatioLinkReady(confirmed, 'may'), true, '« C’est celui-ci » : alias validé, Prêt');
+  assert.equal(confirmed.ratioOrigins.aliases['pain losange 40g'], 'user');
+  assert.equal(readiness.isRatioLinkReady(matching.markRatioNoMovement(byId.pain, 'may'), 'may'), true, '« Pas vendu » coché : Prêt');
+  assert.equal(readiness.isRatioLinkReady(matching.reopenRatioLink(confirmed, 'may'), 'may'), false);
   assert.equal(matching.clearRatioLink(confirmed, 'may').ratioImportLinks.may, undefined);
 
   // --- Garde-fous de la page --------------------------------------------
