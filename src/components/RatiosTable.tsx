@@ -97,19 +97,19 @@ const RatiosTable: React.FC<RatiosTableProps> = ({ rows, monthHasInventory, sele
                   <span className={`mt-1 inline-flex min-h-[32px] w-[132px] max-w-full shrink-0 items-center justify-center rounded-full border px-3 text-sm font-black ${badge.className}`}>
                     {stateLabel}
                   </span>
-                  <span className="flex min-h-[40px] min-w-0 flex-1 basis-[200px] flex-col justify-center md:basis-auto">
+                  <span className="min-w-0 flex-1 basis-[200px] pt-[10px] leading-5 md:basis-auto">
                     <span className="line-clamp-2 break-words text-sm font-black text-[#2F1D14]">{row.name}</span>
                     <span className="line-clamp-2 break-words text-sm font-semibold italic text-[#6B4E3A] md:hidden">
                       {row.retainedName || 'Aucun nom retenu'}
                     </span>
                   </span>
-                  <span className="hidden min-h-[40px] min-w-0 items-center break-words text-sm font-semibold italic text-[#6B4E3A] md:flex">
+                  <span className="hidden min-w-0 break-words pt-[10px] text-sm font-semibold italic leading-5 text-[#6B4E3A] md:block">
                     {row.retainedName || '–'}
                   </span>
-                  <span className="flex min-h-[40px] min-w-0 max-w-full items-center break-words text-sm font-bold text-[#6A432D]">
+                  <span className="min-w-0 max-w-full break-words pt-[10px] text-sm font-bold leading-5 text-[#6A432D]">
                     {row.conversion || '–'}
                   </span>
-                  <span className="flex min-h-[40px] min-w-0 items-center justify-center text-sm font-black text-[#2F1D14]">
+                  <span className="min-w-0 pt-[10px] text-center text-sm font-black leading-5 text-[#2F1D14]">
                     {monthHasInventory || row.state === 'legacyFrozen' ? row.salesText : '–'}
                   </span>
                 </button>

@@ -391,7 +391,7 @@ const RatiosReviewPanel: React.FC<RatiosReviewPanelProps> = ({
     return (
       <div key={card.productId} id={`ratio-review-row-${card.productId}`} className={`${GRID} border-t border-[#E2C39B] py-3 ${expanded ? 'bg-[#F6E7CC]' : ''}`}>
         <div className="min-w-0">
-          <div className="flex min-h-[40px] items-center">
+          <div className="pt-[10px] leading-5">
             <button
               type="button"
               onClick={() => onOpenProduct(card.productId)}
@@ -412,9 +412,9 @@ const RatiosReviewPanel: React.FC<RatiosReviewPanelProps> = ({
           <>
             <div className="min-w-0">
               {main ? (
-                !expanded && <p className="flex min-h-[40px] items-center break-words text-sm font-semibold text-[#2F1D14]">{main.name}</p>
+                !expanded && <p className="break-words pt-[10px] text-sm font-semibold leading-5 text-[#2F1D14]">{main.name}</p>
               ) : (
-                <p className="flex min-h-[40px] items-center text-sm font-semibold text-[#2F1D14]">Aucun nom trouvé</p>
+                <p className="pt-[10px] text-sm font-semibold leading-5 text-[#2F1D14]">Aucun nom trouvé</p>
               )}
               {main && expanded && renderExpanded(card, main)}
               {alertText && <p className="mt-0.5 break-words text-sm font-bold text-[#8A4A1E]">{alertText}</p>}

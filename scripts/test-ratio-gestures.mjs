@@ -262,9 +262,11 @@ try {
   // Finitions 6.10 : défilement sous l'en-tête fixe et alignement des lignes sur la même ligne de base.
   assert.match(panel, /scrollIntoView\(\{ block: 'nearest'/, 'une ligne ouverte se place sous l’en-tête');
   assert.match(panel, /md:items-start/, 'À vérifier : trois colonnes alignées en haut');
-  assert.match(panel, /flex min-h-\[40px\] items-center/, 'À vérifier : première ligne centrée sur la hauteur des boutons');
+  assert.match(panel, /pt-\[10px\][^"]*leading-5|leading-5[^"]*pt-\[10px\]/, 'À vérifier : première ligne à la même position (10 px + 20 px de ligne = centre d’un bouton de 40 px), quelle que soit la hauteur du nom');
+  assert.doesNotMatch(panel, /flex min-h-\[40px\] items-center(?! gap)/, 'À vérifier : plus de centrage sur la hauteur de la ligne');
   assert.match(read('src', 'components', 'RatiosTable.tsx'), /md:items-start/, 'Tous les produits : même alignement en haut');
-  assert.match(read('src', 'components', 'RatiosTable.tsx'), /flex min-h-\[40px\]/, 'Tous les produits : première ligne centrée sur 40 px');
+  assert.match(read('src', 'components', 'RatiosTable.tsx'), /pt-\[10px\]/, 'Tous les produits : première ligne à la même position');
+  assert.doesNotMatch(read('src', 'components', 'RatiosTable.tsx'), /min-h-\[40px\][^"]*(items-center|justify-center)/, 'Tous les produits : plus de centrage sur la hauteur de la ligne');
   assert.doesNotMatch(panel, /Valider quand même|Choisir un nom|Peut-être pas vendu/, 'un seul bouton « Valider », plus d’étape « Choisir un nom »');
   assert.match(panel, /Aucun nom trouvé/);
   assert.match(panel, /Rechercher un nom du fichier/, 'ligne sans proposition : champ de recherche direct');
