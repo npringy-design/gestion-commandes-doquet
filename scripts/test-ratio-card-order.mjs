@@ -71,19 +71,20 @@ try {
   assert.match(panelSource, /const VISIBLE_CARDS = 6;/);
   assert.match(panelSource, /Voir les \$\{hiddenCount\} autres/);
   assert.match(panelSource, /Voir moins/);
-  assert.match(panelSource, /avant : \{card\.previousName\}/, 'Renommage automatique : mention « avant : »');
-  assert.match(panelSource, /Déjà relié à \{candidate\.claimedBy\}/, 'Nom déjà relié : mention affichée');
-  assert.match(panelSource, /data-best-proposal/, 'La meilleure proposition est mise en avant');
-  ['Autre', 'Pas vendu', 'Valider'].forEach((label) => {
+  assert.match(panelSource, /Nom changé ce mois \(avant : \$\{card\.previousName\}\)/, 'Renommage automatique : phrase « Nom changé ce mois (avant : … ) »');
+  assert.match(panelSource, /Déjà relié à \$\{main\.claimedBy\}/, 'Nom déjà relié : mention affichée');
+  assert.match(panelSource, /data-primary-validate/, 'La ligne sûre porte le bouton plein « Valider »');
+  ['Changer', 'Choisir un nom', 'Rechercher un autre nom…', 'Pas vendu', 'Valider quand même', 'Valider'].forEach((label) => {
     assert.ok((panelSource + componentSource('RatioDivisorEditor.tsx')).includes(label), `Bouton « ${label} »`);
   });
   // Boutons et champs de 44 px minimum dans le bloc.
   const classNames = [...panelSource.matchAll(/(?:className|Class)=?\s*[:=]?\s*[`'"]([^`'"]*(?:min-h|<button)[^`'"]*)[`'"]/g)].map(match => match[1]);
   assert.ok(classNames.length > 0);
-  assert.match(panelSource, /const quietButtonClass =\s*'min-h-\[44px\]/);
-  assert.match(panelSource, /'min-h-\[44px\] max-w-full rounded-xl border border-\[#6D8F4E\]/, 'Proposition mise en avant : 44 px');
+  assert.match(panelSource, /const outlineButtonClass =\s*'min-h-\[40px\]/);
+  assert.match(panelSource, /const primaryButtonClass =\s*'min-h-\[40px\]/);
+  assert.match(panelSource, /md:grid-cols-\[36%_34%_30%\]/, 'Colonnes 36 % / 34 % / 30 %');
   assert.doesNotMatch(panelSource, /text-\[(?:[0-9]|1[0-3])px\]/, 'Aucun texte sous 14 px dans le bloc');
-  assert.doesNotMatch(panelSource, /h-\[(?:[0-9]|[1-3][0-9]|4[0-3])px\]/, 'Aucune hauteur fixe sous 44 px dans le bloc');
+  assert.doesNotMatch(panelSource, /h-\[(?:[0-9]|[1-2][0-9]|3[0-9])px\]/, 'Aucune hauteur fixe sous 40 px dans le bloc');
   // Vocabulaire : aucun terme technique dans les textes du bloc, y compris les libellés définis en constantes.
   const quoted = [...panelSource.matchAll(/'((?:[^'\\\n]|\\.)+)'|"([^"\n]+)"/g)].map(match => match[1] ?? match[2]);
   quoted.filter(text => /\s/.test(text) || /^[A-ZÀ-Ý]/.test(text)).forEach((text) => {

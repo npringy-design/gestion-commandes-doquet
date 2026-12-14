@@ -28,7 +28,7 @@ import {
 } from '../utils/inventoryColumns';
 import { EMPTY_INVENTORY_SETTINGS, type InventorySettings } from './inventorySettingsModel';
 import { isRatioLinkReady } from '../utils/ratioReadiness';
-import { restoreProductFromUndo } from '../utils/ratioReviewGestures';
+import { restoreProductsFromUndo } from '../utils/ratioReviewGestures';
 import {
   confirmRatioAlias,
   confirmRatioDivisor,
@@ -795,8 +795,8 @@ useState<Record<string, SupplierConfig>>(() => mergeSupplierConfigsWithDefaults(
   }, [getRatioWorkMonthForSupplier, products, setProductsWithoutDeleted, settleRatioProductMonth]);
 
   // « Annuler » : remet la copie complète du produit d'avant le geste (écran et sauvegarde repartent de cet état).
-  const restoreRatioProduct = useCallback((snapshot: ProductWithHistory) => {
-    setProductsWithoutDeleted(prev => restoreProductFromUndo(prev, { productId: snapshot.id, before: snapshot }));
+  const restoreRatioProducts = useCallback((snapshots: ProductWithHistory[]) => {
+    setProductsWithoutDeleted(prev => restoreProductsFromUndo(prev, snapshots));
   }, [setProductsWithoutDeleted]);
 
   const setRatioProductDivisor = useCallback((productId: string, divisor: number, monthOverride?: string) => {
@@ -996,7 +996,7 @@ useState<Record<string, SupplierConfig>>(() => mergeSupplierConfigsWithDefaults(
     removeRatioAlias,
     markRatioProductNoMovement,
     setRatioProductDivisor,
-    restoreRatioProduct,
+    restoreRatioProducts,
     togglePrepValidateMonth,
     updateProductValue,
     updateOrderLineField,

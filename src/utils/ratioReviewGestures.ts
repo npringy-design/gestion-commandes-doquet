@@ -1,5 +1,6 @@
 // Confort de la page Calcul vente ratio (affichage uniquement, aucune règle métier) :
 // « Annuler » après un geste, « Fournisseur suivant », proposition mise en avant pour la touche Entrée.
+import { cleanImportName } from './ratioImportNames';
 import type { ReviewCard, ReviewCandidate } from './ratioPageModel';
 
 // Durée pendant laquelle « Annuler » reste proposé.
@@ -14,6 +15,10 @@ export interface RatioUndoEntry<P extends { id: string }> {
   before: P;
   message: string;
 }
+
+export const buildBatchMessage = (count: number): string => (
+  count > 1 ? `${count} propositions validées` : '1 proposition validée'
+);
 
 export const buildUndoMessage = (productName: string, kind: RatioGestureKind, importName?: string): string => {
   if (kind === 'alias') return `${productName} relié à ${importName ?? ''}`.trim();
@@ -36,14 +41,56 @@ export const restoreProductFromUndo = <P extends { id: string }>(
 // Une proposition peut être validée si le nom n'est pas déjà pris par un autre produit du même fournisseur.
 const isSelectable = (candidate: ReviewCandidate) => candidate.claimedSameSupplier !== true;
 
-// Proposition mise en avant d'une carte (vert, coche, touche Entrée) : la première, seulement si elle est sûre :
-// sans écart de grammage, pas déjà reliée à un autre produit et pas un « choix précédent » retiré à la main. Sinon aucune : tout reste en contour.
+// Proposition affichée sur la ligne : la première qui n'est pas un « choix précédent » (nom retiré à la main
+// par l'utilisateur, donc rejeté : il n'apparaît que dans la liste « Changer »).
+export const getMainCandidate = (card: ReviewCard): ReviewCandidate | undefined => (
+  card.kind === 'conversion' ? undefined : card.candidates.find(candidate => candidate.tag !== 'previous')
+);
+
+// Proposition sûre d'une ligne (bouton « Valider », Entrée, lot) : sans écart de grammage et pas déjà reliée
+// à un autre produit. Sinon aucune : la ligne est douteuse et rien ne la valide d'un geste.
 export const getBestCandidate = (card: ReviewCard): ReviewCandidate | undefined => {
-  if (card.kind === 'conversion') return undefined;
-  const first = card.candidates[0];
-  // « Choix précédent » : nom retiré à la main par l'utilisateur, donc rejeté ; jamais mis en avant.
-  if (first?.tag === 'previous') return undefined;
-  return first && !first.claimedBy && !first.grammageDiffers && isSelectable(first) ? first : undefined;
+  const main = getMainCandidate(card);
+  return main && !main.claimedBy && !main.grammageDiffers && isSelectable(main) ? main : undefined;
+};
+
+export interface SafeProposal {
+  productId: string;
+  name: string;
+}
+
+// Propositions sûres du fournisseur et du mois affichés, dans l'ordre de la page. Un même nom du fichier
+// n'est proposé qu'une fois : le premier produit le prend, les autres restent à vérifier.
+export const getSafeProposals = (cards: ReviewCard[]): SafeProposal[] => {
+  const taken = new Set<string>();
+  const proposals: SafeProposal[] = [];
+  cards.forEach((card) => {
+    const best = getBestCandidate(card);
+    if (!best) return;
+    const key = cleanImportName(best.name);
+    if (taken.has(key)) return;
+    taken.add(key);
+    proposals.push({ productId: card.productId, name: best.name });
+  });
+  return proposals;
+};
+
+// Annulation d'un lot : les copies complètes d'avant, remises toutes ensemble.
+export interface RatioBatchUndo<P extends { id: string }> {
+  token: number;
+  befores: P[];
+  message: string;
+}
+
+export const createBatchUndo = <P extends { id: string }>(token: number, befores: P[], message: string): RatioBatchUndo<P> => ({
+  token,
+  befores,
+  message,
+});
+
+export const restoreProductsFromUndo = <P extends { id: string }>(products: P[], befores: P[]): P[] => {
+  const byId = new Map(befores.map(product => [product.id, product]));
+  return products.map(product => byId.get(product.id) ?? product);
 };
 
 export interface SupplierReviewTab {

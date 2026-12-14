@@ -33,6 +33,7 @@ try {
   writeFileSync(join(tempDir, 'ratioProductPersistenceModel.mjs'), ts.transpileModule(readFileSync(persistencePath, 'utf8'), {
     fileName: persistencePath, compilerOptions: { module: ts.ModuleKind.ES2022, target: ts.ScriptTarget.ES2022 },
   }).outputText, 'utf8');
+  const cleanKey = (value) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
   const load = (name) => import(pathToFileURL(join(tempDir, `${name}.mjs`)).href);
   const matching = await load('ratioImportMatching');
   const model = await load('ratioPageModel');
@@ -125,10 +126,59 @@ try {
   assert.equal(ailCard.candidates[0], previous, 'et reste proposé en premier');
   assert.equal(gestures.getBestCandidate(ailCard), undefined, 'jamais mis en avant');
   assert.equal(previous.grammageDiffers, true, 'écart de grammage détecté sur le choix précédent');
-  assert.match(read('src', 'components', 'RatiosReviewPanel.tsx'), /const best = candidate === bestCandidate;/, 'le vert suit la même règle que Entrée');
   assert.equal(cards.proposal.candidates[0].grammageDiffers, true, 'le jeu de test propose un nom de grammage différent');
   assert.equal(gestures.getBestCandidate(cards.proposal), undefined, 'grammage différent : jamais mis en avant');
   assert.equal(gestures.getBestCandidate({ ...cards.proposal, candidates: [{ name: 'Pain losange 45g', grammageDiffers: false }] })?.name, 'Pain losange 45g', 'proposition sûre : mise en avant');
+
+  // Lot « Valider les N propositions sûres » : N compte uniquement les lignes sûres (un même nom une seule fois),
+  // et un seul « Annuler » défait tout le lot, écran et ligne enregistrée.
+  const batchCsv = [
+    'Produit;Conso Théorique Qté;Destination de Stock;Unité de stock',
+    'Moutarde forte;1;Cuisine;à la pièce',
+    'Sel fin;5;Cuisine;au kg',
+    'Pain losange 40g;50;Cuisine;à la pièce',
+  ].join('\n');
+  const batchCsvByMonth = { [month]: batchCsv };
+  const autoProduct = (id, alias) => make(id, alias, {
+    ratioImportLinks: { [month]: { status: 'auto', alias } },
+    ratioOrigins: { aliases: { [cleanKey(alias)]: 'auto' } },
+  });
+  const batchProducts = [
+    autoProduct('safe1', 'Moutarde forte'),
+    autoProduct('safe2', 'Sel fin'),
+    autoProduct('safeSameName', 'Moutarde forte'),
+    make('doubtful', 'Pain losange 45g', { ratioImportLinks: withLinks({ status: 'toConfirm' }) }),
+    make('conv', 'Crème fleurette', {
+      ratioImportLinks: withLinks({ status: 'divisorToConfirm', alias: 'Crème fleurette' }),
+      ratioOrigins: { aliases: { 'creme fleurette': 'user' } },
+      importDivisor: '',
+    }),
+  ];
+  const batchCards = () => model.buildReviewCards({
+    products: batchProducts, allProducts: batchProducts, month, csvByMonth: batchCsvByMonth, months, isLegacyFrozen: () => false,
+  });
+  const safe = gestures.getSafeProposals(batchCards());
+  assert.deepEqual(safe.map(item => item.productId), ['safe1', 'safe2'], 'N = lignes sûres seulement : ni douteuse, ni conversion, ni nom en double');
+  assert.deepEqual(gestures.getSafeProposals(batchCards().filter(card => card.productId === 'doubtful' || card.productId === 'conv')), [], 'aucune ligne sûre : N = 0, bouton masqué');
+  const befores = safe.map(item => batchProducts.find(product => product.id === item.productId));
+  const batchAfter = batchProducts.map((product) => {
+    const item = safe.find(entry => entry.productId === product.id);
+    return item ? matching.confirmRatioAlias(product, month, item.name, batchCsvByMonth) : product;
+  });
+  assert.equal(
+    model.buildReviewCards({ products: batchAfter, allProducts: batchAfter, month, csvByMonth: batchCsvByMonth, months, isLegacyFrozen: () => false })
+      .filter(card => safe.some(item => item.productId === card.productId)).length,
+    0,
+    'le lot valide toutes les lignes sûres',
+  );
+  const undoBatch = gestures.createBatchUndo(2, befores, gestures.buildBatchMessage(befores.length));
+  assert.equal(undoBatch.message, '2 propositions validées');
+  const batchRestored = gestures.restoreProductsFromUndo(batchAfter, undoBatch.befores);
+  assert.deepEqual(batchRestored, batchProducts, 'Annuler défait tout le lot : tous les produits identiques');
+  assert.equal(JSON.stringify(batchCards()), JSON.stringify(model.buildReviewCards({
+    products: batchRestored, allProducts: batchRestored, month, csvByMonth: batchCsvByMonth, months, isLegacyFrozen: () => false,
+  })), 'écran identique après annulation du lot');
+  assert.deepEqual(batchRestored.map(rowOf), batchProducts.map(rowOf), 'lignes enregistrées identiques après annulation du lot');
 
   // Branchement : bandeau Annuler, en-tête fixe, bloc « Tout est prêt », Entrée sans action définitive.
   const page = read('src', 'pages', 'RatiosPage.tsx');
@@ -136,13 +186,16 @@ try {
   assert.match(page, /runCardGesture\(productId, 'alias'/);
   assert.match(page, /runCardGesture\(productId, 'noMovement'/);
   assert.match(page, /runCardGesture\(productId, 'divisor'/);
-  assert.match(page, /state\.restoreRatioProduct\(undoEntry\.before\)/);
+  assert.match(page, /state\.restoreRatioProducts\(undoEntry\.befores\)/);
+  assert.match(page, /onConfirmBatch=\{runBatchConfirm\}/);
   assert.match(page, />\s*Annuler\s*</);
   assert.match(page, /<nav className="sticky top-2 z-30/, 'mois, onglets et barre de progression restent en haut');
   assert.match(panel, /Tout est prêt pour \{supplierLabel\}/);
   assert.match(panel, /Fournisseur suivant : \{nextSupplier\.label\}/);
   assert.match(panel, /event\.key !== 'Enter'/);
-  assert.doesNotMatch(panel, /onNoMovement\(firstCard|onSetDivisor\(firstCard/, 'Entrée ne déclenche jamais d’action définitive');
+  assert.doesNotMatch(panel, /onNoMovement\(firstSafeCard|onSetDivisor\(firstSafeCard/, 'Entrée ne déclenche jamais d’action définitive');
+  assert.match(panel, /Valider les \{safeProposals\.length\} proposition/, 'bouton d’en-tête du lot');
+  assert.match(panel, /safeProposals\.length > 0/, 'bouton d’en-tête masqué quand il n’y a aucune proposition sûre');
   assert.match(read('src', 'components', 'RatioProductPanel.tsx'), /event\.key === 'Escape'\) onClose\(\)/, 'Échap ferme le panneau');
   assert.match(page, /keyboardEnabled=\{!openProduct\}/, 'Entrée inactive quand le panneau est ouvert');
 

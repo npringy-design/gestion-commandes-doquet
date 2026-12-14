@@ -16,12 +16,14 @@ import { useAuth } from '../auth/AuthProvider';
 import { canEditRatios } from '../lib/permissions';
 import { isRatioLinkReady } from '../utils/ratioReadiness';
 import {
+  buildBatchMessage,
   buildUndoMessage,
-  createUndoEntry,
+  createBatchUndo,
   getNextSupplierToReview,
   UNDO_DELAY_MS,
   type RatioGestureKind,
-  type RatioUndoEntry,
+  type RatioBatchUndo,
+  type SafeProposal,
 } from '../utils/ratioReviewGestures';
 import RatiosReviewPanel from '../components/RatiosReviewPanel';
 import InventoryImportSettingsPanel from '../components/InventoryImportSettingsPanel';
@@ -217,7 +219,7 @@ const RatiosPage: React.FC<RatiosPageProps> = ({
 
   // « Annuler » : après un geste sur une carte, la copie complète du produit d'avant est gardée 8 secondes.
   // Annuler la remet telle quelle (écran et sauvegarde). Un nouveau geste remplace la proposition précédente.
-  const [undoEntry, setUndoEntry] = React.useState<RatioUndoEntry<RatioViewProduct> | null>(null);
+  const [undoEntry, setUndoEntry] = React.useState<RatioBatchUndo<RatioViewProduct> | null>(null);
   const undoToken = React.useRef(0);
   React.useEffect(() => {
     if (!undoEntry) return undefined;
@@ -238,11 +240,21 @@ const RatiosPage: React.FC<RatiosPageProps> = ({
     apply();
     if (!before || refused) return;
     undoToken.current += 1;
-    setUndoEntry(createUndoEntry(undoToken.current, before, buildUndoMessage(before.name || before.searchName, kind, importName)));
+    setUndoEntry(createBatchUndo(undoToken.current, [before], buildUndoMessage(before.name || before.searchName, kind, importName)));
+  };
+  // Lot : toutes les propositions sûres d'un coup, un seul « Annuler » qui remet toutes les copies d'avant.
+  const runBatchConfirm = (proposals: SafeProposal[]) => {
+    const befores = proposals
+      .map(proposal => products.find(product => product.id === proposal.productId))
+      .filter((product): product is RatioViewProduct => !!product);
+    proposals.forEach(proposal => state.addRatioAlias(proposal.productId, proposal.name, monthKey));
+    if (befores.length === 0) return;
+    undoToken.current += 1;
+    setUndoEntry(createBatchUndo(undoToken.current, befores, buildBatchMessage(befores.length)));
   };
   const undoLastGesture = () => {
     if (!undoEntry) return;
-    state.restoreRatioProduct(undoEntry.before);
+    state.restoreRatioProducts(undoEntry.befores);
     setUndoEntry(null);
   };
 
@@ -344,6 +356,7 @@ const RatiosPage: React.FC<RatiosPageProps> = ({
           monthLabel={monthName}
           canEdit={canEdit}
           onConfirmAlias={(productId, importName) => runCardGesture(productId, 'alias', () => state.addRatioAlias(productId, importName, monthKey), importName)}
+          onConfirmBatch={runBatchConfirm}
           onNoMovement={(productId) => runCardGesture(productId, 'noMovement', () => state.markRatioProductNoMovement(productId, monthKey))}
           onSetDivisor={(productId, divisor) => runCardGesture(productId, 'divisor', () => state.setRatioProductDivisor(productId, divisor, monthKey))}
           onOpenProduct={setOpenProductId}
