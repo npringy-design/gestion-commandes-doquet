@@ -360,6 +360,25 @@ export const reconcileRatioProducts = <P extends ReconcilableProduct>(
   return products.map((product) => updates.get(product.id) ?? product);
 };
 
+// Affichage en LECTURE SEULE : rapproche en mémoire, sans rien écrire, les produits qui n'ont pas
+// encore de statut pour le mois de chaque fournisseur. Les produits d'entrée ne sont jamais modifiés
+// (même liste si rien ne change). L'écriture n'a lieu qu'à l'import ou sur un geste de l'utilisateur.
+export const reconcileProductsForDisplay = <P extends ReconcilableProduct>(
+  products: P[],
+  targets: { supplierId: string; month: string }[],
+  csvByMonth: Record<string, string>,
+  isProductOpen: (product: P, month: string) => boolean,
+): P[] => targets.reduce((current, { supplierId, month }) => {
+  if (!csvByMonth[month]) return current;
+  return reconcileRatioProducts(current, {
+    month,
+    csvByMonth,
+    supplierId,
+    onlyMissing: true,
+    isProductOpen: (product) => isProductOpen(product, month),
+  });
+}, products);
+
 // « C'est celui-ci » / « Autre » : ajoute l'alias choisi et valide la liaison.
 export const confirmRatioAlias = <P extends ReconcilableProduct>(
   product: P,

@@ -16,7 +16,7 @@ import RatiosReviewPanel, { type RatioReviewItem } from '../components/RatiosRev
 import InventoryImportSettingsPanel from '../components/InventoryImportSettingsPanel';
 import { getImportedValueForProduct, hasAliasInImport, inspectInventoryCsv, readImportRows } from '../utils/csvHelpers';
 import { cleanImportName, getAliasKeys, getNameGrammage, parseAliases } from '../utils/ratioImportNames';
-import { getImportCandidates, getRatioImportLink } from '../utils/ratioImportMatching';
+import { getImportCandidates, getRatioImportLink, reconcileProductsForDisplay } from '../utils/ratioImportMatching';
 import { sortVisibleItemsAlphabetically } from '../utils/productOrder';
 import { getOrderTemplateSupplierOptions } from '../utils/orderTemplateCatalog';
 
@@ -457,9 +457,31 @@ const RatiosPage: React.FC<RatiosPageProps> = ({
     if (safeRatioTab !== ratioTab) setRatioTab(safeRatioTab);
   }, [ratioTab, safeRatioTab, setRatioTab]);
 
+  // Affichage en lecture seule : le rapprochement des produits sans statut est calculé en mémoire.
+  // Rien ne s'écrit en ouvrant la page, en changeant de mois ou de fournisseur.
+  const supplierMonthTargets = supplierTabs.map(tab => ({
+    supplierId: tab.id,
+    month: String(state.getRatioWorkMonthForSupplier(tab.id)),
+  }));
+  const supplierMonthTargetsKey = supplierMonthTargets.map(target => `${target.supplierId}:${target.month}`).join('|');
+  const viewProducts = React.useMemo(
+    () => reconcileProductsForDisplay(
+      products,
+      supplierMonthTargetsKey
+        ? supplierMonthTargetsKey.split('|').map(entry => {
+          const [supplierId, month] = entry.split(':');
+          return { supplierId, month };
+        })
+        : [],
+      state.detailedInventory,
+      (product, month) => !state.isRatioProductMonthFrozen(product.id, String(product.supplierId || 'doquet'), month),
+    ),
+    [products, state.detailedInventory, state.isRatioProductMonthFrozen, supplierMonthTargetsKey],
+  );
+
   const supplierRatioProducts = React.useMemo(() => {
-    return products.filter(p => p.supplierId === safeRatioTab);
-  }, [products, safeRatioTab]);
+    return viewProducts.filter(p => p.supplierId === safeRatioTab);
+  }, [viewProducts, safeRatioTab]);
 
   const availableImportNames = React.useMemo(
     () => Array.from(state.getAvailableImportNamesForSupplier(safeRatioTab)),
@@ -470,19 +492,6 @@ const RatiosPage: React.FC<RatiosPageProps> = ({
   const workMonthKey = String(state.getRatioWorkMonthForSupplier(safeRatioTab));
   const [displayMonthKey, setDisplayMonthKey] = React.useState<string>(workMonthKey);
   const workMonthCsv = state.detailedInventory[workMonthKey];
-
-  // Premier affichage : rapproche le mois de travail s'il n'a jamais été traité.
-  // Le statut par produit sert de marqueur, donc rien n'est relancé à chaque affichage.
-  // Tous les fournisseurs du site sont traités, chacun sur son propre mois de travail.
-  const supplierTabIds = supplierTabs.map(tab => tab.id).join('|');
-  React.useEffect(() => {
-    if (!canEdit || !state.supabaseLoaded) return;
-    supplierTabIds.split('|').filter(Boolean).forEach((supplierId) => {
-      const month = String(state.getRatioWorkMonthForSupplier(supplierId));
-      if (!state.detailedInventory[month]) return;
-      state.reconcileRatioMonth(month, { supplierId, onlyMissing: true });
-    });
-  }, [canEdit, state.detailedInventory, state.getRatioWorkMonthForSupplier, state.reconcileRatioMonth, state.supabaseLoaded, supplierTabIds]);
 
   const reviewItems = React.useMemo<RatioReviewItem[]>(() => {
     if (!workMonthCsv) return [];
@@ -499,7 +508,7 @@ const RatiosPage: React.FC<RatiosPageProps> = ({
       }
       if (link?.status !== 'toConfirm' || hasAliasInImport(workMonthCsv, product.searchName)) return [];
 
-      const found = getImportCandidates(product, workMonthKey, products, state.detailedInventory);
+      const found = getImportCandidates(product, workMonthKey, viewProducts, state.detailedInventory);
       return [{
         kind: 'link',
         productId: product.id,
@@ -515,7 +524,7 @@ const RatiosPage: React.FC<RatiosPageProps> = ({
         ],
       }];
     });
-  }, [products, safeRatioTab, state.detailedInventory, state.isRatioProductMonthFrozen, supplierRatioProducts, workMonthCsv, workMonthKey]);
+  }, [safeRatioTab, state.detailedInventory, state.isRatioProductMonthFrozen, supplierRatioProducts, viewProducts, workMonthCsv, workMonthKey]);
 
   const reviewOrphanNames = React.useMemo(() => {
     const claimed = new Set<string>();
