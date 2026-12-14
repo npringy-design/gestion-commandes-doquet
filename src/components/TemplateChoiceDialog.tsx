@@ -2,7 +2,8 @@ import React from 'react';
 
 export interface TemplateChoiceAction {
   label: string;
-  variant: 'danger' | 'neutral' | 'cancel';
+  // primary : option sûre, mise en avant ; dangerOutline : option définitive, secondaire, rouge contour.
+  variant: 'primary' | 'dangerOutline' | 'cancel';
   onClick: () => void;
 }
 
@@ -14,8 +15,8 @@ interface TemplateChoiceDialogProps {
 }
 
 const variantClass: Record<TemplateChoiceAction['variant'], string> = {
-  danger: 'border-[#8B431C] bg-[#B85B2B] text-white hover:bg-[#A85F2A]',
-  neutral: 'border-[#D8AE77] bg-[#FFFDF8] text-[#6A432D] hover:bg-white',
+  primary: 'border-[#2F1D14] bg-[#2F1D14] text-[#FFF7EA] hover:bg-[#4A2C1D]',
+  dangerOutline: 'border-[#B5412D] bg-white text-[#B5412D] hover:bg-[#FDECE6]',
   cancel: 'border-[#D0B08D] bg-white text-[#6C3C2B]',
 };
 

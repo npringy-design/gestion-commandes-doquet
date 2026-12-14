@@ -1038,17 +1038,17 @@ const OrderTemplatePage: React.FC<OrderTemplatePageProps> = ({
                 <>
                   <button
                     type="button"
-                    onClick={handleCreateProducts}
-                    className="rounded-lg border-2 border-[#8B431C] bg-white px-3 py-2 text-xs font-black text-[#8B431C] hover:bg-[#FFF7EA]"
+                    onClick={restoreCatalogProductsInTemplate}
+                    className="rounded-lg border-2 border-[#2F1D14] bg-[#2F1D14] px-3 py-2 text-xs font-black text-[#FFF7EA] hover:bg-[#4A2C1D]"
                   >
-                    Les retirer de Calcul vente ratio
+                    Les garder et les remettre dans la trame
                   </button>
                   <button
                     type="button"
-                    onClick={restoreCatalogProductsInTemplate}
-                    className="rounded-lg border-2 border-[#D8AE77] bg-white px-3 py-2 text-xs font-black text-[#6A432D] hover:bg-[#FFF7EA]"
+                    onClick={handleCreateProducts}
+                    className="rounded-lg border-2 border-[#B5412D] bg-white px-3 py-2 text-xs font-black text-[#B5412D] hover:bg-[#FDECE6]"
                   >
-                    Les garder et les remettre dans la trame
+                    Les retirer de Calcul vente ratio
                   </button>
                 </>
               ) : null}
@@ -1197,8 +1197,8 @@ const OrderTemplatePage: React.FC<OrderTemplatePageProps> = ({
           message="Des produits de ce fournisseur existent dans Calcul vente ratio, avec leurs ratios et leur historique. Faut-il les supprimer aussi (définitif) ou les garder ?"
           onClose={() => setChoicePrompt(null)}
           actions={[
-            { label: 'Vider la trame ET Calcul vente ratio (définitif)', variant: 'danger', onClick: () => { setChoicePrompt(null); performClear(true); } },
-            { label: 'Vider seulement la trame, garder Calcul vente ratio', variant: 'neutral', onClick: () => { setChoicePrompt(null); performClear(false); } },
+            { label: 'Vider seulement la trame, garder Calcul vente ratio', variant: 'primary', onClick: () => { setChoicePrompt(null); performClear(false); } },
+            { label: 'Vider la trame ET Calcul vente ratio (définitif)', variant: 'dangerOutline', onClick: () => { setChoicePrompt(null); performClear(true); } },
             { label: 'Annuler', variant: 'cancel', onClick: () => setChoicePrompt(null) },
           ]}
         />
@@ -1210,18 +1210,18 @@ const OrderTemplatePage: React.FC<OrderTemplatePageProps> = ({
           onClose={() => setChoicePrompt(null)}
           actions={[
             {
+              label: 'Supprimer seulement la ligne, garder le produit',
+              variant: 'primary',
+              onClick: () => { const prompt = choicePrompt; setChoicePrompt(null); performDeleteRow(prompt.rowId); },
+            },
+            {
               label: 'Supprimer la ligne ET le produit de Calcul vente ratio (définitif)',
-              variant: 'danger',
+              variant: 'dangerOutline',
               onClick: () => {
                 const prompt = choicePrompt;
                 setChoicePrompt(null);
                 performDeleteRow(prompt.rowId, products.find((product) => product.id === prompt.productId));
               },
-            },
-            {
-              label: 'Supprimer seulement la ligne, garder le produit',
-              variant: 'neutral',
-              onClick: () => { const prompt = choicePrompt; setChoicePrompt(null); performDeleteRow(prompt.rowId); },
             },
             { label: 'Annuler', variant: 'cancel', onClick: () => setChoicePrompt(null) },
           ]}

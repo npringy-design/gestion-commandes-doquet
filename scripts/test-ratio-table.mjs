@@ -198,6 +198,17 @@ try {
   assert.match(table, /md:grid-cols-\[132px_minmax\(0,1\.3fr\)_minmax\(0,1fr\)_minmax\(0,160px\)_64px\]/, 'tableau : colonnes en grille qui se réduisent');
   assert.doesNotMatch(table, /w-\[(?:170|70)px\]/, 'plus de colonnes à largeur fixe qui débordent');
 
+  // Fenêtres de choix de la trame : l'option sûre est mise en avant, l'option définitive est secondaire (rouge contour).
+  const templatePage = read('src', 'pages', 'OrderTemplatePage.tsx');
+  const choiceDialog = read('src', 'components', 'TemplateChoiceDialog.tsx');
+  assert.match(choiceDialog, /primary: [^\n]*bg-\[#2F1D14\]/);
+  assert.match(choiceDialog, /dangerOutline: [^\n]*border-\[#B5412D\] bg-white/);
+  assert.doesNotMatch(choiceDialog, /danger:|neutral:/, 'plus de bouton définitif plein');
+  assert.match(templatePage, /Vider seulement la trame, garder Calcul vente ratio', variant: 'primary'[\s\S]*?Vider la trame ET Calcul vente ratio \(définitif\)', variant: 'dangerOutline'/);
+  assert.match(templatePage, /label: 'Supprimer seulement la ligne, garder le produit',\s*variant: 'primary'[\s\S]*?label: 'Supprimer la ligne ET le produit de Calcul vente ratio \(définitif\)',\s*variant: 'dangerOutline'/);
+  assert.match(templatePage, /border-\[#2F1D14\] bg-\[#2F1D14\][^"]*"\s*>\s*Les garder et les remettre dans la trame[\s\S]*?Les retirer de Calcul vente ratio/, 'option sûre avant l’option définitive');
+  assert.match(templatePage, /border-\[#B5412D\] bg-white[^"]*"\s*>\s*Les retirer de Calcul vente ratio/, '« Les retirer » : rouge contour');
+
   console.log('Tableau OK : une ligne par produit, À vérifier = badge, recherche/filtre sans écriture, même panneau depuis cartes et lignes.');
 } finally {
   rmSync(tempDir, { recursive: true, force: true });
