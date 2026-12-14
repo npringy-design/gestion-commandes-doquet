@@ -4,6 +4,7 @@ import { canAccessAdminDashboard, canAccessDailyForecast, canAccessRatiosPage, c
 import type { View } from '../constants';
 import type { AppState } from '../hooks/useAppState';
 import AppNavTile from './AppNavTile';
+import { getPhoneLockTitle, isPhoneWidth, PHONE_LOCK_MEDIA_QUERY } from '../utils/phoneLock';
 
 import HomePage from '../pages/HomePage';
 import SuppliersPage from '../pages/SuppliersPage';
@@ -54,9 +55,9 @@ const AppRouter: React.FC<AppRouterProps> = ({
   const { activeSiteId, profile } = useAuth();
   const isAuBureauTheme = activeSiteId === 'au_bureau_montevrain';
 
-  const [isMobile, setIsMobile] = React.useState(false);
+  const [isMobile, setIsMobile] = React.useState(isPhoneWidth);
   React.useEffect(() => {
-    const check = () => setIsMobile(window.matchMedia('(max-width: 1023px)').matches);
+    const check = () => setIsMobile(window.matchMedia(PHONE_LOCK_MEDIA_QUERY).matches);
     check();
     window.addEventListener('resize', check);
     return () => window.removeEventListener('resize', check);
@@ -297,6 +298,10 @@ const AppRouter: React.FC<AppRouterProps> = ({
     </div>
   );
 
+  // Un seul verrou pour Paramètres et les pages qui en dépendent (y compris au rechargement).
+  const phoneLockTitle = getPhoneLockTitle(view);
+  if (isMobile && phoneLockTitle) return renderWithShell(<MobileBlocked title={phoneLockTitle} />);
+
   if (view === 'home') return renderWithShell(<HomePage setView={setView} />);
 
   if (view === 'admin_dashboard') {
@@ -318,8 +323,6 @@ const AppRouter: React.FC<AppRouterProps> = ({
       'Chargement de l’analyse CM…'
     );
   }
-
-  if (view === 'stats' && isMobile) return renderWithShell(<MobileBlocked title="Paramètres" />);
 
   if (view === 'stats') {
     if (!canAccessStatsPage(profile)) {
@@ -352,8 +355,6 @@ const AppRouter: React.FC<AppRouterProps> = ({
       'Chargement des paramètres…'
     );
   }
-
-  if (view === 'order_template' && isMobile) return renderWithShell(<MobileBlocked title="Trame commande" />);
 
   if (view === 'order_template') {
     if (!canAccessRatiosPage(profile)) {
@@ -415,8 +416,6 @@ const AppRouter: React.FC<AppRouterProps> = ({
     );
   }
 
-  if (view === 'prep_ratios' && isMobile) return renderWithShell(<MobileBlocked title="Calcul prod ratio" />);
-
   if (view === 'prep_ratios') {
     if (!canAccessRatiosPage(profile)) {
       return renderWithShell(<AccessDenied message="Cette section est réservée aux rôles autorisés pour ce module." />);
@@ -462,10 +461,6 @@ const AppRouter: React.FC<AppRouterProps> = ({
       />,
       'Chargement de la feuille taux de prise…'
     );
-  }
-
-  if (view === 'supplier_settings' && isMobile) {
-    return renderWithShell(<MobileBlocked title="Paramètres fournisseurs" />);
   }
 
   if (view === 'supplier_settings') {
