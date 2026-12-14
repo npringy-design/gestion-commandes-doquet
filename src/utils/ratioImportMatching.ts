@@ -9,6 +9,7 @@ import type { RatioImportLink, RatioImportLinkStatus } from '../types';
 import { readImportRows, type ImportRow } from './csvHelpers';
 import {
   addAlias,
+  buildImportVocabulary,
   cleanImportName,
   compareImportNames,
   getAliasKeys,
@@ -175,6 +176,7 @@ const computeCandidates = (
   const same: string[] = [];
   const near: string[] = [];
   const scored: { name: string; score: number }[] = [];
+  const importVocabulary = buildImportVocabulary(rows.map((row) => row.name));
   // Rejetés uniquement à cause d'un grammage différent : proposés s'ils sont les seuls.
   const grammageOnly: string[] = [];
 
@@ -190,12 +192,12 @@ const computeCandidates = (
       seen.add(row.key);
       near.push(row.name);
     } else {
-      const score = Math.max(0, ...aliases.map((alias) => getNameSimilarity(alias, row.name, { relaxed: true })));
+      const score = Math.max(0, ...aliases.map((alias) => getNameSimilarity(alias, row.name, { importVocabulary })));
       if (score > 0) {
         seen.add(row.key);
         scored.push({ name: row.name, score });
       } else if (aliases.some((alias) => (
-        getNameSimilarity(alias, row.name, { relaxed: true, ignoreGrammage: true }) > 0
+        getNameSimilarity(alias, row.name, { importVocabulary, ignoreGrammage: true }) > 0
       ))) {
         grammageOnly.push(row.name);
       }

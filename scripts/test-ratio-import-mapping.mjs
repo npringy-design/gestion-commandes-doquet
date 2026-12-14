@@ -464,38 +464,50 @@ try {
   assert.equal(ratioValue(unknownColumns, 'Steak'), 12, 'Le choix mémorisé est appliqué');
   columns.setActiveInventoryColumnChoices({});
 
-  // --- Noms proches : mots de forme et marque hors seuil, candidat unique à grammage différent ---
+  // --- Noms proches : seuls comptent les mots du produit présents dans l'import ---
   const creme = 'Crème fraîche brique 100 cl BOURG- FLEURI';
   const cremeImport = 'Crème fraîche épaisse 30%';
-  assert.equal(names.getNameSimilarity(creme, cremeImport), 0, 'Sans le repli relaxé, le calcul strict est inchangé');
-  assert.ok(names.getNameSimilarity(creme, cremeImport, { relaxed: true }) > 0, 'Brique et marque ne comptent plus dans le seuil');
+  const vocabulary = names.buildImportVocabulary([cremeImport, 'Reblochon de savoie lait cru AOP 45% 450g', 'Sirop menthe 1 L']);
+  assert.equal(names.getNameSimilarity(creme, cremeImport), 0, 'Sans repli, le calcul strict est inchangé');
   assert.ok(
-    names.getNameSimilarity('Crème fraîche 30% brique 1 L', 'Crème fraîche 30%', { relaxed: true })
-      >= names.getNameSimilarity('Crème fraîche 30% brique 1 L', 'Crème fraîche 30%'),
-    'Le repli ne dégrade jamais une proposition du calcul strict',
+    names.getNameSimilarity(creme, cremeImport, { importVocabulary: vocabulary }) > 0,
+    'Des mots absents de tout l’import (marque, forme) ne pénalisent plus le score',
   );
   assert.equal(
-    names.getNameSimilarity('Crème fraîche brique 100 cl BOURG- FLEURI', 'Crème fraîche épaisse 30% 25cl', { relaxed: true }),
+    names.getNameSimilarity(creme, 'Crème fraîche épaisse 30% 25cl', { importVocabulary: vocabulary }),
     0,
     'Un grammage différent reste éliminatoire (25 cl ≠ 100 cl)',
   );
   assert.equal(
-    names.getNameSimilarity('Sirop menthe 1 L', 'Crème fraîche 30%', { relaxed: true }),
+    names.getNameSimilarity('Sirop menthe 1 L', 'Crème fraîche 30%', { importVocabulary: vocabulary }),
     0,
     'Des produits sans mot commun ne sont jamais proposés',
   );
-  assert.doesNotMatch(
-    readFileSync(join(root, 'src', 'utils', 'ratioImportNames.ts'), 'utf8'),
-    /'brique'|'plaque'|'mini'/,
-    'Les mots de forme vivent dans src/config/columnKeywords.ts, pas en dur',
+  assert.equal(
+    names.getNameSimilarity('Fromage rare MARQUEX', 'Crème fraîche 30%', { importVocabulary: names.buildImportVocabulary(['Crème fraîche 30%']) }),
+    0,
+    'Un produit réduit à un seul mot restant ne ressemble pas à n’importe quel libellé (2 mots partagés minimum)',
   );
-  assert.match(readFileSync(join(root, 'src', 'config', 'columnKeywords.ts'), 'utf8'), /formWords:[\s\S]*'brique'[\s\S]*'plaque'[\s\S]*'mini'/);
+  assert.ok(
+    names.getNameSimilarity('Crème fraîche 30% brique 1 L', 'Crème fraîche 30%', { importVocabulary: vocabulary })
+      >= names.getNameSimilarity('Crème fraîche 30% brique 1 L', 'Crème fraîche 30%'),
+    'Le repli ne dégrade jamais une proposition du calcul strict',
+  );
+  const ratioNamesSource = readFileSync(join(root, 'src', 'utils', 'ratioImportNames.ts'), 'utf8');
+  assert.doesNotMatch(ratioNamesSource, /FORM_WORDS|formWords|NAME_MATCHING_KEYWORDS/, 'Aucune liste de mots de forme ni de marques');
+  assert.doesNotMatch(readFileSync(join(root, 'src', 'config', 'columnKeywords.ts'), 'utf8'), /formWords/);
 
   const fromageCsv = [
     'Produit;Conso Théorique Qté;Destination de Stock',
     'Reblochon de savoie lait cru AOP 45% 450g;4;BOF',
     'Parmesan rape (Parmigiano Reggiano);1;BOF',
     'Crème fraîche épaisse 30%;5;BOF',
+    // Les mots « fromage », « mini », « france », « frais » existent ailleurs dans un vrai import :
+    // ils ne sont donc pas écartés du seuil, et seul « reblochon » reste un mot fort.
+    'Fromage blanc nature 1 kg;2;BOF',
+    'Mini burger pain 40g;3;BOF',
+    'Poulet France label rouge;3;BOF',
+    'Produits frais divers;1;BOF',
   ].join('\n');
   const formeProducts = [
     makeProduct('rebl', 'Fromage reblochon 45% mini pièce 500 g FRANCE FRAIS', { ratioImportLinks: { jan: { status: 'toConfirm' } } }),
