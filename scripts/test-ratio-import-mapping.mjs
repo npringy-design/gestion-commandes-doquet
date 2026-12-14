@@ -420,8 +420,10 @@ try {
 
   // --- Garde-fous de la page : deux états seulement (Prêt / À vérifier) ---
   assert.doesNotMatch(ratioPageSource, /type LinkState/, 'Plus d’état de liaison à trois couleurs : deux états seulement');
-  assert.match(ratioPageSource, /getRatioRowState\(product, month, isLegacyFrozen\(product\)\)/, 'L’état d’une ligne vient de la règle Prêt');
-  assert.match(ratioPageSource, /label: 'Prêt'[\s\S]*?label: 'À vérifier'[\s\S]*?label: 'Figé \(ancien\)'/);
+  const tableSource = readFileSync(join(root, 'src', 'components', 'RatiosTable.tsx'), 'utf8');
+  assert.match(ratioPageSource, /getRatioRowState\(openProduct, monthKey, isLegacyFrozen\(openProduct\)\)/, 'L’état du panneau vient de la règle Prêt');
+  assert.match(ratioPageSource, /buildTableRows\(\{[\s\S]*?isLegacyFrozen,/, 'Les lignes du tableau viennent du modèle (règle Prêt)');
+  assert.match(tableSource, /label: 'Prêt'[\s\S]*?label: 'À vérifier'[\s\S]*?label: 'Figé \(ancien\)'/);
   assert.equal(
     (ratioPageSource.match(/getImportedValueForProduct\(/g) ?? []).length,
     (ratioPageSource.match(/approximateFallback: false/g) ?? []).length,

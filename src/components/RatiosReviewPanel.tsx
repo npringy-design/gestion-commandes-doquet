@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import RatiosMappingPopover from './RatiosMappingPopover';
+import RatioDivisorEditor from './RatioDivisorEditor';
 import type { ReviewCandidate, ReviewCard } from '../utils/ratioPageModel';
 
 // Bloc « À vérifier » : une carte par produit non Prêt du mois et du fournisseur choisis.
@@ -14,6 +15,7 @@ interface RatiosReviewPanelProps {
   onConfirmAlias: (productId: string, importName: string) => void;
   onNoMovement: (productId: string) => void;
   onSetDivisor: (productId: string, divisor: number) => void;
+  onOpenProduct: (productId: string) => void;
 }
 
 const actionButtonClass =
@@ -33,44 +35,6 @@ const CANDIDATE_TAGS: Record<NonNullable<ReviewCandidate['tag']>, string> = {
   lastMonth: 'Mois précédent',
 };
 
-const DivisorEditor: React.FC<{
-  disabled: boolean;
-  unitLabel: string;
-  importUnit: string;
-  productUnit: string;
-  initialValue?: number;
-  onSubmit: (divisor: number) => void;
-}> = ({ disabled, unitLabel, importUnit, productUnit, initialValue, onSubmit }) => {
-  const [draft, setDraft] = useState(initialValue !== undefined ? String(initialValue).replace('.', ',') : '');
-  const parsed = Number(draft.replace(',', '.'));
-  const isValid = draft.trim() !== '' && Number.isFinite(parsed) && parsed > 0;
-
-  return (
-    <div className="flex flex-wrap items-center gap-2">
-      <span className="text-xs font-black text-[#6A432D]">1 {productUnit || 'unité du produit'} =</span>
-      <input
-        type="text"
-        inputMode="decimal"
-        value={draft}
-        placeholder="Ex : 1,818"
-        aria-label={unitLabel}
-        onChange={(event) => setDraft(event.target.value)}
-        disabled={disabled}
-        className="min-h-[44px] w-32 rounded-xl border border-[#E2C39B] bg-[#FFFDF8] px-3 py-2 text-xs font-black text-[#6A432D] outline-none focus:border-[#C86F24]"
-      />
-      <span className="text-xs font-black text-[#6A432D]">{importUnit || 'unité du fichier'}</span>
-      <button
-        type="button"
-        disabled={disabled || !isValid}
-        onClick={() => onSubmit(parsed)}
-        className={actionButtonClass}
-      >
-        Valider la conversion
-      </button>
-    </div>
-  );
-};
-
 const RatiosReviewPanel: React.FC<RatiosReviewPanelProps> = ({
   cards,
   orphanNames,
@@ -79,6 +43,7 @@ const RatiosReviewPanel: React.FC<RatiosReviewPanelProps> = ({
   onConfirmAlias,
   onNoMovement,
   onSetDivisor,
+  onOpenProduct,
 }) => {
   const [otherOpenFor, setOtherOpenFor] = useState<{ productId: string; rect: DOMRect } | null>(null);
   const [showAll, setShowAll] = useState(false);
@@ -146,6 +111,16 @@ const RatiosReviewPanel: React.FC<RatiosReviewPanelProps> = ({
               )}
               <p className="mt-1 text-[11px] font-black uppercase tracking-[0.08em] text-[#A85F2A]">{CARD_TITLES[card.kind]}</p>
             </div>
+            <div className="mt-1">
+              <button
+                type="button"
+                onClick={() => onOpenProduct(card.productId)}
+                aria-label={`Voir le détail de ${card.productName}`}
+                className="min-h-[44px] rounded-xl px-1 text-[11px] font-black uppercase tracking-[0.08em] text-[#A85F2A] underline underline-offset-2"
+              >
+                Voir le détail
+              </button>
+            </div>
 
             {card.kind === 'autoRename' && card.systemName && (
               <div className="mt-2 rounded-xl bg-[#F4ECDD] px-3 py-2 text-xs font-bold text-[#6C3C2B]">
@@ -159,7 +134,7 @@ const RatiosReviewPanel: React.FC<RatiosReviewPanelProps> = ({
                 <p className="mb-1 text-[11px] font-bold text-[#6A432D]">
                   Conversion d'unité : une unité du produit vaut combien d'unités du fichier ? Saisissez ou confirmez la valeur.
                 </p>
-                <DivisorEditor
+                <RatioDivisorEditor
                   disabled={!canEdit}
                   unitLabel={card.unitLabel}
                   importUnit={card.importUnit}

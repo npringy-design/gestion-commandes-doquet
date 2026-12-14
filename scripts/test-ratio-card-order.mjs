@@ -57,7 +57,8 @@ try {
   });
 
   // Vocabulaire visible : aucun des anciens termes techniques à l'écran.
-  const visibleStrings = [pageSource, readFileSync(join(process.cwd(), 'src', 'components', 'RatiosReviewPanel.tsx'), 'utf8')]
+  const componentSource = (name) => readFileSync(join(process.cwd(), 'src', 'components', name), 'utf8');
+  const visibleStrings = [pageSource, ...['RatiosReviewPanel.tsx', 'RatiosTable.tsx', 'RatioProductPanel.tsx', 'RatioDivisorEditor.tsx'].map(componentSource)]
     .flatMap(text => [...text.matchAll(/(?<!=)>\s*([^<>{}=;]+?)\s*</g)].map(match => match[1])
       .concat([...text.matchAll(/(?:placeholder|title|aria-label)="([^"]+)"/g)].map(match => match[1])));
   visibleStrings.forEach((text) => {
@@ -74,7 +75,7 @@ try {
   assert.match(panelSource, /Déjà relié à \{candidate\.claimedBy\}/, 'Nom déjà relié : mention affichée');
   assert.match(panelSource, /card\.kind === 'systemNoMovement' && card\.candidates\.length === 0/, '« Pas vendu ce mois » n’est premier que sans proposition');
   ['C\'est celui-ci', 'Autre', 'Pas vendu ce mois', 'Valider la conversion'].forEach((label) => {
-    assert.ok(panelSource.includes(label), `Bouton « ${label} »`);
+    assert.ok((panelSource + componentSource('RatioDivisorEditor.tsx')).includes(label), `Bouton « ${label} »`);
   });
   // Boutons et champs de 44 px minimum dans le bloc.
   const classNames = [...panelSource.matchAll(/(?:className|Class)=?\s*[:=]?\s*[`'"]([^`'"]*(?:min-h|<button)[^`'"]*)[`'"]/g)].map(match => match[1]);

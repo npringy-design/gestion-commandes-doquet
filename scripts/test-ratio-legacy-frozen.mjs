@@ -106,13 +106,17 @@ try {
 
   // 4. Écran : « Figé (ancien) » et « Défiger » n'existent que pour ces produits ; aucune tuile fournisseur.
   const page = readFileSync(join(root, 'src', 'pages', 'RatiosPage.tsx'), 'utf8');
-  assert.equal((page.match(/Défiger/g) ?? []).length, 1, 'le mot Défiger : un seul bouton dans la page');
+  const panel = readFileSync(join(root, 'src', 'components', 'RatioProductPanel.tsx'), 'utf8');
+  const table = readFileSync(join(root, 'src', 'components', 'RatiosTable.tsx'), 'utf8');
+  assert.equal((panel.match(/Défiger/g) ?? []).length, 1, 'le mot Défiger : un seul bouton, dans le panneau de détail');
+  assert.equal((page.match(/Défiger/g) ?? []).length, 0);
   assert.match(
-    page,
-    /rowState === 'legacyFrozen' && canEdit && \(\s*<button[\s\S]*?toggleProductValidateMonth\(p\.id, month\)[\s\S]*?Défiger\s*<\/button>/,
-    'le bouton Défiger n’apparaît que sur un produit figé et agit sur ce seul produit',
+    panel,
+    /rowState === 'legacyFrozen' && canEdit && \(\s*<button[\s\S]*?onClick=\{onUnfreeze\}[\s\S]*?Défiger\s*<\/button>/,
+    'le bouton Défiger n’apparaît que sur un produit figé',
   );
-  assert.match(page, /label: 'Figé \(ancien\)'/);
+  assert.match(page, /onUnfreeze=\{\(\) => state\.toggleProductValidateMonth\(openProduct\.id, monthKey\)\}/, 'et agit sur ce seul produit');
+  assert.match(table, /label: 'Figé \(ancien\)'/);
   assert.doesNotMatch(page, /toggleValidateMonth|Refiger|Figer/, 'aucune tuile ne fige ou défige un fournisseur entier');
 
   console.log('Anciens mois figés OK : protégés, jamais recalculés par un réimport, Défiger par produit uniquement.');

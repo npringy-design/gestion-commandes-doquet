@@ -8,23 +8,26 @@
 import React from 'react';
 import { MONTHS_ORDER, MONTH_KEY_TO_NAME, SupplierId } from '../constants';
 import { SupplierConfig } from '../types';
-import RatiosMappingPopover from '../components/RatiosMappingPopover';
+import RatiosTable from '../components/RatiosTable';
+import RatioProductPanel, { type RatioSalesMonth } from '../components/RatioProductPanel';
 import AppNavTile from '../components/AppNavTile';
 import { useAppState } from '../hooks/useAppState';
 import { useAuth } from '../auth/AuthProvider';
 import { canEditRatios } from '../lib/permissions';
+import { isRatioLinkReady } from '../utils/ratioReadiness';
 import RatiosReviewPanel from '../components/RatiosReviewPanel';
 import InventoryImportSettingsPanel from '../components/InventoryImportSettingsPanel';
 import { inspectInventoryCsv, readImportRows } from '../utils/csvHelpers';
-import { cleanImportName, getAliasKeys, parseAliases } from '../utils/ratioImportNames';
+import { cleanImportName, getAliasKeys } from '../utils/ratioImportNames';
 import { reconcileProductsForDisplay } from '../utils/ratioImportMatching';
 import { getOrderTemplateSupplierOptions } from '../utils/orderTemplateCatalog';
 import {
   buildReviewCards,
+  buildTableRows,
   countRatioStates,
   getRatioRowState,
   getUnitConversionLabel,
-  type RatioRowState,
+  getUnitConversionParts,
 } from '../utils/ratioPageModel';
 
 type AppState = ReturnType<typeof useAppState>;
@@ -44,234 +47,10 @@ const hasFrozenMonthData = (product: RatioViewProduct, month: string) => {
   return !!snapshots?.[month] || Number(product.salesHistory?.[month] || 0) > 0;
 };
 
-const ROW_STATE_BADGE: Record<RatioRowState, { label: string; className: string }> = {
-  ready: { label: 'Prêt', className: 'border-[#6D8F4E] bg-[#E4F0DA] text-[#2F6B38]' },
-  toReview: { label: 'À vérifier', className: 'border-[#D4922F] bg-[#FDF3E1] text-[#A05A28]' },
-  legacyFrozen: { label: 'Figé (ancien)', className: 'border-[#B8AEA2] bg-[#EFE9E0] text-[#5E5247]' },
-};
-
 const formatWhole = (value: unknown) => {
   const numeric = Number(value || 0);
   if (!Number.isFinite(numeric) || numeric <= 0) return '–';
   return Math.ceil(numeric).toLocaleString('fr-FR');
-};
-
-const onEnterBlur: React.KeyboardEventHandler<HTMLInputElement> = (event) => {
-  if (event.key === 'Enter') {
-    event.preventDefault();
-    event.currentTarget.blur();
-  }
-};
-
-const buttonClass =
-  'min-h-[44px] rounded-xl border border-[#D8AE77] bg-[#FFFDF8] px-3 py-2 text-xs font-black uppercase tracking-[0.08em] text-[#6A432D] transition hover:bg-white disabled:opacity-50';
-
-interface ProductRowProps {
-  product: RatioViewProduct;
-  state: AppState;
-  canEdit: boolean;
-  month: string;
-  monthCsv: string | undefined;
-  rowState: RatioRowState;
-  offTemplate: boolean;
-  importNamesToLink: string[];
-}
-
-const ProductRow: React.FC<ProductRowProps> = ({
-  product: p,
-  state,
-  canEdit,
-  month,
-  monthCsv,
-  rowState,
-  offTemplate,
-  importNamesToLink,
-}) => {
-  const [expanded, setExpanded] = React.useState(false);
-  const [mappingRect, setMappingRect] = React.useState<DOMRect | null>(null);
-  const [confirmDelete, setConfirmDelete] = React.useState(false);
-  const mappingButtonRef = React.useRef<HTMLButtonElement | null>(null);
-
-  const stats = state.getProductStats(p);
-  const monthValue = stats.mS[month]?.value ?? 0;
-  const aliases = parseAliases(p.searchName);
-  const badge = ROW_STATE_BADGE[rowState];
-  const editable = canEdit && rowState !== 'legacyFrozen';
-  const unitLabel = getUnitConversionLabel(monthCsv, p);
-
-  return (
-    <li className="rounded-2xl border border-[#D8CAB8] bg-[#FFFDF8] shadow-[0_6px_16px_rgba(66,42,24,0.06)]">
-      <div className="flex flex-wrap items-center gap-3 p-3">
-        <span className={`inline-flex min-h-[32px] w-[132px] shrink-0 items-center justify-center rounded-full border px-3 text-[11px] font-black uppercase tracking-[0.06em] ${badge.className}`}>
-          {monthCsv || rowState === 'legacyFrozen' ? badge.label : 'Pas d\'inventaire'}
-        </span>
-        <div className="min-w-0 flex-1 basis-[220px]">
-          <p className="truncate text-sm font-black text-[#2F1D14]">{p.name}</p>
-          <p className="truncate text-[11px] font-semibold italic text-[#8B6B54]">
-            {aliases.length > 0 ? aliases.join(' · ') : 'Aucun nom dans l\'import'}
-          </p>
-        </div>
-        <div className="w-[90px] shrink-0 text-center">
-          <p className="text-[9px] font-black uppercase tracking-[0.12em] text-[#A85F2A]">Ventes</p>
-          <p className="text-sm font-black text-[#2F1D14]">{monthCsv || rowState === 'legacyFrozen' ? formatWhole(monthValue) : '–'}</p>
-        </div>
-        <div className="w-[90px] shrink-0 text-center">
-          <p className="text-[9px] font-black uppercase tracking-[0.12em] text-[#A85F2A]">Ratio moyen</p>
-          <p className="text-sm font-black text-[#2F1D14]">{stats.avgRatio.toFixed(3)}</p>
-        </div>
-        {rowState === 'legacyFrozen' && canEdit && (
-          <button
-            type="button"
-            className={buttonClass}
-            title="Rouvrir ce produit pour ce mois : il relit l'inventaire"
-            onClick={() => state.toggleProductValidateMonth(p.id, month)}
-          >
-            Défiger
-          </button>
-        )}
-        <button
-          type="button"
-          onClick={() => setExpanded(value => !value)}
-          aria-expanded={expanded}
-          aria-label={expanded ? 'Masquer le détail' : 'Afficher le détail'}
-          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-[#D8CAB8] bg-[#F6EFE6] text-[#6A432D]"
-        >
-          <svg className={`h-4 w-4 transition-transform ${expanded ? 'rotate-180' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="3" d="M19 9l-7 7-7-7" />
-          </svg>
-        </button>
-      </div>
-
-      {expanded && (
-        <div className="flex flex-col gap-4 border-t border-[#E2C39B] bg-[#F8F0E6]/80 p-3">
-          <div>
-            <p className="mb-1 text-[9px] font-black uppercase tracking-[0.12em] text-[#A85F2A]">Nom affiché dans les commandes</p>
-            <input
-              className="min-h-[44px] w-full rounded-xl border border-[#E2C39B] bg-[#FFFDF8] px-3 py-2 text-xs font-black uppercase text-[#24160F] outline-none focus:border-[#C86F24]"
-              key={`${p.id}-name-${p.name}`}
-              defaultValue={p.name}
-              placeholder="Nom visible dans les commandes..."
-              disabled={!canEdit}
-              onKeyDown={onEnterBlur}
-              onBlur={(event) => {
-                const next = event.target.value.trim();
-                if (next && next !== p.name) state.handleNameChange(p.id, next);
-              }}
-            />
-          </div>
-
-          <div>
-            <p className="mb-1 text-[9px] font-black uppercase tracking-[0.12em] text-[#A85F2A]">Noms reconnus dans l'import</p>
-            <div className="flex flex-wrap items-center gap-2">
-              {aliases.map((alias) => (
-                <span
-                  key={alias}
-                  className="inline-flex max-w-full items-center gap-1 rounded-lg border border-[#E2C39B] bg-[#FFFDF8] py-1 pl-2 pr-1 text-[11px] font-bold text-[#6C3C2B]"
-                >
-                  <span className="truncate">{alias}</span>
-                  {editable && (
-                    <button
-                      type="button"
-                      onClick={() => state.removeRatioAlias(p.id, alias, month)}
-                      title="Retirer ce nom : le produit repasse à vérifier"
-                      aria-label={`Retirer le nom ${alias}`}
-                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded text-[14px] font-black leading-none text-[#B5412D] hover:bg-[#FDECE6]"
-                    >
-                      ×
-                    </button>
-                  )}
-                </span>
-              ))}
-              {aliases.length === 0 && (
-                <span className="text-[11px] font-semibold text-[#8B6B54]">Aucun nom : associez-en un.</span>
-              )}
-              {editable && monthCsv && (
-                <div className="relative">
-                  <button
-                    ref={mappingButtonRef}
-                    type="button"
-                    className={buttonClass}
-                    onClick={() => {
-                      const nextOpen = state.activeMappingId !== p.id;
-                      state.setActiveMappingId(nextOpen ? p.id : null);
-                      setMappingRect(nextOpen ? mappingButtonRef.current?.getBoundingClientRect() ?? null : null);
-                    }}
-                  >
-                    Associer un nom
-                  </button>
-                  {state.activeMappingId === p.id && (
-                    <div className="absolute left-0 top-[calc(100%+8px)] z-[9999] w-[320px] max-w-[calc(100vw-32px)] overflow-visible">
-                      <RatiosMappingPopover
-                        anchorRect={mappingRect}
-                        orphanNames={importNamesToLink}
-                        onSelect={(name) => {
-                          state.addRatioAlias(p.id, name, month);
-                          state.setActiveMappingId(null);
-                          setMappingRect(null);
-                        }}
-                        onClose={() => {
-                          state.setActiveMappingId(null);
-                          setMappingRect(null);
-                        }}
-                      />
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-          </div>
-
-          <div>
-            <p className="mb-1 text-[9px] font-black uppercase tracking-[0.12em] text-[#A85F2A]">{unitLabel}</p>
-            <input
-              type="text"
-              inputMode="decimal"
-              key={`${p.id}-${month}-conversion-${p.importDivisor ?? ''}`}
-              defaultValue={p.importDivisor ?? ''}
-              disabled={!editable || aliases.length === 0}
-              title={aliases.length === 0 ? 'Associez d\'abord un nom de l\'import' : 'Valeur de conversion : validée à la sortie du champ'}
-              onKeyDown={onEnterBlur}
-              onBlur={(event) => {
-                const parsed = Number(event.target.value.replace(',', '.'));
-                if (event.target.value.trim() !== '' && Number.isFinite(parsed) && parsed > 0 && parsed !== Number(p.importDivisor)) {
-                  state.setRatioProductDivisor(p.id, parsed, month);
-                }
-              }}
-              className="min-h-[44px] w-32 rounded-xl border border-[#E2C39B] bg-[#FFFDF8] px-3 py-2 text-center text-sm font-black text-[#6A432D] outline-none focus:border-[#C86F24] disabled:opacity-50"
-            />
-          </div>
-
-          {offTemplate && canEdit && (
-            <div className="flex flex-wrap items-center gap-2 border-t border-[#E2C39B] pt-3">
-              {!confirmDelete ? (
-                <button
-                  type="button"
-                  className="min-h-[44px] rounded-xl border border-[#D9A08B] bg-[#FFF1EA] px-3 py-2 text-xs font-black uppercase tracking-[0.08em] text-[#8A2F20] hover:bg-white"
-                  onClick={() => setConfirmDelete(true)}
-                >
-                  Supprimer ce produit
-                </button>
-              ) : (
-                <>
-                  <span className="text-xs font-bold text-[#8A2F20]">Suppression définitive de « {p.name} ».</span>
-                  <button
-                    type="button"
-                    className="min-h-[44px] rounded-xl border border-[#B5412D] bg-[#B5412D] px-3 py-2 text-xs font-black uppercase tracking-[0.08em] text-white"
-                    onClick={() => state.deleteRatioProduct(p.id)}
-                  >
-                    Confirmer la suppression
-                  </button>
-                  <button type="button" className={buttonClass} onClick={() => setConfirmDelete(false)}>
-                    Annuler
-                  </button>
-                </>
-              )}
-            </div>
-          )}
-        </div>
-      )}
-    </li>
-  );
 };
 
 const RatiosPage: React.FC<RatiosPageProps> = ({
@@ -379,6 +158,32 @@ const RatiosPage: React.FC<RatiosPageProps> = ({
     isLegacyFrozen,
     templateNameOf: (productId) => templateNameById.get(productId),
   }), [isLegacyFrozen, monthKey, orderedProducts, state.detailedInventory, templateNameById, viewProducts]);
+
+  // Lignes du tableau : une par produit du fournisseur (même liste que le badge).
+  const tableRows = React.useMemo(() => buildTableRows({
+    products: orderedProducts,
+    month: monthKey,
+    csv: monthCsv,
+    isLegacyFrozen,
+    salesTextOf: (product) => formatWhole(state.getProductStats(product).mS[monthKey]?.value ?? 0),
+  }), [isLegacyFrozen, monthCsv, monthKey, orderedProducts, state.getProductStats]);
+
+  // Panneau de détail : le produit est relu en direct à chaque rendu, donc carte, ligne, badge et barre
+  // changent en même temps que lui. Il se ferme seul si le produit disparaît de la liste.
+  const [openProductId, setOpenProductId] = React.useState<string | null>(null);
+  const openProduct = openProductId ? orderedProducts.find(product => product.id === openProductId) ?? null : null;
+
+  const openProductSales = React.useMemo((): RatioSalesMonth[] => {
+    if (!openProduct) return [];
+    const stats = state.getProductStats(openProduct);
+    return MONTHS_ORDER.map((key) => ({
+      month: key,
+      label: MONTH_KEY_TO_NAME[key] ?? key,
+      text: state.detailedInventory[key] || hasFrozenMonthData(openProduct, key)
+        ? formatWhole(stats.mS[key]?.value ?? 0)
+        : 'Pas d\'inventaire',
+    }));
+  }, [openProduct, state.detailedInventory, state.getProductStats]);
 
   const unclaimedImportNames = React.useMemo(() => {
     const claimed = new Set<string>();
@@ -496,6 +301,7 @@ const RatiosPage: React.FC<RatiosPageProps> = ({
           onConfirmAlias={(productId, importName) => state.addRatioAlias(productId, importName, monthKey)}
           onNoMovement={(productId) => state.markRatioProductNoMovement(productId, monthKey)}
           onSetDivisor={(productId, divisor) => state.setRatioProductDivisor(productId, divisor, monthKey)}
+          onOpenProduct={setOpenProductId}
         />
 
         {inventoryInspection && (
@@ -514,7 +320,7 @@ const RatiosPage: React.FC<RatiosPageProps> = ({
             <div className="flex flex-col gap-3 border-b border-[#EBC28A] bg-[#FFF7EA]/95 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
               <div>
                 <p className="text-[10px] font-black uppercase tracking-[0.18em] text-[#A85F2A]">{monthName}</p>
-                <h3 className="text-xl font-black text-[#2F1D14]">{activeSupplierLabel}</h3>
+                <h3 className="text-xl font-black text-[#2F1D14]">Tous les produits · {activeSupplierLabel}</h3>
               </div>
               <button
                 type="button"
@@ -532,26 +338,48 @@ const RatiosPage: React.FC<RatiosPageProps> = ({
                   <h4 className="text-lg font-black text-[#2F1D14]">Aucun produit pour ce fournisseur.</h4>
                 </div>
               ) : (
-                <ul className="flex flex-col gap-2">
-                  {orderedProducts.map(product => (
-                    <ProductRow
-                      key={product.id}
-                      product={product}
-                      state={state}
-                      canEdit={canEdit}
-                      month={month}
-                      monthCsv={monthCsv}
-                      rowState={getRatioRowState(product, month, isLegacyFrozen(product))}
-                      offTemplate={!templateProductIdSet.has(product.id)}
-                      importNamesToLink={unclaimedImportNames}
-                    />
-                  ))}
-                </ul>
+                <RatiosTable
+                  key={`${safeRatioTab}-${monthKey}`}
+                  rows={tableRows}
+                  monthHasInventory={!!monthCsv}
+                  selectedProductId={openProduct?.id ?? null}
+                  onOpen={setOpenProductId}
+                />
               )}
             </div>
           </section>
         )}
       </div>
+
+      {openProduct && month && (
+        <RatioProductPanel
+          key={openProduct.id}
+          product={openProduct}
+          rowState={getRatioRowState(openProduct, monthKey, isLegacyFrozen(openProduct))}
+          noMovement={openProduct.ratioImportLinks?.[monthKey]?.status === 'noMovement' && isRatioLinkReady(openProduct, monthKey)}
+          monthLabel={monthName}
+          monthHasInventory={!!monthCsv}
+          canEdit={canEdit}
+          offTemplate={!templateProductIdSet.has(openProduct.id)}
+          templateName={templateNameById.get(openProduct.id) ?? ''}
+          avgRatio={state.getProductStats(openProduct).avgRatio}
+          sales={openProductSales}
+          unitLabel={getUnitConversionLabel(monthCsv, openProduct)}
+          {...getUnitConversionParts(monthCsv, openProduct)}
+          importNamesToLink={unclaimedImportNames}
+          onClose={() => setOpenProductId(null)}
+          onRename={(name) => state.handleNameChange(openProduct.id, name)}
+          onAddAlias={(importName) => state.addRatioAlias(openProduct.id, importName, monthKey)}
+          onRemoveAlias={(alias) => state.removeRatioAlias(openProduct.id, alias, monthKey)}
+          onSetDivisor={(divisor) => state.setRatioProductDivisor(openProduct.id, divisor, monthKey)}
+          onNoMovement={() => state.markRatioProductNoMovement(openProduct.id, monthKey)}
+          onUnfreeze={() => state.toggleProductValidateMonth(openProduct.id, monthKey)}
+          onDelete={() => {
+            state.deleteRatioProduct(openProduct.id);
+            setOpenProductId(null);
+          }}
+        />
+      )}
     </div>
   );
 };

@@ -266,3 +266,83 @@ export const buildReviewCards = <P extends ReconcilableProduct>({
   });
   return cards;
 };
+
+// -------------------------------------------------------------
+// Tableau « Tous les produits » : une ligne par produit du fournisseur (mêmes produits que le badge),
+// dans l'ordre de la page de commande. Recherche et filtre sont des états d'affichage : rien n'est écrit.
+// -------------------------------------------------------------
+
+export type RatioTableFilter = 'all' | 'toReview' | 'ready' | 'noMovement' | 'legacyFrozen';
+
+export interface RatioTableRow {
+  productId: string;
+  name: string;
+  state: RatioRowState;
+  // « Pas vendu » posé par l'utilisateur pour le mois (compte comme Prêt).
+  noMovement: boolean;
+  // Nom du fichier retenu pour le mois (vide s'il n'y en a pas).
+  retainedName: string;
+  // « 1 kg = 1,818 pièce » ; vide sans conversion enregistrée.
+  conversion: string;
+  salesText: string;
+  // Nom du produit et noms du fichier, sans accents ni majuscules, pour la recherche.
+  searchText: string;
+}
+
+const foldForSearch = (value: string): string => value
+  .normalize('NFD')
+  .replace(/[\u0300-\u036f]/g, '')
+  .toLowerCase()
+  .replace(/\s+/g, ' ')
+  .trim();
+
+const formatDivisor = (value: number): string => String(Math.round(value * 1000) / 1000).replace('.', ',');
+
+export const buildTableRows = <P extends ReconcilableProduct>({
+  products,
+  month,
+  csv,
+  isLegacyFrozen,
+  salesTextOf,
+}: {
+  products: P[];
+  month: string;
+  csv: string | undefined;
+  isLegacyFrozen: (product: P) => boolean;
+  salesTextOf: (product: P) => string;
+}): RatioTableRow[] => products.map((product) => {
+  const state = getRatioRowState(product, month, isLegacyFrozen(product));
+  const link = product.ratioImportLinks?.[month];
+  const divisor = Number(product.importDivisor);
+  let conversion = '';
+  if (Number.isFinite(divisor) && divisor > 0) {
+    const { importUnit, productUnit } = getUnitConversionParts(csv, product);
+    conversion = `1 ${productUnit || 'unité'} = ${formatDivisor(divisor)} ${importUnit || 'unité du fichier'}`;
+  }
+  return {
+    productId: product.id,
+    name: product.name,
+    state,
+    noMovement: state === 'ready' && link?.status === 'noMovement',
+    retainedName: link?.status === 'noMovement' ? '' : (link?.alias ?? ''),
+    conversion,
+    salesText: salesTextOf(product),
+    searchText: foldForSearch([product.name, ...parseAliases(product.searchName)].join(' | ')),
+  };
+});
+
+export const filterTableRows = (
+  rows: RatioTableRow[],
+  search: string,
+  filter: RatioTableFilter,
+): RatioTableRow[] => {
+  const query = foldForSearch(search);
+  return rows.filter((row) => {
+    if (query && !row.searchText.includes(query)) return false;
+    if (filter === 'toReview') return row.state === 'toReview';
+    if (filter === 'ready') return row.state === 'ready';
+    if (filter === 'noMovement') return row.noMovement;
+    if (filter === 'legacyFrozen') return row.state === 'legacyFrozen';
+    return true;
+  });
+};
