@@ -243,3 +243,33 @@ export const readWeightsInKg = (value: string | undefined): number[] => {
   }
   return weights;
 };
+
+// Volumes en litres lus dans un libellé (« bouteille 70 cl » → 0,7, « bidon 1 L » → 1).
+export const readVolumesInLiters = (value: string | undefined): number[] => {
+  const text = stripAccents(String(value || ''));
+  const volumes: number[] = [];
+  for (const match of text.matchAll(/(\d+(?:[.,]\d+)?)\s*(ml|cl|l)(?![a-z0-9])/g)) {
+    const amount = parseFloat(match[1].replace(',', '.'));
+    if (!Number.isFinite(amount) || amount <= 0) continue;
+    const factor = match[2] === 'l' ? 1 : match[2] === 'cl' ? 0.01 : 0.001;
+    volumes.push(Math.round(amount * factor * 10000) / 10000);
+  }
+  return volumes;
+};
+
+// Unité comparable : minuscules, sans accents ni article (« au Kg » et « Kg » sont la même unité,
+// « à l'unité » et « à l unité » aussi). Deux unités sont « les mêmes » si ce texte est identique.
+export const normalizeUnitName = (value: string | undefined): string => stripAccents(String(value || ''))
+  .replace(/[^a-z0-9]+/g, ' ')
+  .trim()
+  .replace(/^(?:au|a la|a l|par)\s+/, '')
+  .trim();
+
+export type UnitKind = 'mass' | 'volume' | 'count';
+
+// Nature d'une unité : poids, volume, ou compte (pièce, bouteille, carton, bac…).
+export const getUnitKind = (normalizedUnit: string): UnitKind => {
+  if (/^(?:kg|kilo|kilos|kilogramme|kilogrammes|g|gr|gramme|grammes)$/.test(normalizedUnit)) return 'mass';
+  if (/^(?:l|litre|litres|cl|ml)$/.test(normalizedUnit)) return 'volume';
+  return 'count';
+};

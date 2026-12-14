@@ -14,7 +14,10 @@ import {
   compareImportNames,
   getAliasKeys,
   getNameSimilarity,
+  getUnitKind,
+  normalizeUnitName,
   parseAliases,
+  readVolumesInLiters,
   readWeightsInKg,
 } from './ratioImportNames';
 
@@ -52,7 +55,6 @@ export interface ReconcileOptions<P extends ReconcilableProduct> {
   supplierId?: string;
 }
 
-const KG_UNIT = /\bkg\b/;
 
 const hasSalesEvidence = (product: ReconcilableProduct): boolean => {
   if (Object.values(product.salesHistory ?? {}).some((value) => Number(value) > 0)) return true;
@@ -86,20 +88,46 @@ type DivisorResolution =
   | { action: 'set'; divisor: number }
   | { action: 'confirm' };
 
-// Règle 7 : l'import est « au Kg » alors que la trame ne l'est pas, et le
-// diviseur est vide. Le poids se lit dans `packagingUnit`, sinon dans le nom.
+const distinctOnly = (values: number[]): number | undefined => {
+  const distinct = Array.from(new Set(values));
+  return distinct.length === 1 ? distinct[0] : undefined;
+};
+const roundThousandth = (value: number): number => Math.round(value * 1000) / 1000;
+
+// Règle 7 (générique) : dès que l'unité de la ligne d'import diffère de l'unité du produit, dans un sens
+// ou dans l'autre (kg ↔ pièce, L ↔ bouteille, pièce ↔ carton…), et que la conversion est vide, le produit
+// est À vérifier. Valeur proposée : poids ou volume lu dans le nom ; vide sans valeur lisible. Mêmes
+// unités, ou unité inconnue d'un côté : rien ne change. Le diviseur est toujours « unités de l'import
+// pour une unité du produit » (0,15 kg par pièce ; 1,818 pièce par kg).
 const resolveDivisor = (product: ReconcilableProduct, matchedRows: ImportRow[]): DivisorResolution => {
   if (hasDivisor(product)) return { action: 'keep' };
-  if (!matchedRows.some((row) => KG_UNIT.test(row.stockUnit))) return { action: 'keep' };
+  const importUnit = normalizeUnitName(matchedRows.find((row) => row.stockUnit.trim() !== '')?.stockUnit);
+  const productUnit = normalizeUnitName(product.storageUnit);
+  if (!importUnit || !productUnit || importUnit === productUnit) return { action: 'keep' };
 
-  const storageUnit = cleanImportName(product.storageUnit ?? '');
-  if (!storageUnit || KG_UNIT.test(storageUnit)) return { action: 'keep' };
+  const importKind = getUnitKind(importUnit);
+  const productKind = getUnitKind(productUnit);
+  const fromPackagingThenName = (read: (value: string | undefined) => number[]): number | undefined => {
+    const fromPackaging = read(product.packagingUnit);
+    return distinctOnly(fromPackaging.length > 0 ? fromPackaging : read(product.name));
+  };
+  const fromImportThenProduct = (read: (value: string | undefined) => number[]): number | undefined => (
+    distinctOnly(matchedRows.flatMap((row) => read(row.name))) ?? fromPackagingThenName(read)
+  );
 
-  const fromPackaging = readWeightsInKg(product.packagingUnit);
-  const weights = fromPackaging.length > 0 ? fromPackaging : readWeightsInKg(product.name);
-  const distinct = Array.from(new Set(weights));
-  if (distinct.length === 1) return { action: 'set', divisor: distinct[0] };
-  return { action: 'confirm' };
+  let divisor: number | undefined;
+  if (importKind === 'mass') {
+    divisor = fromPackagingThenName(readWeightsInKg);
+  } else if (importKind === 'volume' && productKind === 'count') {
+    divisor = fromPackagingThenName(readVolumesInLiters);
+  } else if (importKind === 'count' && productKind === 'mass') {
+    const weight = fromImportThenProduct(readWeightsInKg);
+    divisor = weight === undefined ? undefined : roundThousandth(1 / weight);
+  } else if (importKind === 'count' && productKind === 'volume') {
+    const volume = fromImportThenProduct(readVolumesInLiters);
+    divisor = volume === undefined ? undefined : roundThousandth(1 / volume);
+  }
+  return divisor !== undefined && divisor > 0 ? { action: 'set', divisor } : { action: 'confirm' };
 };
 
 // Origine d'un alias ou du diviseur : enregistrée sans toucher aux autres entrées.
@@ -370,14 +398,50 @@ export const reconcileProductsForDisplay = <P extends ReconcilableProduct>(
   isProductOpen: (product: P, month: string) => boolean,
 ): P[] => targets.reduce((current, { supplierId, month }) => {
   if (!csvByMonth[month]) return current;
-  return reconcileRatioProducts(current, {
+  const reconciled = reconcileRatioProducts(current, {
     month,
     csvByMonth,
     supplierId,
     onlyMissing: true,
     isProductOpen: (product) => isProductOpen(product, month),
   });
+  return checkConversionsForDisplay(reconciled, {
+    month,
+    csv: csvByMonth[month],
+    supplierId,
+    isProductOpen: (product) => isProductOpen(product, month),
+  });
 }, products);
+
+// Produit déjà lié (« ok » ou « auto ») dont l'unité de l'import diffère de celle du produit, sans
+// conversion enregistrée : À vérifier en mémoire, avec la valeur proposée (ou vide). Rien n'est écrit :
+// la valeur n'est enregistrée que par « Valider la conversion », puis retenue pour les mois suivants.
+export const checkConversionsForDisplay = <P extends ReconcilableProduct>(
+  products: P[],
+  options: { month: string; csv: string; supplierId: string; isProductOpen: (product: P) => boolean },
+): P[] => {
+  const { month, csv, supplierId, isProductOpen } = options;
+  const rows = readImportRows(csv);
+  if (rows.length === 0) return products;
+  let changed = false;
+  const next = products.map((product) => {
+    if (String(product.supplierId || 'doquet') !== supplierId || !isProductOpen(product)) return product;
+    const link = product.ratioImportLinks?.[month];
+    if (!link || (link.status !== 'ok' && link.status !== 'auto')) return product;
+    const resolution = resolveDivisor(product, rowsMatchingAliases(rows, product.searchName));
+    if (resolution.action === 'keep') return product;
+    changed = true;
+    if (resolution.action === 'set') {
+      return {
+        ...product,
+        importDivisor: resolution.divisor,
+        ratioOrigins: mergeOrigins(product.ratioOrigins, { divisor: 'auto' }),
+      };
+    }
+    return withLink(product, month, { status: 'divisorToConfirm', alias: link.alias });
+  });
+  return changed ? next : products;
+};
 
 // « C'est celui-ci » / « Autre » : ajoute l'alias choisi et valide la liaison.
 export const confirmRatioAlias = <P extends ReconcilableProduct>(
