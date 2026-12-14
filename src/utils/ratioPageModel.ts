@@ -111,14 +111,14 @@ interface BuildReviewCardsArgs<P extends ReconcilableProduct> {
   month: string;
   csvByMonth: Record<string, string>;
   // Mois dans l'ordre du calendrier, pour retrouver le mois précédent.
-  months: string[];
+  months: readonly string[];
   isLegacyFrozen: (product: P) => boolean;
 }
 
 const findPreviousName = (
   product: ReconcilableProduct,
   month: string,
-  months: string[],
+  months: readonly string[],
   currentKey: string,
 ): string | undefined => {
   const index = months.indexOf(month);

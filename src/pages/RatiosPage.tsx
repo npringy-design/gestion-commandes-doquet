@@ -13,13 +13,14 @@ import AppNavTile from '../components/AppNavTile';
 import { useAppState } from '../hooks/useAppState';
 import { useAuth } from '../auth/AuthProvider';
 import { canEditRatios } from '../lib/permissions';
-import RatiosReviewPanel, { type RatioReviewItem } from '../components/RatiosReviewPanel';
+import RatiosReviewPanel from '../components/RatiosReviewPanel';
 import InventoryImportSettingsPanel from '../components/InventoryImportSettingsPanel';
-import { hasAliasInImport, inspectInventoryCsv, readImportRows } from '../utils/csvHelpers';
-import { cleanImportName, getAliasKeys, getNameGrammage, parseAliases } from '../utils/ratioImportNames';
-import { getImportCandidates, getRatioImportLink, reconcileProductsForDisplay } from '../utils/ratioImportMatching';
+import { inspectInventoryCsv, readImportRows } from '../utils/csvHelpers';
+import { cleanImportName, getAliasKeys, parseAliases } from '../utils/ratioImportNames';
+import { reconcileProductsForDisplay } from '../utils/ratioImportMatching';
 import { getOrderTemplateSupplierOptions } from '../utils/orderTemplateCatalog';
 import {
+  buildReviewCards,
   countRatioStates,
   getRatioRowState,
   getUnitConversionLabel,
@@ -364,49 +365,16 @@ const RatiosPage: React.FC<RatiosPageProps> = ({
     [monthCsv],
   );
 
-  const reviewItems = React.useMemo<RatioReviewItem[]>(() => {
-    if (!month || !monthCsv) return [];
-    const rows = readImportRows(monthCsv);
-    return supplierRatioProducts.flatMap((product): RatioReviewItem[] => {
-      if (state.isRatioProductMonthFrozen(product.id, safeRatioTab, month)) return [];
-      const link = getRatioImportLink(product, month);
-      const productAliases = parseAliases(product.searchName);
-      const expectedName = productAliases[productAliases.length - 1] ?? product.searchName;
-      const productName = product.name || expectedName;
-
-      if (link?.status === 'divisorToConfirm') {
-        if (Number(product.importDivisor) > 0) return [];
-        return [{ kind: 'divisor', productId: product.id, productName, expectedName, unitLabel: getUnitConversionLabel(monthCsv, product) }];
-      }
-      if (link?.status !== 'toConfirm' || hasAliasInImport(monthCsv, product.searchName)) return [];
-
-      const found = getImportCandidates(product, month, viewProducts, state.detailedInventory);
-      const candidates = [
-        ...found.same.map((name) => ({ name, grammageDiffers: false, previous: false })),
-        ...found.near.map((name) => ({ name, grammageDiffers: true, previous: false })),
-        ...found.similar.map((name) => ({
-          name,
-          grammageDiffers: getNameGrammage(name) !== getNameGrammage(expectedName),
-          previous: false,
-        })),
-      ];
-      // Le nom que l'utilisateur vient de retirer reste proposé en premier choix.
-      const previousKey = link.alias ? cleanImportName(link.alias) : '';
-      const previousRow = previousKey ? rows.find(row => row.key === previousKey) : undefined;
-      const claimedByOther = previousKey
-        ? viewProducts.some(other => other.id !== product.id
-          && other.supplierId === product.supplierId
-          && getAliasKeys(other.searchName).has(previousKey))
-        : false;
-      const withPrevious = previousRow && !claimedByOther
-        ? [
-          { name: previousRow.name, grammageDiffers: false, previous: true },
-          ...candidates.filter(candidate => cleanImportName(candidate.name) !== previousKey),
-        ]
-        : candidates;
-      return [{ kind: 'link', productId: product.id, productName, expectedName, candidates: withPrevious }];
-    });
-  }, [month, monthCsv, safeRatioTab, state.detailedInventory, state.isRatioProductMonthFrozen, supplierRatioProducts, viewProducts]);
+  // Une carte « À vérifier » par produit non Prêt : mêmes produits que le badge du fournisseur
+  // (orderedProducts), dans l'ordre de la page. Après un geste, carte, badge et barre changent ensemble.
+  const reviewCards = React.useMemo(() => buildReviewCards({
+    products: orderedProducts,
+    allProducts: viewProducts,
+    month: monthKey,
+    csvByMonth: state.detailedInventory,
+    months: MONTHS_ORDER,
+    isLegacyFrozen,
+  }), [isLegacyFrozen, monthKey, orderedProducts, state.detailedInventory, viewProducts]);
 
   const unclaimedImportNames = React.useMemo(() => {
     const claimed = new Set<string>();
@@ -516,7 +484,8 @@ const RatiosPage: React.FC<RatiosPageProps> = ({
         </nav>
 
         <RatiosReviewPanel
-          items={reviewItems}
+          key={`${safeRatioTab}-${monthKey}`}
+          cards={reviewCards}
           orphanNames={unclaimedImportNames}
           monthLabel={monthName}
           canEdit={canEdit}

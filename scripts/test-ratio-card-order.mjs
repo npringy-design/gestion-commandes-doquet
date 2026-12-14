@@ -64,6 +64,26 @@ try {
     assert.doesNotMatch(text, /alias|÷ ?KG|nom attendu|conso|libellé/i, `Terme technique visible : ${text}`);
   });
 
+  // Bloc « À vérifier » : branché sur le modèle de cartes, six cartes puis « Voir les N autres », boutons de 44 px.
+  const panelSource = readFileSync(join(process.cwd(), 'src', 'components', 'RatiosReviewPanel.tsx'), 'utf8');
+  assert.match(pageSource, /buildReviewCards\(\{\s*products: orderedProducts,/, 'Les cartes viennent des mêmes produits que le badge, dans l’ordre de la page');
+  assert.match(panelSource, /const VISIBLE_CARDS = 6;/);
+  assert.match(panelSource, /Voir les \$\{hiddenCount\} autres/);
+  assert.match(panelSource, /Voir moins/);
+  ['C\'est celui-ci', 'Autre', 'Pas vendu ce mois', 'Valider la conversion'].forEach((label) => {
+    assert.ok(panelSource.includes(label), `Bouton « ${label} »`);
+  });
+  // Boutons et champs de 44 px minimum dans le bloc.
+  const classNames = [...panelSource.matchAll(/(?:className|Class)=?\s*[:=]?\s*[`'"]([^`'"]*(?:min-h|<button)[^`'"]*)[`'"]/g)].map(match => match[1]);
+  assert.ok(classNames.length > 0);
+  assert.match(panelSource, /const actionButtonClass =\s*'min-h-\[44px\]/);
+  assert.doesNotMatch(panelSource, /h-\[(?:[0-9]|[1-3][0-9]|4[0-3])px\]/, 'Aucune hauteur fixe sous 44 px dans le bloc');
+  // Vocabulaire : aucun terme technique dans les textes du bloc, y compris les libellés définis en constantes.
+  const quoted = [...panelSource.matchAll(/'((?:[^'\\\n]|\\.)+)'|"([^"\n]+)"/g)].map(match => match[1] ?? match[2]);
+  quoted.filter(text => /\s/.test(text) || /^[A-ZÀ-Ý]/.test(text)).forEach((text) => {
+    assert.doesNotMatch(text, /alias|÷ ?KG|nom attendu|conso|libellé/i, `Terme technique dans le bloc : ${text}`);
+  });
+
   console.log('Ordre ratio OK : même ordre que la page de commande, ajout en fin, glisser-déposer et sélection retirés.');
 } finally {
   rmSync(tempDir, { recursive: true, force: true });

@@ -1,32 +1,13 @@
 import React, { useState } from 'react';
 import RatiosMappingPopover from './RatiosMappingPopover';
+import type { ReviewCandidate, ReviewCard } from '../utils/ratioPageModel';
 
-export interface RatioReviewCandidate {
-  name: string;
-  grammageDiffers: boolean;
-  // Nom que l'utilisateur vient de retirer : proposé en premier choix.
-  previous?: boolean;
-}
-
-export type RatioReviewItem =
-  | {
-      kind: 'link';
-      productId: string;
-      productName: string;
-      expectedName: string;
-      candidates: RatioReviewCandidate[];
-    }
-  | {
-      kind: 'divisor';
-      productId: string;
-      productName: string;
-      expectedName: string;
-      // « Conversion d'unité (kg → pièce) » : unités réelles du fichier et du produit.
-      unitLabel: string;
-    };
+// Bloc « À vérifier » : une carte par produit non Prêt du mois et du fournisseur choisis.
+// Six cartes visibles, puis « Voir les N autres ». Les cartes arrivent déjà dans l'ordre de la page.
+const VISIBLE_CARDS = 6;
 
 interface RatiosReviewPanelProps {
-  items: RatioReviewItem[];
+  cards: ReviewCard[];
   orphanNames: string[];
   monthLabel: string;
   canEdit: boolean;
@@ -38,17 +19,32 @@ interface RatiosReviewPanelProps {
 const actionButtonClass =
   'min-h-[44px] rounded-xl border border-[#D8AE77] bg-[#FFFDF8] px-3 py-2 text-[11px] font-black uppercase tracking-[0.08em] text-[#6A432D] transition hover:bg-white disabled:opacity-50';
 
+const CARD_TITLES: Record<ReviewCard['kind'], string> = {
+  proposal: 'Choisissez le nom dans l\'import',
+  noClose: 'Aucun nom proche dans l\'import',
+  autoRename: 'Nom retenu par le système, à valider',
+  systemNoMovement: 'Absent de l\'import ce mois',
+  conversion: 'Conversion à confirmer',
+};
+
+const CANDIDATE_TAGS: Record<NonNullable<ReviewCandidate['tag']>, string> = {
+  previous: 'Choix précédent',
+  system: 'Retenu par le système',
+  lastMonth: 'Mois précédent',
+};
+
 const DivisorEditor: React.FC<{
   disabled: boolean;
   unitLabel: string;
+  initialValue?: number;
   onSubmit: (divisor: number) => void;
-}> = ({ disabled, unitLabel, onSubmit }) => {
-  const [draft, setDraft] = useState('');
+}> = ({ disabled, unitLabel, initialValue, onSubmit }) => {
+  const [draft, setDraft] = useState(initialValue !== undefined ? String(initialValue).replace('.', ',') : '');
   const parsed = Number(draft.replace(',', '.'));
   const isValid = draft.trim() !== '' && Number.isFinite(parsed) && parsed > 0;
 
   return (
-    <div className="flex items-center gap-2">
+    <div className="flex flex-wrap items-center gap-2">
       <input
         type="text"
         inputMode="decimal"
@@ -72,7 +68,7 @@ const DivisorEditor: React.FC<{
 };
 
 const RatiosReviewPanel: React.FC<RatiosReviewPanelProps> = ({
-  items,
+  cards,
   orphanNames,
   monthLabel,
   canEdit,
@@ -81,53 +77,112 @@ const RatiosReviewPanel: React.FC<RatiosReviewPanelProps> = ({
   onSetDivisor,
 }) => {
   const [otherOpenFor, setOtherOpenFor] = useState<{ productId: string; rect: DOMRect } | null>(null);
+  const [showAll, setShowAll] = useState(false);
 
-  if (items.length === 0) return null;
+  if (cards.length === 0) return null;
+
+  const visibleCards = showAll ? cards : cards.slice(0, VISIBLE_CARDS);
+  const hiddenCount = cards.length - visibleCards.length;
+
+  const renderOtherAndNoMovement = (card: ReviewCard, noMovementFirst: boolean) => (
+    <div className="flex flex-wrap gap-2 pt-1">
+      {noMovementFirst && (
+        <button type="button" disabled={!canEdit} onClick={() => onNoMovement(card.productId)} className={actionButtonClass}>
+          Pas vendu ce mois
+        </button>
+      )}
+      <button
+        type="button"
+        disabled={!canEdit}
+        onClick={(event) => setOtherOpenFor({
+          productId: card.productId,
+          rect: event.currentTarget.getBoundingClientRect(),
+        })}
+        className={actionButtonClass}
+      >
+        Autre
+      </button>
+      {!noMovementFirst && (
+        <button type="button" disabled={!canEdit} onClick={() => onNoMovement(card.productId)} className={actionButtonClass}>
+          Pas vendu ce mois
+        </button>
+      )}
+      {otherOpenFor?.productId === card.productId && (
+        <RatiosMappingPopover
+          anchorRect={otherOpenFor.rect}
+          orphanNames={orphanNames}
+          onSelect={(name) => {
+            onConfirmAlias(card.productId, name);
+            setOtherOpenFor(null);
+          }}
+          onClose={() => setOtherOpenFor(null)}
+        />
+      )}
+    </div>
+  );
 
   return (
     <section className="flex-none rounded-[24px] border border-[#D4922F] bg-[#FDF3E1] p-3 shadow-[0_10px_22px_rgba(66,42,24,0.08)]">
       <div className="mb-2 flex flex-wrap items-baseline gap-2">
-        <p className="text-[10px] font-black uppercase tracking-[0.18em] text-[#A85F2A]">À confirmer après l'import</p>
+        <p className="text-[10px] font-black uppercase tracking-[0.18em] text-[#A85F2A]">À vérifier</p>
         <p className="text-sm font-black text-[#2F1D14]">
-          {items.length} produit{items.length > 1 ? 's' : ''} · {monthLabel}
+          {cards.length} produit{cards.length > 1 ? 's' : ''} · {monthLabel}
         </p>
       </div>
 
-      <div className="max-h-[280px] space-y-2 overflow-y-auto pr-1">
-        {items.map((item) => (
-          <div key={item.productId} className="rounded-2xl border border-[#E2C39B] bg-[#FFFDF8] p-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="min-w-0">
-                <p className="truncate text-sm font-black text-[#2F1D14]">{item.productName}</p>
-                <p className="truncate text-[11px] font-semibold italic text-[#8B6B54]">
-                  Produit de la trame : {item.expectedName}
-                </p>
-              </div>
+      <div className="space-y-2">
+        {visibleCards.map((card) => (
+          <div key={card.productId} className="rounded-2xl border border-[#E2C39B] bg-[#FFFDF8] p-3">
+            <div className="min-w-0">
+              <p className="truncate text-sm font-black text-[#2F1D14]">{card.productName}</p>
+              <p className="truncate text-[11px] font-semibold italic text-[#8B6B54]">
+                Produit de la trame : {card.expectedName}
+              </p>
+              <p className="mt-1 text-[11px] font-black uppercase tracking-[0.08em] text-[#A85F2A]">{CARD_TITLES[card.kind]}</p>
             </div>
 
-            {item.kind === 'divisor' ? (
+            {card.kind === 'autoRename' && card.previousName && card.systemName && (
+              <p className="mt-2 flex flex-wrap items-center gap-2 rounded-xl bg-[#F4ECDD] px-3 py-2 text-xs font-bold text-[#6C3C2B]">
+                <span className="rounded-md bg-white px-2 py-1">Mois précédent : {card.previousName}</span>
+                <span aria-hidden="true">→</span>
+                <span className="rounded-md bg-white px-2 py-1">Retenu : {card.systemName}</span>
+              </p>
+            )}
+
+            {card.kind === 'conversion' ? (
               <div className="mt-2">
                 <p className="mb-1 text-[11px] font-bold text-[#6A432D]">
-                  {item.unitLabel} : aucun poids n'est lisible (ou deux poids se contredisent), saisissez la valeur de conversion.
+                  {card.unitLabel} : saisissez ou confirmez la valeur de conversion.
                 </p>
                 <DivisorEditor
                   disabled={!canEdit}
-                  unitLabel={item.unitLabel}
-                  onSubmit={(divisor) => onSetDivisor(item.productId, divisor)}
+                  unitLabel={card.unitLabel}
+                  initialValue={card.currentDivisor}
+                  onSubmit={(divisor) => onSetDivisor(card.productId, divisor)}
                 />
               </div>
             ) : (
               <div className="mt-2 space-y-1.5">
-                {item.candidates.map((candidate) => (
+                {card.kind === 'systemNoMovement' && (
+                  <p className="text-[11px] font-semibold text-[#8B6B54]">
+                    Ce produit était lié avant et n'apparaît plus dans l'import : confirmez qu'il n'a pas été vendu, ou choisissez son nom.
+                  </p>
+                )}
+                {card.kind === 'noClose' && (
+                  <p className="text-[11px] font-semibold text-[#8B6B54]">
+                    Choisissez « Autre » ou « Pas vendu ce mois ».
+                  </p>
+                )}
+                {card.candidates.map((candidate) => (
                   <div
-                    key={candidate.name}
-                    className="flex items-center justify-between gap-2 rounded-xl bg-[#F4ECDD] px-3 py-1.5"
+                    key={`${candidate.tag ?? 'name'}-${candidate.name}`}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#F4ECDD] px-3 py-1.5"
                   >
                     <span className="min-w-0 truncate text-xs font-bold text-[#6C3C2B]">
                       {candidate.name}
-                      {candidate.previous && (
+                      {candidate.tag && (
                         <span className="ml-2 rounded-md bg-[#E4F0DA] px-1.5 py-0.5 text-[9px] font-black uppercase text-[#2F6B38]">
-                          Choix précédent
+                          {CANDIDATE_TAGS[candidate.tag]}
                         </span>
                       )}
                       {candidate.grammageDiffers && (
@@ -139,55 +194,29 @@ const RatiosReviewPanel: React.FC<RatiosReviewPanelProps> = ({
                     <button
                       type="button"
                       disabled={!canEdit}
-                      onClick={() => onConfirmAlias(item.productId, candidate.name)}
+                      onClick={() => onConfirmAlias(card.productId, candidate.name)}
                       className={actionButtonClass}
                     >
                       C'est celui-ci
                     </button>
                   </div>
                 ))}
-                {item.candidates.length === 0 && (
-                  <p className="text-[11px] font-semibold text-[#8B6B54]">
-                    Aucun nom proche dans l'import : choisissez « Autre » ou « Pas vendu ce mois ».
-                  </p>
-                )}
-                <div className="flex flex-wrap gap-2 pt-1">
-                  <button
-                    type="button"
-                    disabled={!canEdit}
-                    onClick={(event) => setOtherOpenFor({
-                      productId: item.productId,
-                      rect: event.currentTarget.getBoundingClientRect(),
-                    })}
-                    className={actionButtonClass}
-                  >
-                    Autre
-                  </button>
-                  <button
-                    type="button"
-                    disabled={!canEdit}
-                    onClick={() => onNoMovement(item.productId)}
-                    className={actionButtonClass}
-                  >
-                    Pas vendu ce mois
-                  </button>
-                  {otherOpenFor?.productId === item.productId && (
-                    <RatiosMappingPopover
-                      anchorRect={otherOpenFor.rect}
-                      orphanNames={orphanNames}
-                      onSelect={(name) => {
-                        onConfirmAlias(item.productId, name);
-                        setOtherOpenFor(null);
-                      }}
-                      onClose={() => setOtherOpenFor(null)}
-                    />
-                  )}
-                </div>
+                {renderOtherAndNoMovement(card, card.kind === 'systemNoMovement')}
               </div>
             )}
           </div>
         ))}
       </div>
+
+      {cards.length > VISIBLE_CARDS && (
+        <button
+          type="button"
+          onClick={() => setShowAll(value => !value)}
+          className={`${actionButtonClass} mt-2 w-full`}
+        >
+          {showAll ? 'Voir moins' : `Voir les ${hiddenCount} autres`}
+        </button>
+      )}
     </section>
   );
 };
