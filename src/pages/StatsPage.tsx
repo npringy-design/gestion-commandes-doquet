@@ -45,7 +45,10 @@ interface StatsPageProps {
   prepValidatedMonths?: Record<string, boolean>;
   supplierConfigs: Record<string, SupplierConfig>;
   // Appelé après l'import d'un inventaire pour rapprocher les produits de Calcul vente ratio.
-  onInventoryImported?: (month: string, csv: string) => void;
+  // `replaced` : le mois avait déjà un inventaire et le remplacement a été confirmé.
+  onInventoryImported?: (month: string, csv: string, replaced: boolean) => void;
+  // Produits déjà enregistrés pour un mois (prêts / figés), pour la question de réimport.
+  getRatioMonthProtection?: (month: string) => { ready: number; frozen: number };
 }
 
 type EditableField = 'sales' | 'cm' | 'covers' | 'limonadeCoversRealized';
@@ -130,6 +133,7 @@ const StatsPage: React.FC<StatsPageProps> = ({
   prepValidatedMonths = {},
   supplierConfigs,
   onInventoryImported,
+  getRatioMonthProtection,
 }) => {
   const showLimonade = hasLimonadeSupplier(supplierConfigs);
   const { profile } = useAuth();
@@ -148,6 +152,13 @@ const StatsPage: React.FC<StatsPageProps> = ({
     )
   );
   const [showAllMonths, setShowAllMonths] = useState(false);
+  // Réimport d'un mois déjà rempli : rien n'est écrit tant que la question n'a pas reçu « Oui ».
+  const [pendingReplace, setPendingReplace] = useState<{
+    content: string;
+    targetMonth: string;
+    period: ImportPeriod | null;
+    periodMismatchWarning: string | null;
+  } | null>(null);
   const cellRefs = useRef<Record<CellKey, HTMLInputElement | null>>({});
 
   useEffect(() => {
@@ -168,6 +179,30 @@ const StatsPage: React.FC<StatsPageProps> = ({
     }
 
     return requestedMonth;
+  };
+
+  const commitInventoryImport = (
+    content: string,
+    targetMonth: string,
+    period: ImportPeriod | null,
+    periodMismatchWarning: string | null,
+    replaced: boolean,
+  ) => {
+    setDetailedInventory((prev) => ({ ...prev, [targetMonth]: content }));
+    onInventoryImported?.(targetMonth, content, replaced);
+    if (period) {
+      setInventoryPeriod((prev) => ({ ...prev, [targetMonth]: period }));
+    }
+    if (periodMismatchWarning) {
+      showToast(periodMismatchWarning, 'warning');
+    } else if (validatedMonths[targetMonth]) {
+      showToast(
+        `✓ Inventaire ${targetMonth.toUpperCase()} importé — ⚠️ Ce mois est figé dans Calcul vente ratio. Rendez-vous dans Calcul vente ratio et défigeez puis refigeez le mois fournisseur par fournisseur pour mettre à jour les calculs.`,
+        'warning'
+      );
+    } else {
+      showToast(`✓ Inventaire ${targetMonth.toUpperCase()} ${replaced ? 'remplacé' : 'importé'}`, 'success');
+    }
   };
 
   const handleFile = async (file: File) => {
@@ -194,20 +229,11 @@ const StatsPage: React.FC<StatsPageProps> = ({
       }
 
       if (modalState.target === 'inventory') {
-        setDetailedInventory((prev) => ({ ...prev, [targetMonth]: content }));
-        onInventoryImported?.(targetMonth, content);
-        if (period) {
-          setInventoryPeriod((prev) => ({ ...prev, [targetMonth]: period }));
-        }
-        if (periodMismatchWarning) {
-          showToast(periodMismatchWarning, 'warning');
-        } else if (validatedMonths[targetMonth]) {
-          showToast(
-            `✓ Inventaire ${targetMonth.toUpperCase()} importé — ⚠️ Ce mois est figé dans Calcul vente ratio. Rendez-vous dans Calcul vente ratio et défigeez puis refigeez le mois fournisseur par fournisseur pour mettre à jour les calculs.`,
-            'warning'
-          );
+        if (detailedInventory[targetMonth]) {
+          // Mois déjà rempli : on demande avant d'écrire quoi que ce soit.
+          setPendingReplace({ content, targetMonth, period: period ?? null, periodMismatchWarning });
         } else {
-          showToast(`✓ Inventaire ${targetMonth.toUpperCase()} importé`, 'success');
+          commitInventoryImport(content, targetMonth, period ?? null, periodMismatchWarning, false);
         }
       } else {
         setPrepImportsByMonth((prev) => ({ ...prev, [targetMonth]: content }));
@@ -399,6 +425,44 @@ const StatsPage: React.FC<StatsPageProps> = ({
   const monthsToDisplay = showAllMonths ? MONTHS_DISPLAY_CONFIG : MONTHS_DISPLAY_CONFIG.slice(0, 6);
   return (
     <div className="min-h-screen bg-[radial-gradient(circle_at_20%_0%,rgba(245,166,58,0.28),transparent_30%),linear-gradient(180deg,#FFF7EA_0%,#F3DDC0_46%,#C97933_100%)] text-[#2F1D14]">
+      {pendingReplace && (() => {
+        const monthLabel = (MONTHS_DISPLAY_CONFIG.find((m) => m.key === pendingReplace.targetMonth)?.label || pendingReplace.targetMonth).toLowerCase();
+        const { ready, frozen } = getRatioMonthProtection?.(pendingReplace.targetMonth) ?? { ready: 0, frozen: 0 };
+        return (
+          <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true" aria-labelledby="replace-inventory-title">
+            <div className="w-full max-w-md rounded-3xl border border-[#C89245]/60 bg-[#FFF7EA] p-6 shadow-2xl">
+              <h2 id="replace-inventory-title" className="text-xl font-black text-[#3A2116]">Remplacer les ventes de {monthLabel} ?</h2>
+              <p className="mt-3 text-sm font-semibold text-[#6B4A32]">
+                {ready > 0
+                  ? `${ready} produit${ready > 1 ? 's' : ''} déjà prêt${ready > 1 ? 's' : ''} pour ce mois ${ready > 1 ? 'seront recalculés' : 'sera recalculé'} avec le nouveau fichier.`
+                  : 'Les ventes de ce mois seront remplacées par le nouveau fichier.'}
+                {frozen > 0 ? ` ${frozen} produit${frozen > 1 ? 's' : ''} figé${frozen > 1 ? 's' : ''} ne change${frozen > 1 ? 'nt' : ''} pas.` : ''}
+                {' '}Les autres mois ne sont pas touchés.
+              </p>
+              <div className="mt-5 flex flex-col gap-2 sm:flex-row">
+                <button
+                  type="button"
+                  className="min-h-[44px] flex-1 rounded-2xl bg-[#A85F2A] px-4 py-2 text-sm font-black text-white hover:bg-[#8F4E22]"
+                  onClick={() => {
+                    const pending = pendingReplace;
+                    setPendingReplace(null);
+                    commitInventoryImport(pending.content, pending.targetMonth, pending.period, pending.periodMismatchWarning, true);
+                  }}
+                >
+                  Oui, remplacer
+                </button>
+                <button
+                  type="button"
+                  className="min-h-[44px] flex-1 rounded-2xl border-2 border-[#C89245]/60 bg-white px-4 py-2 text-sm font-black text-[#3A2116] hover:bg-[#FFF1D6]"
+                  onClick={() => setPendingReplace(null)}
+                >
+                  Non, garder l'inventaire actuel
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
       {modalState && (
         <ImportModal
           monthLabel={MONTHS_DISPLAY_CONFIG.find((m) => m.key === modalState.month)?.label || ''}

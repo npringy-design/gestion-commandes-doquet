@@ -193,17 +193,20 @@ const OrderAnomalyGuard: React.FC<OrderAnomalyGuardProps> = ({ state }) => {
     forecastEnd.setDate(forecastEnd.getDate() - 1);
     const forecastTotal = getForecastForWindow(forecastEnd, state.dailyCovers).total;
     const duplicateNameCounts = buildOrderProductNameCounts(displayedProducts);
-    const hasCurrentImportSource = Boolean(state.detailedInventory[state.importTargetMonth]);
+    // Mois en cours = mois du dernier import (date d'import). Sans date, aucun mois n'est déduit :
+    // la garde n'annonce alors ni « lié » ni « non lié » (statut inconnu).
+    const currentMonth = state.currentRatioMonth;
+    const hasCurrentImportSource = currentMonth !== undefined && Boolean(state.detailedInventory[currentMonth]);
 
     displayedProducts.forEach(product => {
       const stats = state.getProductStats(product);
       const avgRatio = stats.avgRatio;
-      const currentMonthStats = stats.mS[state.importTargetMonth];
+      const currentMonthStats = currentMonth !== undefined ? stats.mS[currentMonth] : undefined;
       const currentImportMatched = Boolean(currentMonthStats?.isImported);
       const ratioSnapshots = (product as ProductWithRatioSnapshots).ratioSnapshots ?? {};
       const ratioLinkStatus = resolveOrderRatioLinkStatus({
         currentMonthValidated: Boolean(currentMonthStats?.isValidated),
-        currentSnapshotLinked: ratioSnapshots[state.importTargetMonth]?.isLinked,
+        currentSnapshotLinked: currentMonth !== undefined ? ratioSnapshots[currentMonth]?.isLinked : undefined,
         hasCurrentImportSource,
         currentImportMatched,
         historicalSnapshotLinks: Object.values(ratioSnapshots).map(snapshot => snapshot?.isLinked),
@@ -255,7 +258,7 @@ const OrderAnomalyGuard: React.FC<OrderAnomalyGuardProps> = ({ state }) => {
     state.deliveryDateBySupplier,
     state.detailedInventory,
     state.getProductStats,
-    state.importTargetMonth,
+    state.currentRatioMonth,
     state.nextDeliveryDateBySupplier,
     state.orderLineStates,
     state.supplierConfigs,

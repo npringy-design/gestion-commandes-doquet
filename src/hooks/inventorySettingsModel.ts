@@ -5,6 +5,8 @@
 // Stockage : UNE ligne app_state par rôle de colonne, jamais un blob JSON global réécrit
 // en entier (cause de la perte de données de juin) :
 //   inventoryColumn:<rôle> -> { role, header }
+//   inventoryImportedAt:<mois> -> { month, at }  (date ISO UTC de l'import réussi, même portée que
+//                                  inventoryPeriod : par site et par mois, partagée par les fournisseurs)
 // =============================================================
 
 import {
@@ -15,11 +17,17 @@ import {
 
 export const INVENTORY_COLUMN_KEY_PREFIX = 'inventoryColumn:';
 
+export const INVENTORY_IMPORTED_AT_KEY_PREFIX = 'inventoryImportedAt:';
+
 export type InventorySettings = {
   columns: InventoryColumnChoices;
+  importedAt: Record<string, string>;
 };
 
-export const EMPTY_INVENTORY_SETTINGS: InventorySettings = { columns: {} };
+export const EMPTY_INVENTORY_SETTINGS: InventorySettings = { columns: {}, importedAt: {} };
+
+export const getInventoryImportedAtStateKey = (month: string): string =>
+  `${INVENTORY_IMPORTED_AT_KEY_PREFIX}${month}`;
 
 export const getInventoryColumnStateKey = (role: InventoryColumnRole): string =>
   `${INVENTORY_COLUMN_KEY_PREFIX}${role}`;
@@ -37,6 +45,9 @@ export const buildInventorySettingsRows = (settings: InventorySettings): Map<str
     const header = settings.columns[role];
     if (header) rows.set(getInventoryColumnStateKey(role), { role, header });
   });
+  Object.entries(settings.importedAt).forEach(([month, at]) => {
+    if (at) rows.set(getInventoryImportedAtStateKey(month), { month, at });
+  });
   return rows;
 };
 
@@ -45,9 +56,18 @@ export const reconstructInventorySettings = (
   values: Record<string, unknown>,
 ): InventorySettings | undefined => {
   const columns: InventoryColumnChoices = {};
+  const importedAt: Record<string, string> = {};
   let found = false;
 
   Object.entries(values).forEach(([stateKey, value]) => {
+    if (stateKey.startsWith(INVENTORY_IMPORTED_AT_KEY_PREFIX)) {
+      found = true;
+      const month = stateKey.slice(INVENTORY_IMPORTED_AT_KEY_PREFIX.length);
+      if (month && isObject(value) && typeof value.at === 'string' && Number.isFinite(Date.parse(value.at))) {
+        importedAt[month] = value.at;
+      }
+      return;
+    }
     if (!stateKey.startsWith(INVENTORY_COLUMN_KEY_PREFIX)) return;
     found = true;
     const role = stateKey.slice(INVENTORY_COLUMN_KEY_PREFIX.length);
@@ -56,7 +76,7 @@ export const reconstructInventorySettings = (
     }
   });
 
-  return found ? { columns } : undefined;
+  return found ? { columns, importedAt } : undefined;
 };
 
 // Une reprise cloud ne doit pas effacer un choix écrit ici et pas encore connu du cloud.
@@ -74,5 +94,12 @@ export const keepLocallyNewerInventorySettings = (
       columns[role] = header;
     }
   });
-  return { columns };
+  const importedAt = { ...cloud.importedAt };
+  Object.entries(local.importedAt).forEach(([month, at]) => {
+    const stateKey = getInventoryImportedAtStateKey(month);
+    if (at && localTsByKey[stateKey] && !Object.prototype.hasOwnProperty.call(snapshotValues, stateKey)) {
+      importedAt[month] = at;
+    }
+  });
+  return { columns, importedAt };
 };

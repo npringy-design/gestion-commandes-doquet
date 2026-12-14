@@ -321,6 +321,19 @@ const SupplierOrderPage: React.FC<SupplierOrderPageProps> = ({ state }) => {
         <ResetConfirmModal onConfirm={performReset} onClose={() => setShowResetConfirm(false)} />
       )}
 
+      {state.currentRatioMonth === undefined && Object.keys(state.detailedInventory).length > 0 && (
+        <div className="max-w-[1600px] mx-auto mb-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#C89245]/60 bg-[#FFF7EA] px-4 py-3 text-sm font-bold text-[#6B4A32]">
+          <span>Choisissez le mois en cours</span>
+          <button
+            type="button"
+            onClick={() => setView('ratios')}
+            className="min-h-[44px] rounded-xl bg-[#A85F2A] px-4 py-2 text-sm font-black text-white hover:bg-[#8F4E22]"
+          >
+            Ouvrir Calcul vente ratio
+          </button>
+        </div>
+      )}
+
       {/* ================================================================
           HEADER MOBILE-FIRST
           Mobile  : 2 rangées compactes (nom+nav | mode+infos)

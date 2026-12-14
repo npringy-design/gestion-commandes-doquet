@@ -23,7 +23,7 @@ try {
   const m = await import(pathToFileURL(join(tempDir, 'inventorySettingsModel.mjs')).href);
 
   // Une ligne par rôle, jamais un bloc global.
-  const settings = { columns: { productName: 'nom interne', consumptionValue: 'quantite vendue' } };
+  const settings = { columns: { productName: 'nom interne', consumptionValue: 'quantite vendue' }, importedAt: {} };
   const rows = m.buildInventorySettingsRows(settings);
   assert.equal(rows.size, 2);
   assert.ok(rows.has('inventoryColumn:productName') && rows.has('inventoryColumn:consumptionValue'));
@@ -34,8 +34,8 @@ try {
   assert.equal(m.reconstructInventorySettings({ 'ratioIgnoredLabel:pain': { key: 'pain' } }), undefined, 'Les libellés ignorés n’existent plus');
 
   // Reprise cloud : un choix local récent absent du cloud est conservé, sinon le cloud fait foi.
-  const cloud = { columns: { consumptionValue: 'quantite vendue' } };
-  const local = { columns: { productName: 'nom interne', consumptionValue: 'autre' } };
+  const cloud = { columns: { consumptionValue: 'quantite vendue' }, importedAt: {} };
+  const local = { columns: { productName: 'nom interne', consumptionValue: 'autre' }, importedAt: {} };
   const kept = m.keepLocallyNewerInventorySettings(
     cloud, local, { 'inventoryColumn:consumptionValue': {} },
     { 'inventoryColumn:productName': '2026-12-13T10:00:00.000Z' },
@@ -43,6 +43,22 @@ try {
   assert.equal(kept.columns.productName, 'nom interne');
   assert.equal(kept.columns.consumptionValue, 'quantite vendue', 'Le cloud fait foi quand la ligne y est');
   assert.equal(m.keepLocallyNewerInventorySettings(cloud, local, {}, {}).columns.productName, undefined);
+
+  // Date d'import : une ligne par mois, ISO UTC, même portée que inventoryPeriod (site + mois).
+  const dated = { columns: {}, importedAt: { jan: '2027-01-10T08:30:00.000Z', dec: '2026-12-28T09:00:00.000Z' } };
+  const datedRows = m.buildInventorySettingsRows(dated);
+  assert.equal(datedRows.size, 2);
+  assert.deepEqual(datedRows.get('inventoryImportedAt:jan'), { month: 'jan', at: '2027-01-10T08:30:00.000Z' });
+  assert.deepEqual(m.reconstructInventorySettings(Object.fromEntries(datedRows)).importedAt, dated.importedAt);
+  assert.deepEqual(m.reconstructInventorySettings({ 'inventoryImportedAt:feb': { month: 'feb', at: 'pas une date' } }).importedAt, {}, 'Une date invalide est ignorée');
+  const keptDates = m.keepLocallyNewerInventorySettings(
+    { columns: {}, importedAt: { dec: '2026-12-28T09:00:00.000Z' } },
+    { columns: {}, importedAt: { jan: '2027-01-10T08:30:00.000Z', dec: '2026-12-01T00:00:00.000Z' } },
+    { 'inventoryImportedAt:dec': {} },
+    { 'inventoryImportedAt:jan': '2027-01-10T08:31:00.000Z' },
+  );
+  assert.equal(keptDates.importedAt.jan, '2027-01-10T08:30:00.000Z', 'Une date écrite ici et pas encore au cloud est conservée');
+  assert.equal(keptDates.importedAt.dec, '2026-12-28T09:00:00.000Z', 'Le cloud fait foi quand la ligne y est');
 
   // Garde-fous de câblage : stockage par ligne, pas de blob global.
   const persistence = readFileSync(join(root, 'src/hooks/useAppStatePersistence.ts'), 'utf8');

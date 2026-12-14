@@ -376,6 +376,10 @@ export const confirmRatioDivisor = <P extends ReconcilableProduct>(
   );
 };
 
+// Remet un produit « À vérifier » pour un mois (sa liaison n'est plus fiable), sans toucher à son alias.
+export const reopenRatioLink = <P extends ReconcilableProduct>(product: P, month: string): P =>
+  withLink(product, month, { status: 'toConfirm', alias: product.ratioImportLinks?.[month]?.alias });
+
 // Retire le statut d'un mois : il sera recalculé au prochain rapprochement.
 export const clearRatioLink = <P extends ReconcilableProduct>(product: P, month: string): P => {
   if (!product.ratioImportLinks?.[month]) return product;

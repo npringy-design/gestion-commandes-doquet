@@ -19,7 +19,8 @@ import {
 import { SupplierConfig, PrepBatch, PrepItem, PrepImportsByMonth, ImportPeriodByMonth, PrepForecastsByDate, PrepSheetStocks, OrderTemplateRow, OrderTemplatesBySupplier } from '../types';
 import { MONTHS_ORDER, View, SupplierId } from '../constants';
 import { DailyCoversState, LimonadeCoversState } from '../utils/dateHelpers';
-import { getImportedValueForProduct, extractAllNamesFromCsvs, extractPeriodFromCsv } from '../utils/csvHelpers';
+import { getImportedValueForProduct, extractAllNamesFromCsvs, extractPeriodFromCsv, hasAliasInImport } from '../utils/csvHelpers';
+import { resolveCurrentRatioMonth } from '../utils/currentRatioMonth';
 import { cleanImportName, getAliasKeys, removeAlias } from '../utils/ratioImportNames';
 import {
   setActiveInventoryColumnChoices,
@@ -33,6 +34,7 @@ import {
   getRatioImportLink,
   markRatioNoMovement,
   reconcileRatioProducts,
+  reopenRatioLink,
 } from '../utils/ratioImportMatching';
 import {
   createInitialProducts,
@@ -632,6 +634,8 @@ useState<Record<string, SupplierConfig>>(() => mergeSupplierConfigsWithDefaults(
       productIds?: string[];
       supplierId?: string;
       forceOpen?: boolean;
+      // Réimport confirmé (« Remplacer les ventes ? » = Oui) : les produits Prêt du mois sont recalculés.
+      replace?: boolean;
     } = {},
   ) => {
     const csvByMonth = options.csv !== undefined
@@ -650,7 +654,7 @@ useState<Record<string, SupplierConfig>>(() => mergeSupplierConfigsWithDefaults(
         productIds,
         supplierId: options.supplierId,
       });
-      if (next === prev) return prev;
+      if (next === prev && !options.replace) return prev;
 
       // Passage en Prêt : seuls les produits dont la liaison vient d'être validée sont enregistrés.
       // Un produit déjà Prêt (ou jamais enregistré) n'est pas touché ; un produit dont la
@@ -659,7 +663,22 @@ useState<Record<string, SupplierConfig>>(() => mergeSupplierConfigsWithDefaults(
       let importNames: string[] | undefined;
       return next.map(product => {
         const old = before.get(product.id);
-        if (!old || old === product) return product;
+        if (!old || (old === product && !options.replace)) return product;
+        if (options.replace && isRatioProductMonthReady(old as ProductWithRatioSnapshots, month)) {
+          // Produit Prêt avant le réimport : recalculé avec le nouveau fichier. Un produit « pas
+          // vendu » absent du fichier reste Prêt (normal pour lui) ; un produit lié dont le libellé
+          // a disparu repasse À vérifier plutôt que de tomber à 0 sans le dire.
+          const oldStatus = getRatioImportLink(old, month)?.status;
+          const vanished = (oldStatus === 'ok' || oldStatus === 'auto')
+            && !hasAliasInImport(csvByMonth[month], product.searchName);
+          importNames ??= Array.from(extractAllNamesFromCsvs({ [month]: csvByMonth[month] }));
+          return settleRatioProductMonth(
+            vanished ? reopenRatioLink(product, month) : product,
+            month,
+            csvByMonth[month],
+            importNames,
+          );
+        }
         const wasReady = isRatioLinkStatusReady(getRatioImportLink(old, month)?.status);
         const isReady = isRatioLinkStatusReady(getRatioImportLink(product, month)?.status);
         if (isReady && !wasReady) {
@@ -701,6 +720,37 @@ useState<Record<string, SupplierConfig>>(() => mergeSupplierConfigsWithDefaults(
       );
     }));
   }, [inventorySettings.columns, setProductsWithoutDeleted, settleRatioProductMonth]);
+
+  // Import d'inventaire réussi (après la confirmation de réimport s'il y en a une) : la date d'import
+  // est enregistrée (UTC) puis les produits sont rapprochés. `replaced` = le mois avait déjà un
+  // inventaire et l'utilisateur a répondu Oui : les produits Prêt sont recalculés.
+  const registerInventoryImport = useCallback((month: string, csv: string, replaced = false) => {
+    setInventorySettings(prev => ({
+      ...prev,
+      importedAt: { ...prev.importedAt, [month]: new Date().toISOString() },
+    }));
+    reconcileRatioMonth(month, { csv, replace: replaced });
+  }, [reconcileRatioMonth]);
+
+  // Nombre de produits déjà enregistrés pour un mois (question « Remplacer les ventes ? »).
+  const getRatioMonthProtection = useCallback((month: string) => {
+    let ready = 0;
+    let frozen = 0;
+    products.forEach(product => {
+      if (isRatioProductMonthReady(product as ProductWithRatioSnapshots, month)) ready++;
+      else if (isRatioProductMonthFrozen(product.id, String(product.supplierId || 'doquet'), month)) frozen++;
+    });
+    return { ready, frozen };
+  }, [isRatioProductMonthFrozen, products]);
+
+  // Mois en cours des commandes : mois du dernier import (date d'import, sinon fin de période du
+  // fichier). Aucune déduction sans date : undefined, et l'utilisateur choisit.
+  const currentRatioMonth = useMemo(() => resolveCurrentRatioMonth({
+    months: MONTHS_ORDER,
+    hasInventory: month => !!detailedInventory[month],
+    importedAt: inventorySettings.importedAt,
+    periodTo: Object.fromEntries((Object.entries(inventoryPeriod) as [string, { to?: string } | undefined][]).map(([month, period]) => [month, period?.to])),
+  }), [detailedInventory, inventoryPeriod, inventorySettings.importedAt]);
 
   // Ajoute un alias (liaison manuelle, « C'est celui-ci », « Autre »).
   const addRatioAlias = useCallback((productId: string, alias: string) => {
@@ -916,6 +966,9 @@ useState<Record<string, SupplierConfig>>(() => mergeSupplierConfigsWithDefaults(
     ratioProductUnfrozenMonths,
     prepValidatedMonths,
     importTargetMonth,
+    currentRatioMonth,
+    registerInventoryImport,
+    getRatioMonthProtection,
     prepImportTargetMonth,
     supplierConfigs, setSupplierConfigs,
     products: mergedProducts, setProducts: setProductsWithoutDeleted,

@@ -147,7 +147,27 @@ try {
   ['salesValue', 'ratio', 'searchName', 'isLinked'].forEach((field) => {
     assert.match(hookSource, new RegExp(`\\[month\\]: \\{[\\s\\S]*?${field}`), `Le snapshot écrit ${field}`);
   });
-  assert.match(readFileSync(join(process.cwd(), 'src', 'components', 'OrderAnomalyGuard.tsx'), 'utf8'), /ratioSnapshots\[state\.importTargetMonth\]\?\.isLinked/);
+  assert.match(readFileSync(join(process.cwd(), 'src', 'components', 'OrderAnomalyGuard.tsx'), 'utf8'), /ratioSnapshots\[currentMonth\]\?\.isLinked/);
+
+  // --- Réimport d'un mois déjà rempli : question avant toute écriture, « Non » n'écrit rien ---
+  const statsSource = readFileSync(join(process.cwd(), 'src', 'pages', 'StatsPage.tsx'), 'utf8');
+  assert.equal(
+    (statsSource.match(/setDetailedInventory\(\(prev\) => \(\{ \.\.\.prev, \[targetMonth\]: content \}\)\)/g) ?? []).length,
+    1,
+    'Une seule écriture de l’inventaire, dans commitInventoryImport',
+  );
+  assert.match(statsSource, /const commitInventoryImport = \([\s\S]*?setDetailedInventory\(\(prev\) => \(\{ \.\.\.prev, \[targetMonth\]: content \}\)\)[\s\S]*?onInventoryImported\?\.\(targetMonth, content, replaced\)/);
+  assert.match(statsSource, /if \(detailedInventory\[targetMonth\]\) \{[\s\S]*?setPendingReplace\(\{ content[\s\S]*?\} else \{\s*commitInventoryImport\(content, targetMonth, period \?\? null, periodMismatchWarning, false\)/, 'Mois rempli : question ; mois vide : import direct');
+  assert.match(statsSource, /Remplacer les ventes de \{monthLabel\} \?/);
+  assert.match(statsSource, /onClick=\{\(\) => setPendingReplace\(null\)\}\s*>\s*Non, garder l'inventaire actuel/, 'Non : ferme la question, aucune autre action');
+  assert.equal((statsSource.match(/setPendingReplace\(null\)/g) ?? []).length, 2, 'Seuls Oui et Non ferment la question');
+  assert.equal((hookSource.match(/importedAt: \{ \.\.\.prev\.importedAt/g) ?? []).length, 1, 'La date d’import n’est écrite que dans registerInventoryImport');
+  assert.match(hookSource, /registerInventoryImport = useCallback\(\(month: string, csv: string, replaced = false\)[\s\S]*?importedAt: \{ \.\.\.prev\.importedAt, \[month\]: new Date\(\)\.toISOString\(\) \}/, 'Date en ISO UTC');
+  assert.match(hookSource, /reconcileRatioMonth\(month, \{ csv, replace: replaced \}\)/);
+  // Oui : seuls les produits Prêt sont recalculés ; libellé disparu = À vérifier, sauf « pas vendu ».
+  assert.match(hookSource, /options\.replace && isRatioProductMonthReady\(old as ProductWithRatioSnapshots, month\)/);
+  assert.match(hookSource, /oldStatus === 'ok' \|\| oldStatus === 'auto'\)\s*&& !hasAliasInImport\(csvByMonth\[month\], product\.searchName\)/);
+  assert.match(hookSource, /vanished \? reopenRatioLink\(product, month\) : product/);
 
   console.log('Figement vente OK : migration, fournisseur isolé et douze mois du nouveau produit ouverts.');
 } finally {

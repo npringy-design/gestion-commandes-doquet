@@ -464,6 +464,15 @@ try {
   assert.equal(ratioValue(unknownColumns, 'Steak'), 12, 'Le choix mémorisé est appliqué');
   columns.setActiveInventoryColumnChoices({});
 
+  // --- Réimport : un produit Prêt dont le libellé a disparu repasse À vérifier (alias conservé) ---
+  const reopened = matching.reopenRatioLink(
+    { id: 'x', name: 'x', searchName: 'Steak', ratioImportLinks: { jan: { status: 'ok', alias: 'Steak' }, feb: { status: 'ok' } } },
+    'jan',
+  );
+  assert.deepEqual(reopened.ratioImportLinks.jan, { status: 'toConfirm', alias: 'Steak' });
+  assert.equal(reopened.ratioImportLinks.feb.status, 'ok', 'Les autres mois ne bougent pas');
+  assert.equal(reopened.searchName, 'Steak');
+
   // --- Index du CSV (lecture de chaque mois) : mêmes résultats que la lecture d'origine ---
   const indexCsv = [
     'Libellé;Conso Théorique Qté;Destination de Stock',
