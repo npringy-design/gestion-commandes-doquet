@@ -88,6 +88,10 @@ export interface ReviewCandidate {
   // previous : nom que l'utilisateur vient de retirer ; system : nom retenu par le système ;
   // lastMonth : nom reconnu le mois précédent.
   tag?: 'previous' | 'system' | 'lastMonth';
+  // Nom déjà relié à un autre produit : proposé quand même, avec la mention « Déjà relié à … ».
+  claimedBy?: string;
+  // Le produit qui le détient est chez le même fournisseur : la liaison est refusée (un nom par produit).
+  claimedSameSupplier?: boolean;
 }
 
 export interface ReviewCard {
@@ -115,6 +119,8 @@ interface BuildReviewCardsArgs<P extends ReconcilableProduct> {
   isLegacyFrozen: (product: P) => boolean;
 }
 
+// Nom reconnu avant celui que le système vient de retenir : lien d'un autre mois, sinon le dernier
+// autre nom enregistré sur le produit (un renommage ajoute le nouveau nom après l'ancien).
 const findPreviousName = (
   product: ReconcilableProduct,
   month: string,
@@ -122,13 +128,15 @@ const findPreviousName = (
   currentKey: string,
 ): string | undefined => {
   const index = months.indexOf(month);
-  if (index < 0 || months.length === 0) return undefined;
-  for (let step = 1; step < months.length; step++) {
-    const other = months[(index - step + months.length) % months.length];
-    const alias = product.ratioImportLinks?.[other]?.alias;
-    if (alias && cleanImportName(alias) !== currentKey) return alias;
+  if (index >= 0 && months.length > 0) {
+    for (let step = 1; step < months.length; step++) {
+      const other = months[(index - step + months.length) % months.length];
+      const alias = product.ratioImportLinks?.[other]?.alias;
+      if (alias && cleanImportName(alias) !== currentKey) return alias;
+    }
   }
-  return undefined;
+  const others = parseAliases(product.searchName).filter(alias => cleanImportName(alias) !== currentKey);
+  return others[others.length - 1];
 };
 
 export const buildReviewCards = <P extends ReconcilableProduct>({
@@ -143,11 +151,20 @@ export const buildReviewCards = <P extends ReconcilableProduct>({
   if (!month || !csv) return [];
   const rows = readImportRows(csv);
   const rowByKey = new Map(rows.map(row => [row.key, row]));
-  const claimedBy = (key: string, productId: string) => allProducts.some(other => (
-    other.id !== productId
-    && String(other.supplierId || 'doquet') === String(allProducts.find(p => p.id === productId)?.supplierId || 'doquet')
-    && getAliasKeys(other.searchName).has(key)
+  // Produit qui détient déjà ce nom de l'import (tous fournisseurs : le rapprochement réserve le nom
+  // au premier produit qui le porte).
+  const holderOf = (key: string, product: P): P | undefined => allProducts.find(other => (
+    other.id !== product.id && getAliasKeys(other.searchName).has(key)
   ));
+  const annotate = (candidate: ReviewCandidate, product: P): ReviewCandidate => {
+    const holder = holderOf(cleanImportName(candidate.name), product);
+    if (!holder) return candidate;
+    return {
+      ...candidate,
+      claimedBy: holder.name || holder.searchName,
+      claimedSameSupplier: String(holder.supplierId || 'doquet') === String(product.supplierId || 'doquet'),
+    };
+  };
 
   const cards: ReviewCard[] = [];
   products.forEach((product) => {
@@ -163,10 +180,6 @@ export const buildReviewCards = <P extends ReconcilableProduct>({
       unitLabel: getUnitConversionLabel(csv, product),
     };
 
-    if (link?.status === 'noMovement') {
-      cards.push({ ...base, kind: 'systemNoMovement', candidates: [] });
-      return;
-    }
 
     const hasLinkedAlias = link?.alias !== undefined && (
       link.status === 'auto' || link.status === 'ok' || link.status === 'divisorToConfirm'
@@ -181,8 +194,8 @@ export const buildReviewCards = <P extends ReconcilableProduct>({
         const previousKey = previousName ? cleanImportName(previousName) : '';
         const previousRow = previousKey ? rowByKey.get(previousKey) : undefined;
         const candidates: ReviewCandidate[] = [{ name: systemName, grammageDiffers: false, tag: 'system' }];
-        if (previousRow && !claimedBy(previousKey, product.id)) {
-          candidates.push({ name: previousRow.name, grammageDiffers: false, tag: 'lastMonth' });
+        if (previousRow) {
+          candidates.push(annotate({ name: previousRow.name, grammageDiffers: false, tag: 'lastMonth' }, product));
         }
         cards.push({ ...base, kind: 'autoRename', candidates, previousName, systemName });
         return;
@@ -197,25 +210,33 @@ export const buildReviewCards = <P extends ReconcilableProduct>({
       return;
     }
 
-    // Aucun lien validable : propositions de l'import (le nom retiré en dernier passe en premier).
-    const found = getImportCandidates(product, month, allProducts, csvByMonth);
-    const candidates: ReviewCandidate[] = [
+    // Propositions de l'import, y compris les noms déjà reliés à un autre produit (affichés avec la
+    // mention « Déjà relié à … », après les noms libres). Même recherche pour « pas vendu » posé par le
+    // système : un produit absent est souvent vendu sous un nouveau nom. Le nom retiré en dernier passe en premier.
+    const found = getImportCandidates(product, month, [], csvByMonth);
+    const ownKeys = getAliasKeys(product.searchName);
+    const raw: ReviewCandidate[] = [
       ...found.same.map(name => ({ name, grammageDiffers: false })),
       ...found.near.map(name => ({ name, grammageDiffers: true })),
       ...found.similar.map(name => ({
         name,
         grammageDiffers: getNameGrammage(name) !== getNameGrammage(expectedName),
       })),
-    ];
+    ].filter(candidate => !ownKeys.has(cleanImportName(candidate.name)));
+    const annotated = raw.map(candidate => annotate(candidate, product));
+    const candidates = [...annotated.filter(c => !c.claimedBy), ...annotated.filter(c => c.claimedBy)];
     const previousKey = link?.alias ? cleanImportName(link.alias) : '';
-    const previousRow = previousKey ? rowByKey.get(previousKey) : undefined;
-    const ordered: ReviewCandidate[] = previousRow && !claimedBy(previousKey, product.id)
+    const previousRow = previousKey && !ownKeys.has(previousKey) ? rowByKey.get(previousKey) : undefined;
+    const ordered: ReviewCandidate[] = previousRow
       ? [
-        { name: previousRow.name, grammageDiffers: false, tag: 'previous' },
+        annotate({ name: previousRow.name, grammageDiffers: false, tag: 'previous' }, product),
         ...candidates.filter(candidate => cleanImportName(candidate.name) !== previousKey),
       ]
       : candidates;
-    cards.push({ ...base, kind: ordered.length > 0 ? 'proposal' : 'noClose', candidates: ordered });
+    const kind: ReviewCardKind = link?.status === 'noMovement'
+      ? 'systemNoMovement'
+      : ordered.length > 0 ? 'proposal' : 'noClose';
+    cards.push({ ...base, kind, candidates: ordered });
   });
   return cards;
 };

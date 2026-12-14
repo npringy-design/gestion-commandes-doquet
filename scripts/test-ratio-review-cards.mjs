@@ -49,6 +49,9 @@ try {
     'Moutarde ancienne;1;Cuisine;à la pièce',
     'Crème fleurette;2;Cuisine;au kg',
     'Sel fin;5;Cuisine;au kg',
+    'Ribs de porc cuit BBQ pièce 550 G JPAC à la pcs (surg) -p;88;Cuisine;à la pièce',
+    'Crispy bacon tranche entière kg Hippo (surg) -p;13.4;Cuisine;au kg',
+    'Nouveau nom retenu;3;Cuisine;à la pièce',
   ].join('\n');
   const csvByMonth = Object.fromEntries(months.filter((_, index) => index % 2 === 0).map(month => [month, csv]));
   const key = names.cleanImportName;
@@ -56,6 +59,7 @@ try {
   // Un produit par situation. Chaque mois reçoit le même jeu : seules les liaisons du mois testé comptent.
   const withLinks = (link) => Object.fromEntries(months.map(month => [month, link]));
   const make = (id, searchName, extra = {}) => ({ id, name: `Produit ${id}`, searchName, supplierId: 'c10', salesHistory: {}, ...extra });
+  const month0 = 'sep';
   const baseProducts = () => [
     make('ready', 'Beurre doux', { name: 'Beurre doux', ratioImportLinks: withLinks({ status: 'ok', alias: 'Beurre doux' }) }),
     make('proposal', 'Pain losange 45g', { ratioImportLinks: withLinks({ status: 'toConfirm' }) }),
@@ -76,6 +80,15 @@ try {
       importDivisor: '',
       storageUnit: 'pièce',
     }),
+    // Produits vendus sous un nouveau nom : « pas vendu » posé par le système, mais le fichier contient un nom proche.
+    make('ribs', 'Ribs porc cuit sauce barbecue s/v 550 G carton 11 Kg JPAC', { supplierId: 'c10', ratioImportLinks: withLinks({ status: 'noMovement' }) }),
+    make('crispy', 'Crispy bacon tranche entière au Kg 1 Kg PHILEA', { ratioImportLinks: withLinks({ status: 'noMovement' }) }),
+    // Le nom du fichier proche de « crispy bacon » est déjà relié à un produit d'un autre fournisseur.
+    make('oignon', 'Crispy bacon tranche entière kg Hippo (surg) -p', {
+      name: 'oignon crispy', supplierId: 'autre', ratioImportLinks: withLinks({ status: 'ok', alias: 'Crispy bacon tranche entière kg Hippo (surg) -p' }),
+    }),
+    // Renommage automatique : l'ancien nom n'est dans aucun autre mois, seulement dans la liste des noms du produit.
+    make('rename', 'Ancien nom || Nouveau nom retenu', { ratioImportLinks: { [month0]: { status: 'auto', alias: 'Nouveau nom retenu' } } }),
     make('nolink', 'Autre produit'),
     make('other-supplier', 'Pain losange 45g', { supplierId: 'autre', ratioImportLinks: withLinks({ status: 'toConfirm' }) }),
   ];
@@ -126,6 +139,26 @@ try {
   assert.equal(cards.auto.previousName, 'Moutarde ancienne', 'renommage automatique : l’ancien nom du mois précédent est affiché');
   assert.deepEqual(cards.auto.candidates.map(candidate => candidate.tag), ['system', 'lastMonth']);
   assert.equal(cards.system.kind, 'systemNoMovement');
+  // « Pas vendu » posé par le système : la carte cherche les noms proches comme une proposition.
+  assert.equal(cards.ribs.kind, 'systemNoMovement');
+  assert.ok(
+    cards.ribs.candidates.some(candidate => candidate.name.startsWith('Ribs de porc cuit BBQ')),
+    'Ribs : le nom du fichier est proposé avec « C’est celui-ci »',
+  );
+  assert.equal(cards.crispy.kind, 'systemNoMovement');
+  const claimedCandidate = cards.crispy.candidates.find(candidate => candidate.name.startsWith('Crispy bacon tranche entière kg'));
+  assert.ok(claimedCandidate, 'Crispy bacon : le nom est proposé même s’il est déjà relié à un autre produit');
+  assert.equal(claimedCandidate.claimedBy, 'oignon crispy', '« Déjà relié à oignon crispy »');
+  assert.equal(claimedCandidate.claimedSameSupplier, false, 'autre fournisseur : la liaison reste possible');
+  assert.equal(
+    cards.crispy.candidates.findIndex(candidate => candidate === claimedCandidate),
+    cards.crispy.candidates.length - 1,
+    'les noms déjà reliés passent après les noms libres',
+  );
+  // Renommage automatique : « Avant : » = dernier autre nom du produit quand aucun autre mois n'en porte.
+  assert.equal(cards.rename.kind, 'autoRename');
+  assert.equal(cards.rename.previousName, 'Ancien nom');
+  assert.equal(cards.rename.systemName, 'Nouveau nom retenu');
   assert.equal(cards.conversion.kind, 'conversion');
   assert.match(cards.conversion.unitLabel, /Conversion d'unité/);
   assert.equal(cards.both.kind, 'autoRename', 'nom à valider ET conversion : la carte demande d’abord le nom');

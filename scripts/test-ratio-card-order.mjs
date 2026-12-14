@@ -70,6 +70,9 @@ try {
   assert.match(panelSource, /const VISIBLE_CARDS = 6;/);
   assert.match(panelSource, /Voir les \$\{hiddenCount\} autres/);
   assert.match(panelSource, /Voir moins/);
+  assert.match(panelSource, /Avant : \{card\.previousName\}/, 'Renommage automatique : ligne « Avant : »');
+  assert.match(panelSource, /Déjà relié à \{candidate\.claimedBy\}/, 'Nom déjà relié : mention affichée');
+  assert.match(panelSource, /card\.kind === 'systemNoMovement' && card\.candidates\.length === 0/, '« Pas vendu ce mois » n’est premier que sans proposition');
   ['C\'est celui-ci', 'Autre', 'Pas vendu ce mois', 'Valider la conversion'].forEach((label) => {
     assert.ok(panelSource.includes(label), `Bouton « ${label} »`);
   });

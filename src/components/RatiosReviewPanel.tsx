@@ -141,12 +141,11 @@ const RatiosReviewPanel: React.FC<RatiosReviewPanelProps> = ({
               <p className="mt-1 text-[11px] font-black uppercase tracking-[0.08em] text-[#A85F2A]">{CARD_TITLES[card.kind]}</p>
             </div>
 
-            {card.kind === 'autoRename' && card.previousName && card.systemName && (
-              <p className="mt-2 flex flex-wrap items-center gap-2 rounded-xl bg-[#F4ECDD] px-3 py-2 text-xs font-bold text-[#6C3C2B]">
-                <span className="rounded-md bg-white px-2 py-1">Mois précédent : {card.previousName}</span>
-                <span aria-hidden="true">→</span>
-                <span className="rounded-md bg-white px-2 py-1">Retenu : {card.systemName}</span>
-              </p>
+            {card.kind === 'autoRename' && card.systemName && (
+              <div className="mt-2 rounded-xl bg-[#F4ECDD] px-3 py-2 text-xs font-bold text-[#6C3C2B]">
+                <p className="break-words">Retenu : {card.systemName}</p>
+                {card.previousName && <p className="mt-1 break-words text-[#8B6B54]">Avant : {card.previousName}</p>}
+              </div>
             )}
 
             {card.kind === 'conversion' ? (
@@ -165,7 +164,9 @@ const RatiosReviewPanel: React.FC<RatiosReviewPanelProps> = ({
               <div className="mt-2 space-y-1.5">
                 {card.kind === 'systemNoMovement' && (
                   <p className="text-[11px] font-semibold text-[#8B6B54]">
-                    Ce produit était lié avant et n'apparaît plus dans l'import : confirmez qu'il n'a pas été vendu, ou choisissez son nom.
+                    {card.candidates.length > 0
+                      ? 'Ce produit était lié avant et n\'apparaît plus sous ce nom dans l\'import : il est peut-être vendu sous un nouveau nom.'
+                      : 'Ce produit était lié avant et n\'apparaît plus dans l\'import : confirmez qu\'il n\'a pas été vendu, ou choisissez son nom.'}
                   </p>
                 )}
                 {card.kind === 'noClose' && (
@@ -185,6 +186,11 @@ const RatiosReviewPanel: React.FC<RatiosReviewPanelProps> = ({
                           {CANDIDATE_TAGS[candidate.tag]}
                         </span>
                       )}
+                      {candidate.claimedBy && (
+                        <span className="ml-2 rounded-md bg-[#EDE3F7] px-1.5 py-0.5 text-[9px] font-black uppercase text-[#5B3A8A]">
+                          Déjà relié à {candidate.claimedBy}
+                        </span>
+                      )}
                       {candidate.grammageDiffers && (
                         <span className="ml-2 rounded-md bg-[#FDE2C0] px-1.5 py-0.5 text-[9px] font-black uppercase text-[#A05A28]">
                           Grammage différent
@@ -193,7 +199,8 @@ const RatiosReviewPanel: React.FC<RatiosReviewPanelProps> = ({
                     </span>
                     <button
                       type="button"
-                      disabled={!canEdit}
+                      disabled={!canEdit || candidate.claimedSameSupplier === true}
+                      title={candidate.claimedSameSupplier ? 'Ce nom est déjà relié à un autre produit de ce fournisseur' : undefined}
                       onClick={() => onConfirmAlias(card.productId, candidate.name)}
                       className={actionButtonClass}
                     >
@@ -201,7 +208,7 @@ const RatiosReviewPanel: React.FC<RatiosReviewPanelProps> = ({
                     </button>
                   </div>
                 ))}
-                {renderOtherAndNoMovement(card, card.kind === 'systemNoMovement')}
+                {renderOtherAndNoMovement(card, card.kind === 'systemNoMovement' && card.candidates.length === 0)}
               </div>
             )}
           </div>
