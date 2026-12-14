@@ -209,6 +209,15 @@ try {
   const moveRestored = gestures.restoreProductsFromUndo(moved, moveUndo.befores);
   assert.deepEqual(moveRestored, moveInitial, 'Annuler rétablit les deux produits à l’identique');
   assert.deepEqual(moveRestored.map(rowOf), moveInitial.map(rowOf), 'lignes enregistrées identiques après Annuler');
+  // Objet complet de chaque produit, champ par champ et dans le même ordre des clés (pas seulement les champs métier).
+  moveInitial.forEach((product, index) => {
+    assert.equal(JSON.stringify(moveRestored[index]), JSON.stringify(product), `produit ${product.id} : objet complet identique après Annuler`);
+    assert.deepEqual(Object.keys(moveRestored[index]), Object.keys(product), `produit ${product.id} : mêmes champs`);
+  });
+  // Les copies d'avant sont les copies ENREGISTRÉES : jamais la copie fusionnée avec les lignes de commande.
+  assert.match(read('src', 'hooks', 'useAppState.ts'), /const rawProductsRef = useRef\(visibleProducts\)/, 'copies brutes');
+  assert.doesNotMatch(read('src', 'pages', 'RatiosPage.tsx'), /const before = products\.find|map\(id => products\.find|map\(proposal => products\.find/, 'Annuler ne capture plus la copie fusionnée');
+  assert.equal((read('src', 'pages', 'RatiosPage.tsx').match(/state\.captureRatioProducts\(/g) ?? []).length, 3, 'geste simple, lot et déplacement capturent la copie enregistrée');
   assert.equal(JSON.stringify(takerCards()), JSON.stringify(model.buildReviewCards({ products: moveRestored.filter(item => item.supplierId === 'c10'), allProducts: moveRestored, month, csvByMonth: moveCsvByMonth, months, isLegacyFrozen: () => false })), 'écran identique après Annuler');
 
   // Branchement : bandeau Annuler, en-tête fixe, bloc « Tout est prêt », Entrée sans action définitive.

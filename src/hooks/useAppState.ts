@@ -812,6 +812,16 @@ useState<Record<string, SupplierConfig>>(() => mergeSupplierConfigsWithDefaults(
     )));
   }, [getRatioWorkMonthForSupplier, products, setProductsWithoutDeleted, settleRatioProductMonth]);
 
+  // Copies ENREGISTRÉES des produits (sans la fusion avec les lignes de commande : stock, livraison, cible, conditionnement).
+  // « Annuler » doit remettre exactement ces copies : restaurer la copie fusionnée écrirait ces champs dans la fiche produit.
+  const rawProductsRef = useRef(visibleProducts);
+  rawProductsRef.current = visibleProducts;
+  const captureRatioProducts = useCallback((productIds: string[]): ProductWithHistory[] => (
+    productIds
+      .map(id => rawProductsRef.current.find(product => product.id === id))
+      .filter((product): product is ProductWithHistory => !!product)
+  ), []);
+
   // « Annuler » : remet la copie complète du produit d'avant le geste (écran et sauvegarde repartent de cet état).
   const restoreRatioProducts = useCallback((snapshots: ProductWithHistory[]) => {
     setProductsWithoutDeleted(prev => restoreProductsFromUndo(prev, snapshots));
@@ -1016,6 +1026,7 @@ useState<Record<string, SupplierConfig>>(() => mergeSupplierConfigsWithDefaults(
     markRatioProductNoMovement,
     setRatioProductDivisor,
     restoreRatioProducts,
+    captureRatioProducts,
     togglePrepValidateMonth,
     updateProductValue,
     updateOrderLineField,

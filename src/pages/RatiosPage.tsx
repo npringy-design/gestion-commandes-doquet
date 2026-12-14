@@ -256,7 +256,7 @@ const RatiosPage: React.FC<RatiosPageProps> = ({
   React.useEffect(() => { setUndoEntry(null); }, [safeRatioTab, monthKey]);
 
   const runCardGesture = (productId: string, kind: RatioGestureKind, apply: () => void, importName?: string) => {
-    const before = products.find(product => product.id === productId);
+    const before = state.captureRatioProducts([productId])[0];
     // Nom déjà pris par un autre produit du fournisseur : la liaison est refusée (avertissement), rien à annuler.
     const refused = kind === 'alias' && !!before && !!importName && products.some(other => (
       other.id !== productId
@@ -270,9 +270,7 @@ const RatiosPage: React.FC<RatiosPageProps> = ({
   };
   // Déplacement d'un nom d'un produit à l'autre (même fournisseur) : un seul « Annuler » remet les deux produits.
   const runMoveGesture = (toProductId: string, importName: string, fromProductId: string) => {
-    const befores = [fromProductId, toProductId]
-      .map(id => products.find(product => product.id === id))
-      .filter((product): product is RatioViewProduct => !!product);
+    const befores = state.captureRatioProducts([fromProductId, toProductId]);
     state.moveRatioAlias(fromProductId, toProductId, importName, monthKey);
     const target = befores.find(product => product.id === toProductId);
     if (befores.length < 2 || !target) return;
@@ -282,9 +280,7 @@ const RatiosPage: React.FC<RatiosPageProps> = ({
 
   // Lot : toutes les propositions sûres d'un coup, un seul « Annuler » qui remet toutes les copies d'avant.
   const runBatchConfirm = (proposals: SafeProposal[]) => {
-    const befores = proposals
-      .map(proposal => products.find(product => product.id === proposal.productId))
-      .filter((product): product is RatioViewProduct => !!product);
+    const befores = state.captureRatioProducts(proposals.map(proposal => proposal.productId));
     proposals.forEach(proposal => state.addRatioAlias(proposal.productId, proposal.name, monthKey));
     if (befores.length === 0) return;
     undoToken.current += 1;
