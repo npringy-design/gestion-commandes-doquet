@@ -11,6 +11,8 @@
 
 import { useState, useMemo, useCallback, useEffect, useRef } from 'react';
 import { useToast } from '../components/Toast';
+import { getPendingAppStateEntries } from '../utils/reliableSaveQueue';
+import { getDeletedRatioProductIdsFromPending } from './ratioProductPersistenceModel';
 import {
   MONTHLY_COVERS as INITIAL_COVERS,
   ProductWithHistory,
@@ -190,8 +192,10 @@ useState<Record<string, SupplierConfig>>(() => mergeSupplierConfigsWithDefaults(
 
   // Produits supprimés volontairement dans Calcul vente ratio.
   // Garde-fou contre un rechargement cloud/import qui réinjecte les produits quelques secondes après.
+  // Reconstruite au démarrage depuis la file de sauvegarde : un produit supprimé dont le marqueur
+  // n'est pas encore confirmé par Supabase ne réapparaît pas après un rechargement.
   const [deletedRatioProductIds, setDeletedRatioProductIds] =
-    useState<string[]>([]);
+    useState<string[]>(() => getDeletedRatioProductIdsFromPending(getPendingAppStateEntries()));
 
   const deletedRatioProductIdSet = useMemo(
     () => new Set(deletedRatioProductIds),

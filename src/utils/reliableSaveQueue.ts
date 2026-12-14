@@ -135,6 +135,18 @@ const appStatePending = new Map<string, ScheduledAppStateSave>();
 const orderLineTimers = new Map<string, ReturnType<typeof setTimeout>>();
 const orderLinePending = new Map<string, ScheduledOrderLineSave>();
 
+// Écritures app_state encore en attente d'envoi (file locale) : lues au démarrage pour ne pas
+// perdre une intention locale tant que Supabase ne l'a pas confirmée (ex. suppression d'un produit).
+export const getPendingAppStateEntries = (): { key: string; value: unknown }[] =>
+  readQueue()
+    .filter((item): item is AppStateQueueItem => item.kind === 'app_state')
+    .map(item => ({ key: item.key, value: item.value }));
+
+// Vrai tant qu'une modification n'est pas confirmée par Supabase (file non vide, ou écriture
+// planifiée pas encore partie) : sert à avertir avant la fermeture de l'onglet.
+export const hasUnsavedReliableChanges = (): boolean =>
+  readQueue().length > 0 || appStatePending.size > 0 || orderLinePending.size > 0;
+
 const commitAppState = async (key: string): Promise<void> => {
   const pending = appStatePending.get(key);
   if (!pending) return;

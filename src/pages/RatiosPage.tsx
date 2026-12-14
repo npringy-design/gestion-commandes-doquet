@@ -68,7 +68,10 @@ const RatiosPage: React.FC<RatiosPageProps> = ({
   state,
 }) => {
   const { profile } = useAuth();
-  const canEdit = canEditRatios(profile);
+  const canEditByRole = canEditRatios(profile);
+  // Pendant le chargement depuis le cloud, un geste ne serait pas enregistré : boutons désactivés.
+  const cloudLoading = !state.supabaseLoaded;
+  const canEdit = canEditByRole && !cloudLoading;
 
   const {
     setView,
@@ -300,7 +303,13 @@ const RatiosPage: React.FC<RatiosPageProps> = ({
           </div>
         )}
 
-        {!canEdit && (
+        {cloudLoading && (
+          <div role="status" className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-800">
+            Chargement… les actions sont disponibles dès que les données sont chargées.
+          </div>
+        )}
+
+        {!canEditByRole && (
           <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-800">
             Lecture seule sur les ratios pour votre rôle.
           </div>

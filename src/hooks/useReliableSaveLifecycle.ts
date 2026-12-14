@@ -3,9 +3,11 @@ import { isSupabaseConfigured } from '../lib/supabaseClient';
 import {
   flushReliablePendingSaves,
   getReliablePendingSaveCount,
+  hasUnsavedReliableChanges,
   retryReliablePendingSaves,
   type ReliableSaveFailureReason,
 } from '../utils/reliableSaveQueue';
+import { createBeforeUnloadHandler } from './pendingSaveRetryModel';
 import {
   getConfirmedSyncStatus,
   getPendingSaveFeedback,
@@ -121,7 +123,9 @@ export const useReliableSaveLifecycle = ({
 
     retryInFlightRef.current = true;
     clearSyncTimer();
-    setSyncStatus('saving');
+    // La file n'est pas vide : le message « en attente » reste affiché pendant le nouvel essai
+    // (pas de clignotement vers « en cours »), il disparaît seulement quand la file est vidée.
+    setSyncStatus('pending');
 
     try {
       const result = await retryReliablePendingSaves({
@@ -164,6 +168,13 @@ export const useReliableSaveLifecycle = ({
       document.removeEventListener('visibilitychange', handleHidden);
       window.removeEventListener('pagehide', flushReliablePendingSaves);
     };
+  }, []);
+
+  // Avertit avant la fermeture de l'onglet tant que des modifications ne sont pas confirmées.
+  useEffect(() => {
+    const handleBeforeUnload = createBeforeUnloadHandler(hasUnsavedReliableChanges);
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
   }, []);
 
   useEffect(() => () => clearSyncTimer(), [clearSyncTimer]);

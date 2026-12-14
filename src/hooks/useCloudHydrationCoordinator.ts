@@ -2,7 +2,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ProductWithHistory } from '../data';
 import { isSupabaseConfigured } from '../lib/supabaseClient';
 import type { OrderState } from '../types';
+import { getReliablePendingSaveCount } from '../utils/reliableSaveQueue';
 import { loadAllFromSupabase } from '../utils/supabase';
+import { startPendingSaveRetryLoop } from './pendingSaveRetryModel';
 import type { AppStateCloudRow } from './appStateSyncModel';
 import { createIdleDeferral } from './idleDeferralModel';
 import { isUserTyping } from './useAppStateRealtimeEvents';
@@ -115,7 +117,16 @@ export const useCloudHydrationCoordinator = ({
     void retryQueuedSaves();
     const handleOnline = () => { void retryQueuedSaves(); };
     window.addEventListener('online', handleOnline);
-    return () => window.removeEventListener('online', handleOnline);
+    // Reprise automatique toutes les 30 s tant que la file n'est pas vide (Supabase injoignable
+    // alors qu'internet fonctionne : aucun événement de connexion ne se produit).
+    const stopRetryLoop = startPendingSaveRetryLoop({
+      getPendingCount: getReliablePendingSaveCount,
+      retry: retryQueuedSaves,
+    });
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      stopRetryLoop();
+    };
   }, [retryQueuedSaves, supabaseLoaded]);
 
   return {

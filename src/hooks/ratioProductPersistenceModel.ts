@@ -31,6 +31,21 @@ export const isRatioProductTombstone = (value: unknown): value is RatioProductTo
   return candidate.deleted === true && typeof candidate.productId === 'string';
 };
 
+// Produits dont la suppression n'est pas encore confirmée par Supabase : leur marqueur de
+// suppression est encore dans la file de sauvegarde. La liste « supprimés » de l'écran en est
+// reconstruite au démarrage, donc un produit supprimé ne réapparaît pas après un rechargement
+// tant que le marqueur n'est pas parti.
+export const getDeletedRatioProductIdsFromPending = (
+  entries: { key: string; value: unknown }[],
+): string[] => {
+  const ids = new Set<string>();
+  entries.forEach(({ key, value }) => {
+    const productId = getRatioProductIdFromStateKey(key);
+    if (productId !== null && isRatioProductTombstone(value)) ids.add(productId);
+  });
+  return Array.from(ids);
+};
+
 const isProduct = (value: unknown): value is ProductWithHistory => {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const candidate = value as Partial<ProductWithHistory>;
