@@ -464,12 +464,10 @@ useState<Record<string, SupplierConfig>>(() => mergeSupplierConfigsWithDefaults(
     const mR: Record<string, number> = {};
     const mS: Record<string, { value: number; isImported: boolean; isValidated: boolean }> = {};
 
-    // RÈGLE PERF (workMonth) :
-    // - Mois figés (validated) : on affiche uniquement le snapshot figé -> jamais de lecture CSV
-    // - Mois de travail (importTargetMonth) : seul mois autorisé à lire/parsing CSV + matching/alertes
-    // - Autres mois non figés : 0 (pas de parsing, pas de fallback salesHistory)
+    // Mois protégés (ancien figé ou produit « Prêt ») : valeur enregistrée, jamais de lecture CSV.
+    // Autres mois : le produit lit le CSV de son propre mois (index mis en cache, voir csvHelpers).
+    // Un mois sans CSV vaut 0. Pas de repli sur salesHistory.
     const supplierId = String(p.supplierId || 'doquet');
-    const productWorkMonth = getRatioWorkMonthForSupplier(supplierId);
     MONTHS_ORDER.forEach(m => {
       // Protégé = ancien figé OU produit « Prêt » pour ce mois.
       const isValidated = isRatioProductMonthProtected(
@@ -480,7 +478,6 @@ useState<Record<string, SupplierConfig>>(() => mergeSupplierConfigsWithDefaults(
         p as ProductWithRatioSnapshots & { id: string },
         m,
       );
-      const isWorkMonth = m === productWorkMonth;
 
       let importedVal: number | null = null;
       let val = 0;
@@ -489,7 +486,7 @@ useState<Record<string, SupplierConfig>>(() => mergeSupplierConfigsWithDefaults(
 
       if (isValidated) {
         val = snapshot?.salesValue ?? p.salesHistory[m] ?? 0;
-      } else if (isWorkMonth) {
+      } else if (detailedInventory[m]) {
         importedVal = getImportedValueForProduct(
           detailedInventory[m],
           p.searchName,
@@ -510,14 +507,14 @@ useState<Record<string, SupplierConfig>>(() => mergeSupplierConfigsWithDefaults(
       const c = denom || 1;
       r = isValidated && snapshot ? Number(snapshot.ratio || 0) : val / c;
 
-      mS[m] = { value: val, isImported: !isValidated && isWorkMonth && importedVal !== null, isValidated };
+      mS[m] = { value: val, isImported: !isValidated && importedVal !== null, isValidated };
       mR[m] = r;
 
       if (val > 0) { totalR += r; countR++; }
     });
 
     return { avgRatio: countR > 0 ? totalR / countR : 0, mR, mS };
-  }, [covers, limonadeCoversRealized, supplierConfigs, detailedInventory, getRatioWorkMonthForSupplier, ratioProductUnfrozenMonths, ratioValidatedMonths, ratioValidatedMonthsBySupplier]);
+  }, [covers, limonadeCoversRealized, supplierConfigs, detailedInventory, ratioProductUnfrozenMonths, ratioValidatedMonths, ratioValidatedMonthsBySupplier]);
 
   const isRatioSupplierMonthFrozen = useCallback((supplierId: string, month: string) => (
     resolveRatioSupplierMonthFrozen(

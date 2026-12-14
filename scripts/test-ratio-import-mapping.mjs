@@ -464,6 +464,33 @@ try {
   assert.equal(ratioValue(unknownColumns, 'Steak'), 12, 'Le choix mémorisé est appliqué');
   columns.setActiveInventoryColumnChoices({});
 
+  // --- Index du CSV (lecture de chaque mois) : mêmes résultats que la lecture d'origine ---
+  const indexCsv = [
+    'Libellé;Conso Théorique Qté;Destination de Stock',
+    'Steak haché 150g;10,4;Cuisine',
+    'Steak haché 150g;2,3;Bar',
+    'Frites -p;7;Cuisine',
+    'Frites surgelées hippo;5;Cuisine',
+    'Pain 45g;3;Cuisine',
+  ].join('\n');
+  const exactValue = (search, divisor) => getImportedValueForProduct(indexCsv, search, divisor); // chemin d'origine (repli actif)
+  ['Steak haché 150g', 'Pain 45g', 'Frites -p'].forEach((search) => {
+    assert.equal(ratioValue(indexCsv, search), exactValue(search), `${search} : index et lecture d'origine identiques`);
+    assert.equal(ratioValue(indexCsv, search, 4), exactValue(search, 4), `${search} : diviseur identique`);
+  });
+  assert.equal(ratioValue(indexCsv, 'Steak haché 150g'), 12.7, 'Deux lignes du même libellé sont additionnées');
+  assert.equal(ratioValue(indexCsv, 'Frites -p || Frites surgelées hippo'), exactValue('Frites -p || Frites surgelées hippo'), 'Plusieurs alias : même résultat');
+  assert.equal(ratioValue(indexCsv, 'Produit absent'), null);
+  assert.equal(ratioValue(undefined, 'Pain 45g'), null);
+  // Le cache tient compte des colonnes choisies et ne mélange pas deux fichiers.
+  const renamedColumns = indexCsv.replace('Libellé;Conso Théorique Qté', 'Nom interne;Quantité vendue');
+  assert.equal(ratioValue(renamedColumns, 'Pain 45g'), null);
+  columns.setActiveInventoryColumnChoices({ productName: columns.normalizeColumnText('Nom interne'), consumptionValue: columns.normalizeColumnText('Quantité vendue') });
+  assert.equal(ratioValue(renamedColumns, 'Pain 45g'), 3, 'Un choix de colonne invalide le cache');
+  columns.setActiveInventoryColumnChoices({});
+  assert.equal(ratioValue(renamedColumns, 'Pain 45g'), null);
+  assert.equal(ratioValue(indexCsv, 'Pain 45g'), 3);
+
   // --- Noms proches : seuls comptent les mots du produit présents dans l'import ---
   const creme = 'Crème fraîche brique 100 cl BOURG- FLEURI';
   const cremeImport = 'Crème fraîche épaisse 30%';

@@ -11,6 +11,7 @@ import {
   findColumnIndex as findHeaderIndex,
   findInventoryColumn,
   findInventoryHeaderRowIndex,
+  getActiveInventoryColumnChoices,
   resolveInventoryLayout,
   type InventoryLayout,
 } from './inventoryColumns';
@@ -97,6 +98,46 @@ const applyImportDivisor = (total: number, importDivisor?: number | ''): number 
   return roundImportedValue(total);
 };
 
+// Index d'un inventaire : total par libellé nettoyé, calculé une seule fois par fichier.
+// Calcul vente ratio lit désormais chaque mois : sans cet index, chaque produit
+// relirait et nettoierait tout le fichier à chaque affichage. Les résultats sont identiques.
+interface InventoryIndex {
+  valueIdx: number;
+  totals: Map<string, number>;
+}
+
+const INVENTORY_INDEX_CACHE_MAX = 24;
+const inventoryIndexCache = new Map<string, InventoryIndex | null>();
+
+const getInventoryIndex = (csvData: string): InventoryIndex | null => {
+  const cacheKey = `${JSON.stringify(getActiveInventoryColumnChoices())}\u0000${csvData}`;
+  if (inventoryIndexCache.has(cacheKey)) return inventoryIndexCache.get(cacheKey) ?? null;
+
+  let index: InventoryIndex | null = null;
+  const rows = parseCSV(csvData);
+  if (rows.length >= 2) {
+    const headerRow = findInventoryHeaderRowIndex(rows);
+    const header = (rows[headerRow] ?? []).map((h) => h.trim());
+    const valueIdx = findInventoryColumn(header, 'consumptionValue');
+    const nameIdx = findInventoryColumn(header, 'productName');
+    if (valueIdx !== -1 && nameIdx !== -1) {
+      const totals = new Map<string, number>();
+      rows.slice(headerRow + 1).forEach((row) => {
+        const key = cleanImportName(String(row[nameIdx] || ''));
+        totals.set(key, (totals.get(key) ?? 0) + parseNumber(row[valueIdx]));
+      });
+      index = { valueIdx, totals };
+    }
+  }
+
+  if (inventoryIndexCache.size >= INVENTORY_INDEX_CACHE_MAX) {
+    const oldest = inventoryIndexCache.keys().next().value;
+    if (oldest !== undefined) inventoryIndexCache.delete(oldest);
+  }
+  inventoryIndexCache.set(cacheKey, index);
+  return index;
+};
+
 export const getImportedValueForProduct = (
   csvData: string | undefined,
   searchName: string,
@@ -107,11 +148,22 @@ export const getImportedValueForProduct = (
 ): number | null => {
   if (!csvData || !searchName.trim()) return null;
 
+  const isInventory = valueColumnCandidates === DEFAULT_VALUE_COLUMN_CANDIDATES
+    && nameColumnCandidates === PRODUCT_NAME_COLUMN_CANDIDATES;
+
+  // Chemin rapide (Calcul vente ratio) : liaison exacte par un seul libellé. Plusieurs libellés
+  // reconnus gardent le chemin d'origine pour conserver l'ordre exact des additions.
+  if (isInventory && options.approximateFallback === false) {
+    const index = getInventoryIndex(csvData);
+    if (!index) return null;
+    const present = Array.from(getAliasKeys(searchName)).filter((key) => index.totals.has(key));
+    if (present.length === 0) return null;
+    if (present.length === 1) return applyImportDivisor(index.totals.get(present[0]) ?? 0, importDivisor);
+  }
+
   const rows = parseCSV(csvData);
   if (rows.length < 2) return null;
 
-  const isInventory = valueColumnCandidates === DEFAULT_VALUE_COLUMN_CANDIDATES
-    && nameColumnCandidates === PRODUCT_NAME_COLUMN_CANDIDATES;
   const headerRow = isInventory ? findInventoryHeaderRowIndex(rows) : 0;
   const header = (rows[headerRow] ?? []).map((h) => h.trim());
   const valueIdx = isInventory
