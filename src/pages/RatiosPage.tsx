@@ -343,6 +343,9 @@ const RatiosPage: React.FC<RatiosPageProps> = ({
   const progressPercent = activeCounts.total > 0 ? Math.round((doneCount / activeCounts.total) * 100) : 0;
 
   const templateRows = state.orderTemplatesBySupplier[safeRatioTab] ?? [];
+  const templateNameById = React.useMemo(() => new Map(
+    templateRows.flatMap((row): [string, string][] => (row.productId && row.article ? [[row.productId, row.article]] : [])),
+  ), [templateRows]);
   const templateProductIdSet = React.useMemo(
     () => new Set(templateRows.map(row => row.productId).filter((id): id is string => !!id)),
     [templateRows],
@@ -374,7 +377,8 @@ const RatiosPage: React.FC<RatiosPageProps> = ({
     csvByMonth: state.detailedInventory,
     months: MONTHS_ORDER,
     isLegacyFrozen,
-  }), [isLegacyFrozen, monthKey, orderedProducts, state.detailedInventory, viewProducts]);
+    templateNameOf: (productId) => templateNameById.get(productId),
+  }), [isLegacyFrozen, monthKey, orderedProducts, state.detailedInventory, templateNameById, viewProducts]);
 
   const unclaimedImportNames = React.useMemo(() => {
     const claimed = new Set<string>();

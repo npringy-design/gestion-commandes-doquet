@@ -117,7 +117,11 @@ try {
   assert.deepEqual(Object.keys(cards).sort(), ['farine', 'huile', 'ribs', 'sirop', 'vin']);
   Object.values(cards).forEach(card => assert.equal(card.kind, 'conversion'));
   assert.equal(cards.ribs.currentDivisor, 1.818);
-  assert.match(cards.ribs.unitLabel, /pi.ce → Kg/);
+  assert.match(cards.ribs.unitLabel, /1 kg = … pièce/, 'sens explicite avec les unités réelles et leurs accents');
+  assert.equal(cards.ribs.productUnit, 'kg');
+  assert.equal(cards.ribs.importUnit, 'pièce');
+  assert.match(cards.huile.unitLabel, /1 bouteille = … L/);
+  assert.match(cards.vin.unitLabel, /1 L = … bouteille/);
   assert.equal(cards.sirop.currentDivisor, undefined, 'sans valeur lisible, le champ est vide');
 
   // « Valider la conversion » : écrit sur le produit, retenue pour les autres mois comme un nom confirmé.

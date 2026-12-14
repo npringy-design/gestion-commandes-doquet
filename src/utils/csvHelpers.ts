@@ -223,6 +223,8 @@ export interface ImportRow {
   key: string;
   destination: string;
   stockUnit: string;
+  // Unité telle qu'écrite dans le fichier (accents conservés), pour l'affichage.
+  stockUnitLabel: string;
 }
 
 // Lignes de l'import inventaire utiles au rapprochement : libellé, clé nettoyée,
@@ -248,6 +250,7 @@ export const readImportRows = (csvData: string | undefined): ImportRow[] => {
       key,
       destination: destinationIdx >= 0 ? cleanImportName(String(row[destinationIdx] || '')) : '',
       stockUnit: stockUnitIdx >= 0 ? cleanImportName(String(row[stockUnitIdx] || '')) : '',
+      stockUnitLabel: stockUnitIdx >= 0 ? String(row[stockUnitIdx] || '').trim() : '',
     }];
   });
 };

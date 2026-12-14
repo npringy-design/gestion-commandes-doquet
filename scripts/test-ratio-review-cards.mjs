@@ -89,6 +89,8 @@ try {
     }),
     // Renommage automatique : l'ancien nom n'est dans aucun autre mois, seulement dans la liste des noms du produit.
     make('rename', 'Ancien nom || Nouveau nom retenu', { ratioImportLinks: { [month0]: { status: 'auto', alias: 'Nouveau nom retenu' } } }),
+    // Le nom précédent est le nom du produit lui-même (première entrée de la liste de noms) : « Avant » masqué.
+    make('renameSame', 'Produit renameSame || Nouveau nom retenu', { ratioImportLinks: { [month0]: { status: 'auto', alias: 'Nouveau nom retenu' } } }),
     make('nolink', 'Autre produit'),
     make('other-supplier', 'Pain losange 45g', { supplierId: 'autre', ratioImportLinks: withLinks({ status: 'toConfirm' }) }),
   ];
@@ -158,6 +160,17 @@ try {
   // Renommage automatique : « Avant : » = dernier autre nom du produit quand aucun autre mois n'en porte.
   assert.equal(cards.rename.kind, 'autoRename');
   assert.equal(cards.rename.previousName, 'Ancien nom');
+  // « Avant : » n'est jamais le nom du produit lui-même ni le nom retenu.
+  assert.equal(cards.renameSame.kind, 'autoRename');
+  assert.equal(cards.renameSame.previousName, undefined, 'le nom précédent égal au nom du produit est masqué');
+  // « Produit de la trame » : nom de la ligne de trame, rien sans ligne de trame.
+  const withTemplate = model.buildReviewCards({
+    products: supplierOf(products, 'c10'), allProducts: products, month: monthWithCsv, csvByMonth, months, isLegacyFrozen: () => false,
+    templateNameOf: id => (id === 'auto' ? 'Moutarde (ligne de trame)' : undefined),
+  });
+  assert.equal(withTemplate.find(card => card.productId === 'auto').templateName, 'Moutarde (ligne de trame)');
+  assert.equal(withTemplate.find(card => card.productId === 'rename').templateName, '', 'sans ligne de trame : rien');
+  assert.ok(withTemplate.every(card => card.templateName !== card.expectedName), 'jamais le nom du fichier'); 
   assert.equal(cards.rename.systemName, 'Nouveau nom retenu');
   assert.equal(cards.conversion.kind, 'conversion');
   assert.match(cards.conversion.unitLabel, /Conversion d'unité/);
@@ -209,7 +222,7 @@ try {
   list = step(list, 'both', product => matching.confirmRatioAlias(product, monthWithCsv, 'Sel fin', csvByMonth), 'Nom validé');
   assert.equal(cardOf(list, 'both')?.kind, 'conversion', 'le nom validé, la même carte demande la conversion');
   assert.equal(positionOfBoth(), position, 'même place dans la liste');
-  assert.match(cardOf(list, 'both').unitLabel, /kg → pièce/, 'conversion lue sur les unités réelles : fichier → produit');
+  assert.match(cardOf(list, 'both').unitLabel, /1 pièce = … kg/, 'conversion lue sur les unités réelles : 1 unité du produit = … unités du fichier');
   list = step(list, 'both', product => matching.confirmRatioDivisor(product, monthWithCsv, 1), 'Conversion saisie');
   assert.equal(cardOf(list, 'both'), undefined);
 

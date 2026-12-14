@@ -46,25 +46,38 @@ export const countRatioStates = <P extends RatioLinkReadinessProduct & { id: str
   return counts;
 };
 
-// Unités affichées telles que l'import et le produit les donnent, sans règle propre à une unité.
-const stripUnitArticle = (unit: string): string => unit.trim().replace(/^(?:au|à la|a la|à l'|a l'|par)\s+/i, '');
+// Unité affichée telle que l'import ou le produit l'écrit (accents conservés), sans article.
+const displayUnit = (raw: string): string => {
+  const unit = raw.trim().replace(/^(?:au|à la|a la|à l'|a l'|par)\s+/i, '').trim().toLowerCase();
+  return unit === 'l' ? 'L' : unit;
+};
 
-// « kg → pièce », « L → bouteille » : unité du fichier d'import → unité du produit.
-export const getUnitConversionLabel = (
+export interface UnitConversionParts {
+  // Unité de la ligne d'import et unité du produit ; vides si inconnues.
+  importUnit: string;
+  productUnit: string;
+}
+
+export const getUnitConversionParts = (
   csv: string | undefined,
   product: { searchName: string; storageUnit?: string },
-): string => {
-  const productUnit = stripUnitArticle(product.storageUnit ?? '');
+): UnitConversionParts => {
   let importUnit = '';
   if (csv) {
     const keys = getAliasKeys(product.searchName);
     const row = readImportRows(csv).find((candidate) => keys.has(candidate.key) && candidate.stockUnit.trim() !== '');
-    importUnit = stripUnitArticle(row?.stockUnit ?? '');
+    importUnit = displayUnit(row?.stockUnitLabel ?? '');
   }
-  if (importUnit && productUnit) return `Conversion d'unité (${importUnit} → ${productUnit})`;
-  if (importUnit) return `Conversion d'unité (${importUnit} → unité du produit)`;
-  if (productUnit) return `Conversion d'unité (unité du fichier → ${productUnit})`;
-  return "Conversion d'unité";
+  return { importUnit, productUnit: displayUnit(product.storageUnit ?? '') };
+};
+
+// « Conversion d'unité : 1 kg = … pièce » : une unité du produit vaut combien d'unités de l'import.
+export const getUnitConversionLabel = (
+  csv: string | undefined,
+  product: { searchName: string; storageUnit?: string },
+): string => {
+  const { importUnit, productUnit } = getUnitConversionParts(csv, product);
+  return `Conversion d'unité : 1 ${productUnit || 'unité du produit'} = … ${importUnit || 'unité du fichier'}`;
 };
 
 // -------------------------------------------------------------
@@ -98,12 +111,15 @@ export interface ReviewCard {
   kind: ReviewCardKind;
   productId: string;
   productName: string;
-  expectedName: string;
+  // Nom de la ligne de trame du produit (vide s'il n'en a pas).
+  templateName: string;
   candidates: ReviewCandidate[];
   // Renommage automatique : ancien nom reconnu (mois précédent) et nom retenu par le système.
   previousName?: string;
   systemName?: string;
   unitLabel: string;
+  importUnit: string;
+  productUnit: string;
   currentDivisor?: number;
 }
 
@@ -117,25 +133,32 @@ interface BuildReviewCardsArgs<P extends ReconcilableProduct> {
   // Mois dans l'ordre du calendrier, pour retrouver le mois précédent.
   months: readonly string[];
   isLegacyFrozen: (product: P) => boolean;
+  // Nom de la ligne de trame d'un produit (rien si le produit n'est pas dans la trame).
+  templateNameOf?: (productId: string) => string | undefined;
 }
 
 // Nom reconnu avant celui que le système vient de retenir : lien d'un autre mois, sinon le dernier
 // autre nom enregistré sur le produit (un renommage ajoute le nouveau nom après l'ancien).
+// Jamais le nom du produit lui-même ni le nom retenu : seul un vrai nom du fichier est affiché.
 const findPreviousName = (
   product: ReconcilableProduct,
   month: string,
   months: readonly string[],
   currentKey: string,
 ): string | undefined => {
+  const productKey = cleanImportName(product.name ?? '');
+  const isUsable = (alias: string | undefined): alias is string => (
+    !!alias && cleanImportName(alias) !== currentKey && cleanImportName(alias) !== productKey
+  );
   const index = months.indexOf(month);
   if (index >= 0 && months.length > 0) {
     for (let step = 1; step < months.length; step++) {
       const other = months[(index - step + months.length) % months.length];
       const alias = product.ratioImportLinks?.[other]?.alias;
-      if (alias && cleanImportName(alias) !== currentKey) return alias;
+      if (isUsable(alias)) return alias;
     }
   }
-  const others = parseAliases(product.searchName).filter(alias => cleanImportName(alias) !== currentKey);
+  const others = parseAliases(product.searchName).filter(isUsable);
   return others[others.length - 1];
 };
 
@@ -146,6 +169,7 @@ export const buildReviewCards = <P extends ReconcilableProduct>({
   csvByMonth,
   months,
   isLegacyFrozen,
+  templateNameOf,
 }: BuildReviewCardsArgs<P>): ReviewCard[] => {
   const csv = csvByMonth[month];
   if (!month || !csv) return [];
@@ -172,12 +196,14 @@ export const buildReviewCards = <P extends ReconcilableProduct>({
 
     const link = getRatioImportLink(product, month);
     const aliases = parseAliases(product.searchName);
+    // Nom de référence pour comparer les grammages des propositions (jamais affiché).
     const expectedName = aliases[aliases.length - 1] ?? product.searchName;
     const base = {
       productId: product.id,
       productName: product.name || expectedName,
-      expectedName,
+      templateName: templateNameOf?.(product.id) ?? '',
       unitLabel: getUnitConversionLabel(csv, product),
+      ...getUnitConversionParts(csv, product),
     };
 
 
