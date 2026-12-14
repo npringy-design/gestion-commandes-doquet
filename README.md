@@ -35,7 +35,6 @@ VITE_SUPABASE_ANON_KEY=
 VITE_SITE_ID=
 VITE_APP_ENV=
 SUPABASE_SERVICE_ROLE_KEY=
-OPENAI_API_KEY=
 ```
 
 Les variables `VITE_*` sont visibles côté navigateur.

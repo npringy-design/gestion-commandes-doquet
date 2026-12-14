@@ -5,7 +5,6 @@ import { useAuth } from '../auth/AuthProvider';
 import { canEditRatios } from '../lib/permissions';
 import MappingPopover from '../components/MappingPopover';
 import AppNavTile from '../components/AppNavTile';
-import AiAssistantDrawer from '../components/AiAssistantDrawer';
 import { buildImportedValueLookup, extractAllNamesFromCsvs } from '../utils/csvHelpers';
 
 const CATEGORY_OPTIONS: Array<{ value: PrepCategory; label: string }> = [
@@ -239,20 +238,6 @@ const PrepRatiosPage: React.FC<PrepRatiosPageProps> = ({
     };
   }), [covers, displayMonth, prepValidatedMonths, rows, workMonthImportValues]);
 
-  const getAiContext = React.useCallback(() => {
-    const sampleRows = rowModels.slice(0, 80).map(({ item, currentMappings, avgRatio }) => (
-      `${item.name || 'Production sans nom'}: base=${getBaseProduction(item) || 'n/a'}, poste=${item.category}, liens=${currentMappings.length}, ratioMoyen=${avgRatio.toFixed(3)}`
-    ));
-
-    return [
-      'Page: Calcul production ratio.',
-      `Mois de travail: ${workMonth}; mois affiché: ${displayMonth}; figé=${prepValidatedMonths[displayMonth] ? 'oui' : 'non'}.`,
-      `Productions affichées=${displaySourceItems.length}; lignes visibles=${rows.length}; liées=${pageStats.linkedItems}; non liées=${pageStats.unlinkedItems}; imports disponibles=${pageStats.importLines}.`,
-      'Extrait productions:',
-      ...sampleRows,
-    ].join('\n');
-  }, [displayMonth, displaySourceItems.length, pageStats.importLines, pageStats.linkedItems, pageStats.unlinkedItems, prepValidatedMonths, rowModels, rows.length, workMonth]);
-
   React.useEffect(() => {
     const node = listScrollRef.current;
     if (!node) return;
@@ -451,7 +436,6 @@ const PrepRatiosPage: React.FC<PrepRatiosPageProps> = ({
                   <AppNavTile onClick={() => setView('stats')} eyebrow="Retour" icon="settings" size="sm" tone="cream">Parametres</AppNavTile>
                   <div className="hidden h-12 w-px bg-[#E9B25D]/35 xl:block" />
                   <h2 className="text-3xl font-black leading-none text-[#FFF7EA]">Calcul prod ratio</h2>
-                  <AiAssistantDrawer placement="inline" title="Assistant IA - Production ratio" getContext={getAiContext} />
                 </div>
               </div>
 

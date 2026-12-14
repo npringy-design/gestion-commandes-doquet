@@ -15,7 +15,7 @@ Périmètre : lot 1, étape 1.3c
 | `cdn.jsdelivr.net` | Worker, cœur WASM et langue française de Tesseract.js | `script-src`, `connect-src` |
 | URL `blob:` | Workers Tesseract et ressources navigateur temporaires | `worker-src`, `child-src`, `img-src`, `media-src` |
 
-Les appels OpenAI sont exclusivement serveur à serveur via `/api/ai-assistant` : `api.openai.com` n'est donc pas autorisé par la CSP du navigateur. Les liens GPT configurables s'ouvrent comme une navigation externe et ne chargent aucune ressource dans l'application.
+L'assistant IA et son endpoint `/api/ai-assistant` ont été retirés : aucun appel à un service d'IA ne part de l'application. Les liens GPT configurables s'ouvrent comme une navigation externe et ne chargent aucune ressource dans l'application.
 
 ## Politique déployée
 

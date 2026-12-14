@@ -9,7 +9,6 @@ import { MONTHS_ORDER, SupplierId } from '../constants';
 import { SupplierConfig } from '../types';
 import RatiosMappingPopover from '../components/RatiosMappingPopover';
 import AppNavTile from '../components/AppNavTile';
-import AiAssistantDrawer from '../components/AiAssistantDrawer';
 import { useAppState } from '../hooks/useAppState';
 import { useAuth } from '../auth/AuthProvider';
 import { canEditRatios } from '../lib/permissions';
@@ -586,26 +585,6 @@ const RatiosPage: React.FC<RatiosPageProps> = ({
     }
     clearDragState();
   }, [clearDragState, displayedProductIds, draggingId, reorderProducts]);
-  const getAiContext = React.useCallback(() => {
-    const topProducts = displaySourceProducts.slice(0, 80).map((p: any) => {
-      const stats = state.getProductStats(p);
-      const monthSales = stats.mS[displayMonthKey]?.value ?? 0;
-      const monthRatio = stats.mR[displayMonthKey] ?? 0;
-      return `${p.name || p.searchName || 'Produit sans nom'}: fournisseur=${activeSupplierLabel}, rechercheImport=${p.searchName || ''}, lié=${isLinkedProduct(p) ? 'oui' : 'non'}, ventesMois=${monthSales}, ratioMois=${monthRatio.toFixed(3)}`;
-    });
-
-    return [
-      'Page: Calcul vente ratio.',
-      'Source utilisée: import inventaire. La colonne quantité attendue est Conso Théorique Qté.',
-      `Fournisseur actif: ${activeSupplierLabel}.`,
-      `Mois de travail: ${workMonthKey}; mois affiché: ${displayMonthKey}; figé fournisseur=${state.isRatioSupplierMonthFrozen(safeRatioTab, displayMonthKey) ? 'oui' : 'non'}.`,
-      `Produits fournisseur affichés: ${displaySourceProducts.length}; liés=${mappedProductsCount}; à revoir=${alertProductsCount}.`,
-      `Imports disponibles sur mois de travail: ${availableImportNames.length}.`,
-      'Produits visibles/extraits:',
-      ...topProducts,
-    ].join('\n');
-  }, [activeSupplierLabel, alertProductsCount, availableImportNames.length, displayMonthKey, displaySourceProducts, isLinkedProduct, mappedProductsCount, safeRatioTab, state, workMonthKey]);
-
   return (
     <div className="min-h-[100dvh] bg-[radial-gradient(circle_at_12%_0%,rgba(247,178,74,0.18),transparent_30%),radial-gradient(circle_at_88%_8%,rgba(181,65,45,0.12),transparent_28%),linear-gradient(180deg,#FFF7EA_0%,#F8E6C7_52%,#E9C38B_100%)] text-[#2E1B12]">
       <div className="mx-auto flex min-h-[100dvh] max-w-[1760px] flex-col gap-3 p-3 lg:h-[100dvh] lg:min-h-0 lg:overflow-hidden lg:p-4">
@@ -619,7 +598,6 @@ const RatiosPage: React.FC<RatiosPageProps> = ({
               <div className="min-w-0">
                 <h2 className="truncate text-3xl font-black leading-none text-[#FFF7EA]">Calcul vente ratio</h2>
               </div>
-              <AiAssistantDrawer placement="inline" title="Assistant IA - Vente ratio" getContext={getAiContext} />
             </div>
 
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-2 lg:min-w-[260px]">

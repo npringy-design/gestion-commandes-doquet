@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { MONTHS_DISPLAY_CONFIG, View } from '../constants';
 import AppNavTile from '../components/AppNavTile';
-import AiAssistantDrawer from '../components/AiAssistantDrawer';
 import { isSupabaseConfigured } from '../lib/supabaseClient';
 import { loadAllFromSupabase } from '../utils/supabase';
 import { useTakeRateCloudPersistence } from '../hooks/useTakeRateCloudPersistence';
@@ -458,25 +457,6 @@ const TakeRatePage: React.FC<TakeRatePageProps> = ({ setView, prepImportsByMonth
   const hasMarginImport = marginCatalog.length > 0 || Boolean(marginFileName);
   const getRowSales = (row: TakeRateMappingRow) => getTakeRateLinkedSales(row, importSalesByName);
   const availableImportRows = importRows;
-  const getAiContext = React.useCallback(() => {
-    const monthLabel = MONTHS_DISPLAY_CONFIG.find((month) => month.key === selectedMonth)?.label ?? selectedMonth;
-    const sampleRows = rows.slice(0, 80).map((row) => {
-      const sales = getRowSales(row);
-      const takeRate = monthCovers > 0 ? (sales / monthCovers) * 100 : 0;
-      return `${row.label || 'Produit sans nom'}: famille=${row.family || 'n/a'}, liens=${row.linkedImports.length}, ventes=${sales}, taux=${takeRate.toFixed(2)}%, statut=${getTakeRateMappingStatus(row, importSalesByName)}`;
-    });
-
-    return [
-      'Page: Paramétrage Taux de prise.',
-      'Source utilisée: base marge importée + import production du mois ouvert; snapshot pour mois figés.',
-      `Mois de travail: ${monthLabel}; figé=${isMonthFrozen ? 'oui' : 'non'}; couverts=${monthCovers}.`,
-      `Lignes=${rows.length}; affichées=${filteredRows.length}; liées=${okCount}; à vérifier=${reviewCount}; sans lien=${withoutLinkCount}.`,
-      `Import marge=${hasMarginImport ? 'présent' : 'absent'}; refs marge=${marginCatalog.length}; produits import prod disponibles=${availableImportRows.length}.`,
-      'Extrait lignes:',
-      ...sampleRows,
-    ].join('\n');
-  }, [availableImportRows.length, filteredRows.length, hasMarginImport, importSalesByName, marginCatalog.length, monthCovers, okCount, reviewCount, rows, selectedMonth, withoutLinkCount]);
-
   return (
     <div className="min-h-screen overflow-hidden bg-[linear-gradient(180deg,#FFF7EA_0%,#F8E6C7_54%,#E9C38B_100%)] text-[#2E1B12]">
       <div className="mx-auto flex h-screen max-w-[1920px] flex-col gap-3 p-2 sm:p-3">
@@ -537,7 +517,6 @@ const TakeRatePage: React.FC<TakeRatePageProps> = ({ setView, prepImportsByMonth
                   <h2 className="text-3xl font-black leading-none text-[#FFF7EA]">Taux de prise</h2>
                 <p className="mt-1 text-[10px] font-black uppercase tracking-[0.22em] text-[#F7C05B]">Parametrage</p>
                 </div>
-                <AiAssistantDrawer placement="inline" title="Assistant IA - Paramétrage taux de prise" getContext={getAiContext} />
                 <input ref={fileInputRef} type="file" accept=".xlsx,.xls" className="hidden" onChange={handleImportMarginFile} />
                 <div className="ml-auto flex flex-wrap gap-2">
 
