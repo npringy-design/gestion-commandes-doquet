@@ -210,7 +210,14 @@ try {
   assert.match(panel, /event\.key === 'Escape'/, 'Échap ferme');
   assert.match(panel, /expanded \? 'bg-\[#F6E7CC\]'/, 'ligne dépliée visible');
   assert.match(panel, /placeholder="Rechercher un autre nom…"/, 'recherche directement dans la case');
-  assert.match(panel, /min-h-\[40px\] w-full break-words/, 'choix pleine largeur de 40 px');
+  assert.doesNotMatch(panel, /rounded-xl border border-\[#D8AE77\] bg-\[#FFFDF8\]">/, 'pas de cadre dans un cadre');
+  assert.match(panel, /const rowClass = 'flex min-h-\[40px\] w-full/, 'lignes de la liste : 40 px, pleine largeur');
+  assert.match(panel, /· proposé/, 'ligne 1 : la proposition actuelle suivie de « · proposé »');
+  assert.match(panel, /title=\{candidate\.claimedBy \? `Déjà relié à \$\{candidate\.claimedBy\}` : undefined\}/, 'nom déjà relié : info-bulle seulement');
+  assert.doesNotMatch(panel, /· déjà relié à/, 'pas de texte « déjà relié » dans la liste');
+  assert.match(panel, /const blocked = candidate\.claimedSameSupplier === true \|\| !!candidate\.claimedBy;/, 'nom déjà relié : ligne grisée et non cliquable');
+  assert.match(panel, /const \[searching, setSearching\]/, 'la recherche remplace la ligne sur place');
+  assert.match(panel, /xStarts - yStarts/, 'résultats : noms qui commencent par le texte tapé en premier');
   assert.match(panel, /Valider les \{safeProposals\.length\} proposition/, 'bouton d’en-tête du lot');
   assert.match(panel, /safeProposals\.length > 0/, 'bouton d’en-tête masqué quand il n’y a aucune proposition sûre');
   assert.match(read('src', 'components', 'RatioProductPanel.tsx'), /event\.key === 'Escape'\) onClose\(\)/, 'Échap ferme le panneau');

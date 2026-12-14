@@ -252,6 +252,8 @@ try {
   assert.equal(names.describeGrammageDifference('Coca 50 cl', 'Coca 100 cl'), '50 cl ≠ 100 cl');
   assert.equal(names.describeGrammageDifference('Riz 1 kg', 'Riz 2,5 kg'), '1 kg ≠ 2,5 kg');
   assert.equal(names.describeGrammageDifference('Coca 50 cl', 'Coca 500 ml'), undefined, 'valeurs équivalentes');
+  assert.equal(names.getNameContents('Vittel 50cl pet'), '50 cl', 'contenance courte');
+  assert.equal(names.getNameContents('Vittel pet'), '', 'sans valeur lisible : rien');
   assert.equal(
     names.describeGrammageDifference('Brochette de poulet carton 5 Kg', 'Brochette poulet 300 g, carton 5 kg'),
     'carton 5 kg ≠ 300 g, carton 5 kg',

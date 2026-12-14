@@ -65,6 +65,9 @@ const readContents = (value: string) => {
   return items.filter((item, index) => items.findIndex(other => other.label === item.label) === index);
 };
 
+// Contenance courte d'un libellé, lisible sur une ligne (« 50 cl », « 300 g, carton 5 kg »). Vide sans valeur lisible.
+export const getNameContents = (value: string): string => readContents(value).map((item) => item.label).join(', ');
+
 // Différence lisible entre les contenances de deux libellés : toutes les valeurs de chacun
 // (« carton 5 kg ≠ 300 g, carton 5 kg »). Rien si l'un des deux n'a pas de valeur lisible
 // ou si les contenances sont équivalentes (« 50 cl » et « 500 ml »).
