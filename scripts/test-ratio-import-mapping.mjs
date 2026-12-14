@@ -464,6 +464,69 @@ try {
   assert.equal(ratioValue(unknownColumns, 'Steak'), 12, 'Le choix mémorisé est appliqué');
   columns.setActiveInventoryColumnChoices({});
 
+  // --- Noms proches : mots de forme et marque hors seuil, candidat unique à grammage différent ---
+  const creme = 'Crème fraîche brique 100 cl BOURG- FLEURI';
+  const cremeImport = 'Crème fraîche épaisse 30%';
+  assert.equal(names.getNameSimilarity(creme, cremeImport), 0, 'Sans le repli relaxé, le calcul strict est inchangé');
+  assert.ok(names.getNameSimilarity(creme, cremeImport, { relaxed: true }) > 0, 'Brique et marque ne comptent plus dans le seuil');
+  assert.ok(
+    names.getNameSimilarity('Crème fraîche 30% brique 1 L', 'Crème fraîche 30%', { relaxed: true })
+      >= names.getNameSimilarity('Crème fraîche 30% brique 1 L', 'Crème fraîche 30%'),
+    'Le repli ne dégrade jamais une proposition du calcul strict',
+  );
+  assert.equal(
+    names.getNameSimilarity('Crème fraîche brique 100 cl BOURG- FLEURI', 'Crème fraîche épaisse 30% 25cl', { relaxed: true }),
+    0,
+    'Un grammage différent reste éliminatoire (25 cl ≠ 100 cl)',
+  );
+  assert.equal(
+    names.getNameSimilarity('Sirop menthe 1 L', 'Crème fraîche 30%', { relaxed: true }),
+    0,
+    'Des produits sans mot commun ne sont jamais proposés',
+  );
+  assert.doesNotMatch(
+    readFileSync(join(root, 'src', 'utils', 'ratioImportNames.ts'), 'utf8'),
+    /'brique'|'plaque'|'mini'/,
+    'Les mots de forme vivent dans src/config/columnKeywords.ts, pas en dur',
+  );
+  assert.match(readFileSync(join(root, 'src', 'config', 'columnKeywords.ts'), 'utf8'), /formWords:[\s\S]*'brique'[\s\S]*'plaque'[\s\S]*'mini'/);
+
+  const fromageCsv = [
+    'Produit;Conso Théorique Qté;Destination de Stock',
+    'Reblochon de savoie lait cru AOP 45% 450g;4;BOF',
+    'Parmesan rape (Parmigiano Reggiano);1;BOF',
+    'Crème fraîche épaisse 30%;5;BOF',
+  ].join('\n');
+  const formeProducts = [
+    makeProduct('rebl', 'Fromage reblochon 45% mini pièce 500 g FRANCE FRAIS', { ratioImportLinks: { jan: { status: 'toConfirm' } } }),
+    makeProduct('grana', 'Grana Padano 28% AOP 9 mois pièce 1 Kg AMBROSI', { ratioImportLinks: { jan: { status: 'toConfirm' } } }),
+    makeProduct('creme', creme, { ratioImportLinks: { jan: { status: 'toConfirm' } } }),
+  ];
+  const candidatesOf = (product) => matching.getImportCandidates(product, 'jan', formeProducts, { jan: fromageCsv });
+  assert.deepEqual(candidatesOf(formeProducts[0]).similar, ['Reblochon de savoie lait cru AOP 45% 450g'],
+    'Le seul candidat au grammage différent est proposé');
+  assert.notEqual(
+    names.getNameGrammage(formeProducts[0].searchName),
+    names.getNameGrammage('Reblochon de savoie lait cru AOP 45% 450g'),
+    'La carte affiche donc le badge « Grammage différent »',
+  );
+  assert.deepEqual(candidatesOf(formeProducts[0]).same, []);
+  assert.deepEqual(candidatesOf(formeProducts[1]), { same: [], near: [], similar: [] }, 'Grana : aucun libellé dans l’import');
+  assert.deepEqual(candidatesOf(formeProducts[2]).similar, ['Crème fraîche épaisse 30%']);
+  // Deux candidats au grammage différent : aucun n'est proposé (pas le seul).
+  const twoCsv = [fromageCsv, 'Reblochon fermier 45% 400g;1;BOF'].join('\n');
+  assert.deepEqual(
+    matching.getImportCandidates(formeProducts[0], 'jan', formeProducts, { jan: twoCsv }).similar,
+    [],
+    'Plusieurs candidats au grammage différent : rien n’est proposé',
+  );
+  const afterReconcile = matching.reconcileRatioProducts(formeProducts, {
+    month: 'jan', csvByMonth: { jan: fromageCsv }, isProductOpen: () => true,
+  });
+  afterReconcile.forEach((product, index) => {
+    assert.equal(product.searchName, formeProducts[index].searchName, 'Jamais de liaison automatique');
+  });
+
   console.log('Vente ratio OK : alias, nettoyage, rapprochement automatique, diviseur et absence de recherche approchée.');
 } finally {
   rmSync(tempDir, { recursive: true, force: true });

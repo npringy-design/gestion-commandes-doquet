@@ -51,3 +51,16 @@ export const INVENTORY_COLUMN_KEYWORDS = {
   periodFrom: ['periode du'],
   periodTo: ['periode au'],
 };
+
+// --- Rapprochement des libellés (Calcul vente ratio) ------------------------
+// Mots de FORME (comment le produit se présente) : ils ne comptent pas dans le seuil de
+// proposition d'un nom proche, car ils n'identifient pas le produit. Les chiffres et
+// pourcentages ne sont JAMAIS ignorés (30 % ≠ 15 %, 25 cl ≠ 100 cl). La marque (mot écrit
+// en majuscules dans le libellé) est exclue du seuil par le code, pas par cette liste.
+// Mêmes règles d'écriture : minuscules, sans accents. Compléter ici suffit.
+export const NAME_MATCHING_KEYWORDS = {
+  formWords: [
+    'brique', 'plaque', 'mini', 'maxi', 'bloc', 'tube', 'flacon', 'bidon',
+    'rouleau', 'pack', 'lot', 'pce', 'pcs',
+  ],
+};

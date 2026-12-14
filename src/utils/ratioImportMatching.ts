@@ -175,6 +175,8 @@ const computeCandidates = (
   const same: string[] = [];
   const near: string[] = [];
   const scored: { name: string; score: number }[] = [];
+  // Rejetés uniquement à cause d'un grammage différent : proposés s'ils sont les seuls.
+  const grammageOnly: string[] = [];
 
   rows.forEach((row) => {
     if (claimedKeys.has(row.key) || seen.has(row.key)) return;
@@ -188,20 +190,30 @@ const computeCandidates = (
       seen.add(row.key);
       near.push(row.name);
     } else {
-      const score = Math.max(0, ...aliases.map((alias) => getNameSimilarity(alias, row.name)));
+      const score = Math.max(0, ...aliases.map((alias) => getNameSimilarity(alias, row.name, { relaxed: true })));
       if (score > 0) {
         seen.add(row.key);
         scored.push({ name: row.name, score });
+      } else if (aliases.some((alias) => (
+        getNameSimilarity(alias, row.name, { relaxed: true, ignoreGrammage: true }) > 0
+      ))) {
+        grammageOnly.push(row.name);
       }
     }
   });
 
+  // Le seul candidat partageant le mot fort mais pas le grammage est proposé (badge
+  // « Grammage différent » dans la carte) ; jamais de liaison automatique (« similar »).
   const similar = same.length + near.length > 0
     ? []
-    : scored
-      .sort((a, b) => b.score - a.score)
-      .slice(0, MAX_SIMILAR_SUGGESTIONS)
-      .map((entry) => entry.name);
+    : scored.length > 0
+      ? scored
+        .sort((a, b) => b.score - a.score)
+        .slice(0, MAX_SIMILAR_SUGGESTIONS)
+        .map((entry) => entry.name)
+      : grammageOnly.length === 1
+        ? grammageOnly
+        : [];
 
   return { same, near, similar };
 };

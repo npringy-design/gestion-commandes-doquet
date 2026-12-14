@@ -29,10 +29,21 @@ try {
     );
     writeFileSync(
       join(tempDir, `${fileName}.mjs`),
-      outputText.replace(/from '\.\/(\w+)'/g, "from './$1.mjs'"),
+      outputText
+        .replace(/from '\.\/(\w+)'/g, "from './$1.mjs'")
+        .replace("'../config/columnKeywords'", "'./columnKeywords.mjs'"),
       'utf8',
     );
   };
+  const keywordsPath = join(process.cwd(), 'src', 'config', 'columnKeywords.ts');
+  writeFileSync(
+    join(tempDir, 'columnKeywords.mjs'),
+    ts.transpileModule(readFileSync(keywordsPath, 'utf8'), {
+      fileName: keywordsPath,
+      compilerOptions: { module: ts.ModuleKind.ES2022, target: ts.ScriptTarget.ES2022 },
+    }).outputText,
+    'utf8',
+  );
   ['orderTemplateCatalog', 'templateHistoryTransfer', 'ratioImportNames'].forEach(transpileUtil);
   const catalog = await import(pathToFileURL(join(tempDir, 'orderTemplateCatalog.mjs')).href);
   const transferModule = await import(pathToFileURL(join(tempDir, 'templateHistoryTransfer.mjs')).href);

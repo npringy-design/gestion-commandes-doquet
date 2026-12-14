@@ -5,6 +5,8 @@
 // rapprochement automatique de Calcul vente ratio.
 // =============================================================
 
+import { NAME_MATCHING_KEYWORDS } from '../config/columnKeywords';
+
 export const ALIAS_SEPARATOR = ' || ';
 
 const GRAMMAGE_PATTERN = /(\d+(?:[.,]\d+)?)\s*(kg|gr|g|ml|cl|l)(?![a-z0-9])/g;
@@ -111,10 +113,10 @@ const BRAND_BONUS = 0.5;
 // deux côtés et différent écarte le candidat ; un grammage absent d'un côté (ou
 // une unité sans chiffre comme « PET L ») ne l'écarte pas. Ne déclenche jamais
 // de liaison automatique.
-export const getNameSimilarity = (aName: string, bName: string): number => {
+const strictSimilarity = (aName: string, bName: string, ignoreGrammage: boolean): number => {
   const grammageA = getNameGrammage(aName);
   const grammageB = getNameGrammage(bName);
-  if (grammageA && grammageB && grammageA !== grammageB) return 0;
+  if (!ignoreGrammage && grammageA && grammageB && grammageA !== grammageB) return 0;
 
   const a = significantWords(aName);
   const b = significantWords(bName);
@@ -132,6 +134,61 @@ export const getNameSimilarity = (aName: string, bName: string): number => {
   const brands = new Set([...getBrandWords(aName), ...getBrandWords(bName)]);
   const brandBonus = shared.filter((word) => brands.has(word)).length * BRAND_BONUS;
   return shared.length + brandBonus;
+};
+
+// Mots de forme (src/config/columnKeywords.ts) : hors seuil, comme la marque.
+const FORM_WORDS = new Set(NAME_MATCHING_KEYWORDS.formWords);
+
+// Mots d'identification d'un libellé : mots significatifs sans mot de forme ni marque.
+// Sans aucun mot restant, on garde tous les mots significatifs (nom entièrement en marque).
+const coreWords = (value: string, brands: Set<string>): string[] => {
+  const words = significantWords(value);
+  const core = words.filter((word) => !FORM_WORDS.has(word) && !brands.has(word));
+  return core.length > 0 ? core : words;
+};
+
+// Même seuil que strictSimilarity, calculé SANS les mots de forme ni la marque. Chiffres et
+// pourcentages restent des mots. Une marque commune ajoute toujours son score.
+const relaxedSimilarity = (aName: string, bName: string, ignoreGrammage: boolean): number => {
+  const grammageA = getNameGrammage(aName);
+  const grammageB = getNameGrammage(bName);
+  if (!ignoreGrammage && grammageA && grammageB && grammageA !== grammageB) return 0;
+
+  const brands = new Set([...getBrandWords(aName), ...getBrandWords(bName)]);
+  const a = coreWords(aName, brands);
+  const b = coreWords(bName, brands);
+  if (a.length === 0 || b.length === 0) return 0;
+
+  const bagA = wordBag(a);
+  const bagB = wordBag(b);
+  const sharedFromA = a.filter((word) => bagB.has(word));
+  const sharedFromB = b.filter((word) => bagA.has(word));
+  const shared = sharedFromA.length >= sharedFromB.length ? sharedFromA : sharedFromB;
+  if (shared.length < Math.min(MIN_SHARED_WORDS, a.length, b.length)) return 0;
+  if (shared.length / Math.min(a.length, b.length) < MIN_SIMILARITY) return 0;
+
+  const wordsB = new Set(wordBag(significantWords(bName)));
+  const sharedBrands = significantWords(aName).filter((word) => brands.has(word) && wordsB.has(word));
+  return shared.length + sharedBrands.length * (1 + BRAND_BONUS);
+};
+
+export interface SimilarityOptions {
+  // Repli réservé aux noms proches de l'import : si le calcul strict échoue, le calcul
+  // sans mots de forme ni marque est tenté. Ne retire jamais une proposition du calcul strict.
+  relaxed?: boolean;
+  // Ne tient pas compte d'un grammage différent (sert à repérer l'unique candidat « grammage différent »).
+  ignoreGrammage?: boolean;
+}
+
+export const getNameSimilarity = (
+  aName: string,
+  bName: string,
+  options: SimilarityOptions = {},
+): number => {
+  const ignoreGrammage = options.ignoreGrammage === true;
+  const strict = strictSimilarity(aName, bName, ignoreGrammage);
+  if (strict > 0 || !options.relaxed) return strict;
+  return relaxedSimilarity(aName, bName, ignoreGrammage);
 };
 
 export const parseAliases = (searchName: string | undefined): string[] =>
