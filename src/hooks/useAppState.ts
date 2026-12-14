@@ -48,7 +48,10 @@ import { useCloudSync } from './useCloudSync';
 import {
   clearRatioProductMonthOverrides,
   isRatioProductMonthFrozen as resolveRatioProductMonthFrozen,
+  isRatioLinkStatusReady,
   isRatioProductMonthProtected,
+  isRatioProductMonthReady,
+  setRatioSnapshotReady,
   isRatioSupplierMonthFrozen as resolveRatioSupplierMonthFrozen,
   openNewRatioProductsForMonths,
   setRatioProductMonthUnfrozen,
@@ -505,7 +508,7 @@ useState<Record<string, SupplierConfig>>(() => mergeSupplierConfigsWithDefaults(
         ? (covers[m] || 0) + (limonadeCoversRealized[m] || 0)
         : covers[m];
       const c = denom || 1;
-      r = isValidated && snapshot ? Number(snapshot.ratio || 0) : val / c;
+      r = isValidated && snapshot && !snapshot.ready ? Number(snapshot.ratio || 0) : val / c;
 
       mS[m] = { value: val, isImported: !isValidated && importedVal !== null, isValidated };
       mR[m] = r;
@@ -536,118 +539,13 @@ useState<Record<string, SupplierConfig>>(() => mergeSupplierConfigsWithDefaults(
     )
   ), [ratioProductUnfrozenMonths, ratioValidatedMonths, ratioValidatedMonthsBySupplier]);
 
-  // Un produit créé depuis une trame démarre ouvert sur ses douze mois. Cela
-  // permet de les paramétrer puis de les refiger un à un dans sa fiche, sans
-  // ouvrir les produits déjà présents ni les autres fournisseurs.
-  // Rapprochement automatique des produits avec l'import inventaire d'un mois.
-  // Limité aux produits non figés pour ce mois ; `forceOpen` sert aux produits
-  // tout juste créés, dont l'ouverture n'est pas encore reflétée dans l'état.
-  const reconcileRatioMonth = useCallback((
-    month: string,
-    options: {
-      csv?: string;
-      onlyMissing?: boolean;
-      productIds?: string[];
-      supplierId?: string;
-      forceOpen?: boolean;
-    } = {},
-  ) => {
-    const csvByMonth = options.csv !== undefined
-      ? { ...detailedInventory, [month]: options.csv }
-      : detailedInventory;
-    if (!csvByMonth[month]) return;
-    const productIds = options.productIds ? new Set(options.productIds) : undefined;
-
-    setProductsWithoutDeleted(prev => reconcileRatioProducts(prev, {
-      month,
-      csvByMonth,
-      isProductOpen: (product) => options.forceOpen === true
-        || !isRatioProductMonthFrozen(product.id, String(product.supplierId || 'doquet'), month),
-      onlyMissing: options.onlyMissing,
-      productIds,
-      supplierId: options.supplierId,
-    }));
-  }, [detailedInventory, isRatioProductMonthFrozen, setProductsWithoutDeleted]);
-
-  // Un produit créé depuis une trame démarre ouvert sur ses douze mois ; il est
-  // aussitôt rapproché de l'import du mois de travail de son fournisseur.
-  const openNewRatioProducts = useCallback((supplierId: string, productIds: string[]) => {
-    if (productIds.length === 0) return;
-    setRatioProductUnfrozenMonths(prev => openNewRatioProductsForMonths(prev, productIds, MONTHS_ORDER));
-    reconcileRatioMonth(getRatioWorkMonthForSupplier(supplierId), {
-      productIds,
-      onlyMissing: true,
-      forceOpen: true,
-    });
-  }, [getRatioWorkMonthForSupplier, reconcileRatioMonth]);
-
-  // Colonnes désignées par l'utilisateur quand les mots-clés échouent. L'import est ensuite
-  // relu avec ce choix : le nouvel objet force les calculs dépendant de l'inventaire.
-  const confirmInventoryColumns = useCallback((choices: InventoryColumnChoices) => {
-    setActiveInventoryColumnChoices({ ...inventorySettings.columns, ...choices });
-    setInventorySettings(prev => ({ ...prev, columns: { ...prev.columns, ...choices } }));
-    setDetailedInventory(prev => ({ ...prev }));
-  }, [inventorySettings.columns]);
-
-  // Ajoute un alias (liaison manuelle, « C'est celui-ci », « Autre »).
-  const addRatioAlias = useCallback((productId: string, alias: string) => {
-    const product = products.find(p => p.id === productId);
-    const trimmedAlias = alias.trim();
-    if (!product || !trimmedAlias) return;
-
-    const supplierId = String(product.supplierId || 'doquet');
-    const aliasKey = cleanImportName(trimmedAlias);
-    const alreadyUsed = products.some(other => (
-      other.id !== productId
-      && String(other.supplierId || 'doquet') === supplierId
-      && getAliasKeys(other.searchName).has(aliasKey)
-    ));
-    if (alreadyUsed) {
-      showToast('Ce mapping existe déjà pour ce fournisseur.', 'info');
-      return;
-    }
-
-    const month = getRatioWorkMonthForSupplier(supplierId);
-    setProductsWithoutDeleted(prev => prev.map(p => (
-      p.id === productId ? confirmRatioAlias(p, month, trimmedAlias, detailedInventory) : p
-    )));
-  }, [detailedInventory, getRatioWorkMonthForSupplier, products, setProductsWithoutDeleted, showToast]);
-
-  const removeRatioAlias = useCallback((productId: string, alias: string) => {
-    const product = products.find(p => p.id === productId);
-    if (!product) return;
-    const month = getRatioWorkMonthForSupplier(String(product.supplierId || 'doquet'));
-    setProductsWithoutDeleted(prev => prev.map(p => (
-      p.id === productId
-        ? clearRatioLink({ ...p, searchName: removeAlias(p.searchName, alias) }, month)
-        : p
-    )));
-  }, [getRatioWorkMonthForSupplier, products, setProductsWithoutDeleted]);
-
-  const markRatioProductNoMovement = useCallback((productId: string) => {
-    const product = products.find(p => p.id === productId);
-    if (!product) return;
-    const month = getRatioWorkMonthForSupplier(String(product.supplierId || 'doquet'));
-    setProductsWithoutDeleted(prev => prev.map(p => (
-      p.id === productId ? markRatioNoMovement(p, month) : p
-    )));
-  }, [getRatioWorkMonthForSupplier, products, setProductsWithoutDeleted]);
-
-  const setRatioProductDivisor = useCallback((productId: string, divisor: number) => {
-    const product = products.find(p => p.id === productId);
-    if (!product) return;
-    const month = getRatioWorkMonthForSupplier(String(product.supplierId || 'doquet'));
-    setProductsWithoutDeleted(prev => prev.map(p => (
-      p.id === productId ? confirmRatioDivisor(p, month, divisor) : p
-    )));
-  }, [getRatioWorkMonthForSupplier, products, setProductsWithoutDeleted]);
-
   const snapshotRatioProduct = useCallback((
     product: ProductWithHistory,
     month: string,
     importNamesForMonthList: string[],
+    csvOverride?: string,
   ): ProductWithHistory => {
-    const csvDataForMonth = detailedInventory[month];
+    const csvDataForMonth = csvOverride ?? detailedInventory[month];
     const importedValue = getImportedValueForProduct(
       csvDataForMonth,
       product.searchName,
@@ -701,6 +599,164 @@ useState<Record<string, SupplierConfig>>(() => mergeSupplierConfigsWithDefaults(
     } as ProductWithRatioSnapshots;
   }, [covers, limonadeCoversRealized, supplierConfigs, detailedInventory]);
 
+  // « Prêt » : au passage d'un produit en Prêt pour un mois (liaison validée, pas vendu, diviseur
+  // validé), sa valeur du mois est enregistrée et marquée ready. Si sa liaison n'est plus
+  // validée, le marqueur est retiré : le snapshot est ignoré et le produit relit le CSV en direct.
+  // La valeur est recalculée au prochain passage en Prêt. Rien n'est supprimé.
+  const settleRatioProductMonth = useCallback((
+    product: ProductWithHistory,
+    month: string,
+    csv?: string,
+    importNames?: string[],
+  ): ProductWithHistory => {
+    const csvForMonth = csv ?? detailedInventory[month];
+    if (!csvForMonth) return product;
+    if (!isRatioLinkStatusReady(getRatioImportLink(product, month)?.status)) {
+      return setRatioSnapshotReady(product, month, false);
+    }
+    const names = importNames ?? Array.from(extractAllNamesFromCsvs({ [month]: csvForMonth }));
+    return setRatioSnapshotReady(snapshotRatioProduct(product, month, names, csvForMonth), month, true);
+  }, [detailedInventory, snapshotRatioProduct]);
+
+  // Un produit créé depuis une trame démarre ouvert sur ses douze mois. Cela
+  // permet de les paramétrer puis de les refiger un à un dans sa fiche, sans
+  // ouvrir les produits déjà présents ni les autres fournisseurs.
+  // Rapprochement automatique des produits avec l'import inventaire d'un mois.
+  // Limité aux produits non figés pour ce mois ; `forceOpen` sert aux produits
+  // tout juste créés, dont l'ouverture n'est pas encore reflétée dans l'état.
+  const reconcileRatioMonth = useCallback((
+    month: string,
+    options: {
+      csv?: string;
+      onlyMissing?: boolean;
+      productIds?: string[];
+      supplierId?: string;
+      forceOpen?: boolean;
+    } = {},
+  ) => {
+    const csvByMonth = options.csv !== undefined
+      ? { ...detailedInventory, [month]: options.csv }
+      : detailedInventory;
+    if (!csvByMonth[month]) return;
+    const productIds = options.productIds ? new Set(options.productIds) : undefined;
+
+    setProductsWithoutDeleted(prev => {
+      const next = reconcileRatioProducts(prev, {
+        month,
+        csvByMonth,
+        isProductOpen: (product) => options.forceOpen === true
+          || !isRatioProductMonthFrozen(product.id, String(product.supplierId || 'doquet'), month),
+        onlyMissing: options.onlyMissing,
+        productIds,
+        supplierId: options.supplierId,
+      });
+      if (next === prev) return prev;
+
+      // Passage en Prêt : seuls les produits dont la liaison vient d'être validée sont enregistrés.
+      // Un produit déjà Prêt (ou jamais enregistré) n'est pas touché ; un produit dont la
+      // liaison n'est plus validée perd son marqueur Prêt.
+      const before = new Map(prev.map(product => [product.id, product]));
+      let importNames: string[] | undefined;
+      return next.map(product => {
+        const old = before.get(product.id);
+        if (!old || old === product) return product;
+        const wasReady = isRatioLinkStatusReady(getRatioImportLink(old, month)?.status);
+        const isReady = isRatioLinkStatusReady(getRatioImportLink(product, month)?.status);
+        if (isReady && !wasReady) {
+          importNames ??= Array.from(extractAllNamesFromCsvs({ [month]: csvByMonth[month] }));
+          return settleRatioProductMonth(product, month, csvByMonth[month], importNames);
+        }
+        if (!isReady && wasReady) return settleRatioProductMonth(product, month, csvByMonth[month]);
+        return product;
+      });
+    });
+  }, [detailedInventory, isRatioProductMonthFrozen, setProductsWithoutDeleted, settleRatioProductMonth]);
+
+  // Un produit créé depuis une trame démarre ouvert sur ses douze mois ; il est
+  // aussitôt rapproché de l'import du mois de travail de son fournisseur.
+  const openNewRatioProducts = useCallback((supplierId: string, productIds: string[]) => {
+    if (productIds.length === 0) return;
+    setRatioProductUnfrozenMonths(prev => openNewRatioProductsForMonths(prev, productIds, MONTHS_ORDER));
+    reconcileRatioMonth(getRatioWorkMonthForSupplier(supplierId), {
+      productIds,
+      onlyMissing: true,
+      forceOpen: true,
+    });
+  }, [getRatioWorkMonthForSupplier, reconcileRatioMonth]);
+
+  // Colonnes désignées par l'utilisateur quand les mots-clés échouent. L'import est ensuite
+  // relu avec ce choix : le nouvel objet force les calculs dépendant de l'inventaire.
+  const confirmInventoryColumns = useCallback((choices: InventoryColumnChoices) => {
+    setActiveInventoryColumnChoices({ ...inventorySettings.columns, ...choices });
+    setInventorySettings(prev => ({ ...prev, columns: { ...prev.columns, ...choices } }));
+    setDetailedInventory(prev => ({ ...prev }));
+    // Changer la colonne lue change les ventes : les produits Prêt sont recalculés avec la
+    // nouvelle colonne (leur liaison, elle, ne change pas).
+    setProductsWithoutDeleted(prev => prev.map(product => {
+      const sealedMonths = Object.keys((product as ProductWithRatioSnapshots).ratioSnapshots ?? {})
+        .filter(month => isRatioProductMonthReady(product as ProductWithRatioSnapshots, month));
+      return sealedMonths.reduce<ProductWithHistory>(
+        (current, month) => settleRatioProductMonth(current, month),
+        product,
+      );
+    }));
+  }, [inventorySettings.columns, setProductsWithoutDeleted, settleRatioProductMonth]);
+
+  // Ajoute un alias (liaison manuelle, « C'est celui-ci », « Autre »).
+  const addRatioAlias = useCallback((productId: string, alias: string) => {
+    const product = products.find(p => p.id === productId);
+    const trimmedAlias = alias.trim();
+    if (!product || !trimmedAlias) return;
+
+    const supplierId = String(product.supplierId || 'doquet');
+    const aliasKey = cleanImportName(trimmedAlias);
+    const alreadyUsed = products.some(other => (
+      other.id !== productId
+      && String(other.supplierId || 'doquet') === supplierId
+      && getAliasKeys(other.searchName).has(aliasKey)
+    ));
+    if (alreadyUsed) {
+      showToast('Ce mapping existe déjà pour ce fournisseur.', 'info');
+      return;
+    }
+
+    const month = getRatioWorkMonthForSupplier(supplierId);
+    setProductsWithoutDeleted(prev => prev.map(p => (
+      p.id === productId
+        ? settleRatioProductMonth(confirmRatioAlias(p, month, trimmedAlias, detailedInventory), month)
+        : p
+    )));
+  }, [detailedInventory, getRatioWorkMonthForSupplier, products, setProductsWithoutDeleted, settleRatioProductMonth, showToast]);
+
+  const removeRatioAlias = useCallback((productId: string, alias: string) => {
+    const product = products.find(p => p.id === productId);
+    if (!product) return;
+    const month = getRatioWorkMonthForSupplier(String(product.supplierId || 'doquet'));
+    setProductsWithoutDeleted(prev => prev.map(p => (
+      p.id === productId
+        ? settleRatioProductMonth(clearRatioLink({ ...p, searchName: removeAlias(p.searchName, alias) }, month), month)
+        : p
+    )));
+  }, [getRatioWorkMonthForSupplier, products, setProductsWithoutDeleted, settleRatioProductMonth]);
+
+  const markRatioProductNoMovement = useCallback((productId: string) => {
+    const product = products.find(p => p.id === productId);
+    if (!product) return;
+    const month = getRatioWorkMonthForSupplier(String(product.supplierId || 'doquet'));
+    setProductsWithoutDeleted(prev => prev.map(p => (
+      p.id === productId ? settleRatioProductMonth(markRatioNoMovement(p, month), month) : p
+    )));
+  }, [getRatioWorkMonthForSupplier, products, setProductsWithoutDeleted, settleRatioProductMonth]);
+
+  const setRatioProductDivisor = useCallback((productId: string, divisor: number) => {
+    const product = products.find(p => p.id === productId);
+    if (!product) return;
+    const month = getRatioWorkMonthForSupplier(String(product.supplierId || 'doquet'));
+    setProductsWithoutDeleted(prev => prev.map(p => (
+      p.id === productId ? settleRatioProductMonth(confirmRatioDivisor(p, month, divisor), month) : p
+    )));
+  }, [getRatioWorkMonthForSupplier, products, setProductsWithoutDeleted, settleRatioProductMonth]);
+
   // Le bouton général agit uniquement sur le fournisseur affiché.
   const toggleValidateMonth = (m: string, supplierId: string = ratioTab) => {
     const next = !isRatioSupplierMonthFrozen(supplierId, m);
@@ -720,6 +776,14 @@ useState<Record<string, SupplierConfig>>(() => mergeSupplierConfigsWithDefaults(
       )));
     }
 
+    // Défiger rouvre aussi les produits Prêt du mois : un seul état, jamais « défigé mais protégé ».
+    if (!next) {
+      const supplierIds = new Set(supplierProductIds);
+      setProducts(prev => prev.map(p => (
+        supplierIds.has(p.id) ? setRatioSnapshotReady(p as ProductWithRatioSnapshots, m, false) : p
+      )));
+    }
+
     setRatioValidatedMonthsBySupplier(prev => setRatioSupplierMonthFreeze(prev, supplierId, m, next));
     setRatioProductUnfrozenMonths(prev => clearRatioProductMonthOverrides(prev, supplierProductIds, m));
   };
@@ -733,6 +797,9 @@ useState<Record<string, SupplierConfig>>(() => mergeSupplierConfigsWithDefaults(
 
     const currentlyFrozen = isRatioProductMonthFrozen(productId, supplierId, m);
     if (currentlyFrozen) {
+      setProducts(prev => prev.map(p => (
+        p.id === productId ? setRatioSnapshotReady(p as ProductWithRatioSnapshots, m, false) : p
+      )));
       setRatioProductUnfrozenMonths(prev => setRatioProductMonthUnfrozen(prev, productId, m, true));
       return;
     }

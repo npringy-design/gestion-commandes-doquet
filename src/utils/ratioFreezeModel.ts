@@ -124,3 +124,21 @@ export const isRatioProductMonthProtected = (
   isRatioProductMonthFrozen(legacyMonths, supplierMonths, productUnfrozenMonths, supplierId, product.id, month)
   || isRatioProductMonthReady(product, month)
 );
+
+export const isRatioLinkStatusReady = (status: string | undefined): boolean =>
+  status !== undefined && READY_LINK_STATUSES.includes(status);
+
+// Pose ou retire le marqueur « Prêt » du snapshot d'un mois. Sans snapshot, rien à retirer ;
+// on ne crée jamais de snapshot ici (c'est snapshotRatioProduct qui enregistre la valeur).
+export const setRatioSnapshotReady = <P extends RatioReadinessProduct>(
+  product: P,
+  month: string,
+  ready: boolean,
+): P => {
+  const snapshot = product.ratioSnapshots?.[month];
+  if (!snapshot || (snapshot.ready === true) === ready) return product;
+  return {
+    ...product,
+    ratioSnapshots: { ...product.ratioSnapshots, [month]: { ...snapshot, ready } },
+  };
+};

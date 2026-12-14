@@ -121,6 +121,34 @@ try {
   assert.equal(protectedOf('vins', { id: 'v' }, 'jan', { v: { jan: true } }), false, 'Surcharge « défigé » du produit : non protégé');
   assert.equal(protectedOf('doquet', { id: 'orphan' }, 'jan', { orphan: { jan: true } }), false, 'Surcharge orpheline sans effet');
 
+  // --- Marqueur Prêt : pose, retrait, et cohérence avec Figer / Défiger ---
+  const sealed = { id: 's', ratioImportLinks: { jan: { status: 'ok' } }, ratioSnapshots: { jan: { salesValue: 5, ready: true } } };
+  assert.equal(model.isRatioLinkStatusReady('ok'), true);
+  assert.equal(model.isRatioLinkStatusReady('noMovement'), true);
+  assert.equal(model.isRatioLinkStatusReady('toConfirm'), false);
+  assert.equal(model.isRatioLinkStatusReady(undefined), false);
+  const reopened = model.setRatioSnapshotReady(sealed, 'jan', false);
+  assert.equal(model.isRatioProductMonthReady(reopened, 'jan'), false, 'Retrait du marqueur : le produit relit le CSV');
+  assert.equal(reopened.ratioSnapshots.jan.salesValue, 5, 'Le snapshot n’est pas supprimé, il est ignoré');
+  assert.equal(sealed.ratioSnapshots.jan.ready, true, 'Aucune mutation de l’objet d’origine');
+  assert.equal(model.isRatioProductMonthReady(model.setRatioSnapshotReady(reopened, 'jan', true), 'jan'), true);
+  assert.equal(model.setRatioSnapshotReady({ id: 'n' }, 'jan', false).id, 'n', 'Sans snapshot : rien à retirer');
+  assert.equal(model.setRatioSnapshotReady(sealed, 'jan', true), sealed, 'Déjà Prêt : même objet');
+  // Défiger un fournisseur ou un produit retire aussi le marqueur : jamais « défigé mais protégé ».
+  const legacyOpen = { jan: false };
+  assert.equal(
+    model.isRatioProductMonthProtected(legacyOpen, {}, {}, 'bof', model.setRatioSnapshotReady(sealed, 'jan', false), 'jan'),
+    false,
+  );
+  const hookSource = readFileSync(join(process.cwd(), 'src', 'hooks', 'useAppState.ts'), 'utf8');
+  assert.match(hookSource, /if \(!next\) \{[\s\S]*?setRatioSnapshotReady\(p as ProductWithRatioSnapshots, m, false\)/, 'Défiger un fournisseur retire le marqueur Prêt');
+  assert.match(hookSource, /if \(currentlyFrozen\) \{[\s\S]*?setRatioSnapshotReady\(p as ProductWithRatioSnapshots, m, false\)/, 'Défiger un produit retire le marqueur Prêt');
+  // Le snapshot Prêt est écrit par la même fonction que le figeage : mêmes champs lus par la garde de commande.
+  ['salesValue', 'ratio', 'searchName', 'isLinked'].forEach((field) => {
+    assert.match(hookSource, new RegExp(`\\[month\\]: \\{[\\s\\S]*?${field}`), `Le snapshot écrit ${field}`);
+  });
+  assert.match(readFileSync(join(process.cwd(), 'src', 'components', 'OrderAnomalyGuard.tsx'), 'utf8'), /ratioSnapshots\[state\.importTargetMonth\]\?\.isLinked/);
+
   console.log('Figement vente OK : migration, fournisseur isolé et douze mois du nouveau produit ouverts.');
 } finally {
   rmSync(tempDir, { recursive: true, force: true });

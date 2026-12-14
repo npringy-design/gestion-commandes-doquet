@@ -409,6 +409,17 @@ try {
     'Un produit qui reprend un historique ne doit pas être rouvert sur ses douze mois',
   );
 
+  // La reprise d'historique emporte le marqueur Prêt ET les statuts de liaison (les deux sont nécessaires).
+  const withReady = {
+    id: 'old', name: 'Ancien', searchName: 'Steak', salesHistory: { jan: 5 }, importDivisor: '',
+    ratioSnapshots: { jan: { salesValue: 5, ready: true, isLinked: true } },
+    ratioImportLinks: { jan: { status: 'ok' } },
+  };
+  const transferred = transferModule.transferProductHistory(withReady, { id: 'new', name: 'Nouveau', searchName: '', salesHistory: {}, importDivisor: '' });
+  assert.equal(transferred.ratioSnapshots.jan.ready, true, 'Le marqueur Prêt suit le produit repris');
+  assert.equal(transferred.ratioImportLinks.jan.status, 'ok', 'Le statut de liaison suit le produit repris');
+  assert.equal(transferred.ratioSnapshots.jan.isLinked, true, 'La garde de commande relira le même isLinked');
+
   console.log('Catalogue trames OK : réactivation ciblée, sauvegarde automatique, création et paramètres ratio conservés.');
 } finally {
   rmSync(tempDir, { recursive: true, force: true });
