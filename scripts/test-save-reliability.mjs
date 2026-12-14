@@ -80,7 +80,6 @@ try {
   const pageSource = read('src', 'pages', 'RatiosPage.tsx');
   assert.match(pageSource, /const cloudLoading = !state\.supabaseLoaded;/, 'Le chargement cloud est lu depuis l’état partagé');
   assert.match(pageSource, /const canEdit = canEditByRole && !cloudLoading;/, 'Les actions sont désactivées pendant le chargement');
-  assert.match(pageSource, /Chargement…/, 'Indicateur « Chargement… »');
   assert.match(pageSource, /!canEditByRole && \(/, 'Le message de lecture seule reste lié au rôle, pas au chargement');
   assert.equal((pageSource.match(/canEdit=\{canEdit\}/g) ?? []).length >= 3, true, 'La liste, la conversion et la fiche reçoivent le même canEdit');
   const reviewSource = read('src', 'components', 'RatiosReviewPanel.tsx');
@@ -89,6 +88,23 @@ try {
   const panelSource = read('src', 'components', 'RatioProductPanel.tsx');
   assert.match(panelSource, /const editable = canEdit && rowState !== 'legacyFrozen';/, 'La fiche produit suit canEdit');
   assert.match(panelSource, /offTemplate && canEdit/, 'La suppression suit canEdit');
+
+  // Toutes les pages qui écrivent : même blocage, posé une seule fois dans AppRouter.
+  const gateModel = await compile(read('src', 'components', 'cloudLoadingGateModel.ts'), 'cloudLoadingGateModel');
+  ['order_template', 'prep_sheet', 'prep_ratios', 'take_rate', 'take_rate_sheet', 'supplier_settings', 'ratios',
+    'cost_analysis', 'stats', 'daily_forecast', 'domafrais_bof', 'doquet'].forEach(view => {
+    assert.equal(gateModel.isCloudLoadingGateActive(view, false), true, `${view} : saisie bloquée pendant le chargement`);
+    assert.equal(gateModel.isCloudLoadingGateActive(view, true), false, `${view} : saisie libre une fois chargé`);
+  });
+  ['home', 'admin_dashboard', 'tutorials', 'suppliers', 'user_management'].forEach(view => {
+    assert.equal(gateModel.isCloudLoadingGateActive(view, false), false, `${view} : aucune saisie à bloquer`);
+  });
+  assert.match(gateModel.CLOUD_LOADING_MESSAGE, /^Chargement…/, 'Message « Chargement… »');
+  const routerSource = read('src', 'components', 'AppRouter.tsx');
+  assert.match(routerSource, /isCloudLoadingGateActive\(String\(view\), state\.supabaseLoaded\)/, 'Le blocage lit le chargement cloud partagé');
+  assert.match(routerSource, /<div inert=\{cloudLoadingGate \|\| undefined\}/, 'La page entière (champs et boutons) est inerte pendant le chargement');
+  assert.match(routerSource, /\{CLOUD_LOADING_MESSAGE\}/, 'Le message « Chargement… » est affiché');
+  assert.match(routerSource, /Même élément avant et après le chargement/, 'La page n’est pas remontée à la fin du chargement');
 
   // ---- 3. Suppression fiable ------------------------------------------------------------------
   const persistenceModel = await compile(read('src', 'hooks', 'ratioProductPersistenceModel.ts'), 'ratioProductPersistenceModel');
@@ -99,13 +115,14 @@ try {
       /const APP_ENV = [^\n]*\nconst STORAGE_KEY = [^\n]*/,
       "const APP_ENV = 'staging';\nconst CURRENT_SITE_ID = 'site-test';\nconst STORAGE_KEY = `gestion-commandes:pending-saves:v1:${APP_ENV}:${CURRENT_SITE_ID}`;",
     );
-  const harness = { saveResult: null, saved: [] };
+  const harness = { saveResult: null, saved: [], deleteResult: false, deleted: [] };
   globalThis.__harness = harness;
   queueSource = `
 const loadMetaFromSupabase = async () => [];
 const loadOrderLineStates = async () => [];
 const saveToSupabase = async (...args) => { globalThis.__harness.saved.push(args); return globalThis.__harness.saveResult; };
 const upsertOrderLineState = async () => null;
+const deleteOrderLineState = async (...args) => { globalThis.__harness.deleted.push(args); return globalThis.__harness.deleteResult; };
 ${queueSource}`;
   const queue = await compile(queueSource, 'reliableSaveQueue');
 
@@ -136,6 +153,42 @@ ${queueSource}`;
   assert.equal(result.pending, 0, 'Le nouvel essai vide la file');
   assert.deepEqual(idsFromQueue(), [], 'Marqueur confirmé : plus rien en attente');
   assert.equal(queue.hasUnsavedReliableChanges(), false, 'Plus d’alerte de fermeture');
+
+  // Suppression d'une ligne de commande : échec puis réussite au nouvel essai, sans orpheline.
+  const lineEvents = [];
+  const lineCallbacks = {
+    onSaved: (id) => lineEvents.push(['saved', id]),
+    onPending: (id) => lineEvents.push(['pending', id]),
+    onError: (id, _ts, reason) => lineEvents.push(['error', id, reason]),
+  };
+  // Une quantité encore planifiée pour ce produit ne doit pas recréer la ligne après suppression.
+  queue.scheduleReliableOrderLineSave('p9', { stock: 3 }, '2026-12-15T11:00:00.000Z', {}, 50);
+  harness.deleteResult = false;
+  await queue.scheduleReliableOrderLineDelete('p9', '2026-12-15T11:00:01.000Z', lineCallbacks);
+  assert.deepEqual(lineEvents, [['pending', 'order-delete:p9']], 'Suppression échouée : en attente, pas de perte');
+  assert.equal(queue.getReliablePendingSaveCount(), 1, 'La suppression reste dans la file');
+  assert.equal(queue.hasUnsavedReliableChanges(), true, 'Alerte de fermeture tant que la ligne n’est pas supprimée en base');
+  await delay(120);
+  assert.equal(queue.getReliablePendingSaveCount(), 1, 'La quantité planifiée a été annulée (elle recréerait la ligne)');
+  assert.equal(harness.deleted.length, 1);
+
+  harness.deleteResult = true;
+  const retryResult = await queue.retryReliablePendingSaves();
+  assert.equal(retryResult.saved, 1, 'Le nouvel essai supprime la ligne en base');
+  assert.equal(retryResult.pending, 0, 'File vide : plus de ligne orpheline possible');
+  assert.equal(harness.deleted.length, 2);
+  assert.deepEqual(harness.deleted[1], ['p9']);
+  assert.equal(queue.hasUnsavedReliableChanges(), false);
+
+  // Suppression réussie du premier coup : rien ne reste dans la file.
+  lineEvents.length = 0;
+  await queue.scheduleReliableOrderLineDelete('p10', '2026-12-15T11:05:00.000Z', lineCallbacks);
+  assert.deepEqual(lineEvents, [['saved', 'order-delete:p10']]);
+  assert.equal(queue.getReliablePendingSaveCount(), 0);
+
+  const orderSyncSource = read('src', 'hooks', 'useOrderLineSync.ts');
+  assert.doesNotMatch(orderSyncSource, /void deleteOrderLineState\(/, 'Plus d’envoi direct sans file');
+  assert.match(orderSyncSource, /scheduleReliableOrderLineDelete\(productId, ts,/, 'La suppression de ligne passe par la file');
 
   const appStateSource = read('src', 'hooks', 'useAppState.ts');
   assert.match(

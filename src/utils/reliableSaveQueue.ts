@@ -1,5 +1,6 @@
 import { CURRENT_SITE_ID } from '../constants';
 import {
+  deleteOrderLineState,
   loadMetaFromSupabase,
   loadOrderLineStates,
   saveToSupabase,
@@ -31,7 +32,16 @@ type OrderLineQueueItem = {
   ts: string;
 };
 
-type PendingQueueItem = AppStateQueueItem | OrderLineQueueItem;
+// Suppression d'une ligne de commande (produit supprimé) : conservée dans la file jusqu'à
+// confirmation par Supabase, donc rejouée automatiquement (aucune ligne orpheline possible).
+type OrderLineDeleteQueueItem = {
+  id: string;
+  kind: 'order_line_delete';
+  productId: string;
+  ts: string;
+};
+
+type PendingQueueItem = AppStateQueueItem | OrderLineQueueItem | OrderLineDeleteQueueItem;
 
 type ScheduledAppStateSave = {
   value: unknown;
@@ -218,6 +228,36 @@ export const scheduleReliableAppStateSave = (
   }, ms));
 };
 
+export const getOrderLineDeleteSaveId = (productId: string): string => `order-delete:${productId}`;
+
+// Supprime la ligne de commande d'un produit en passant par la file : l'intention est écrite
+// localement AVANT l'envoi, retirée seulement quand Supabase confirme. Toute écriture de
+// quantités encore en attente pour ce produit est annulée (elle recréerait la ligne).
+export const scheduleReliableOrderLineDelete = async (
+  productId: string,
+  ts: string,
+  callbacks: ReliableSaveCallbacks,
+): Promise<void> => {
+  const timer = orderLineTimers.get(productId);
+  if (timer) clearTimeout(timer);
+  orderLineTimers.delete(productId);
+  orderLinePending.delete(productId);
+  removeQueueItem(`order:${productId}`);
+
+  const id = getOrderLineDeleteSaveId(productId);
+  const queued = upsertQueueItem({ id, kind: 'order_line_delete', productId, ts });
+
+  const confirmed = await deleteOrderLineState(productId);
+  if (confirmed) {
+    removeQueueItem(id);
+    callbacks.onSaved?.(id, ts);
+    return;
+  }
+
+  callbacks.onPending?.(id, ts, queued.count, queued.persisted);
+  if (!queued.persisted) callbacks.onError?.(id, ts, 'storage', queued.count);
+};
+
 export const scheduleReliableOrderLineSave = (
   productId: string,
   fields: OrderLineStateFields,
@@ -290,6 +330,18 @@ export const retryReliablePendingSaves = async (
   let failed = 0;
 
   for (const item of queuedItems) {
+    if (item.kind === 'order_line_delete') {
+      if (await deleteOrderLineState(item.productId)) {
+        removeQueueItem(item.id);
+        saved += 1;
+        callbacks.onSaved?.(item.id, item.ts);
+      } else {
+        failed += 1;
+        callbacks.onPending?.(item.id, item.ts, getReliablePendingSaveCount(), true);
+      }
+      continue;
+    }
+
     const metadataAvailable = item.kind === 'app_state' ? metaRows !== null : orderLineRows !== null;
     if (!metadataAvailable) {
       failed += 1;

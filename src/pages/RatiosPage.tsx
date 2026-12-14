@@ -69,7 +69,8 @@ const RatiosPage: React.FC<RatiosPageProps> = ({
 }) => {
   const { profile } = useAuth();
   const canEditByRole = canEditRatios(profile);
-  // Pendant le chargement depuis le cloud, un geste ne serait pas enregistré : boutons désactivés.
+  // Pendant le chargement depuis le cloud, un geste ne serait pas enregistré : boutons désactivés
+  // (le message « Chargement… » et le blocage de la page sont gérés par AppRouter).
   const cloudLoading = !state.supabaseLoaded;
   const canEdit = canEditByRole && !cloudLoading;
 
@@ -300,12 +301,6 @@ const RatiosPage: React.FC<RatiosPageProps> = ({
         {month && !monthCsv && (
           <div className="rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-900">
             Aucun inventaire importé pour {monthName.toLowerCase()}. Importez-le dans Paramètres.
-          </div>
-        )}
-
-        {cloudLoading && (
-          <div role="status" className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-800">
-            Chargement… les actions sont disponibles dès que les données sont chargées.
           </div>
         )}
 

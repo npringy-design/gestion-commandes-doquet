@@ -4,11 +4,12 @@ import type { ProductWithHistory } from '../data';
 import { isSupabaseConfigured } from '../lib/supabaseClient';
 import type { OrderLineField, OrderLineState, OrderState } from '../types';
 import {
-  deleteOrderLineState,
   loadOrderLineStates,
   type OrderLineStateRow,
 } from '../utils/supabase';
 import {
+  getOrderLineDeleteSaveId,
+  scheduleReliableOrderLineDelete,
   scheduleReliableOrderLineSave,
   type ReliableSaveFailureReason,
 } from '../utils/reliableSaveQueue';
@@ -110,8 +111,19 @@ export const useOrderLineSync = ({
     // Seule la suppression explicite d'un produit passe ici.
     // Aucun chargement, reconnect ou changement de site ne supprime une ligne en base.
     removeOrderLineRowLocally(productId);
-    if (isSupabaseConfigured()) void deleteOrderLineState(productId);
-  }, [removeOrderLineRowLocally]);
+    if (!isSupabaseConfigured()) return;
+
+    // Passe par la file de sauvegarde : rejouée toutes les 30 s, à l'ouverture et au retour de
+    // connexion tant que Supabase n'a pas confirmé (aucune ligne orpheline possible).
+    const ts = nowIso();
+    const saveId = getOrderLineDeleteSaveId(productId);
+    markSaveStarted(saveId, ts);
+    void scheduleReliableOrderLineDelete(productId, ts, {
+      onSaved: (_id, confirmedTs) => markSaveConfirmed(saveId, confirmedTs),
+      onPending: markSavePending,
+      onError: markSaveError,
+    });
+  }, [markSaveConfirmed, markSaveError, markSavePending, markSaveStarted, removeOrderLineRowLocally]);
 
   const hydrateOrderLineStates = useCallback(async ({
     isReconnect = false,

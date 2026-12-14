@@ -4,6 +4,7 @@ import { canAccessAdminDashboard, canAccessDailyForecast, canAccessRatiosPage, c
 import type { View } from '../constants';
 import type { AppState } from '../hooks/useAppState';
 import AppNavTile from './AppNavTile';
+import { CLOUD_LOADING_MESSAGE, isCloudLoadingGateActive } from './cloudLoadingGateModel';
 import { getPhoneLockTitle, isPhoneWidth, PHONE_LOCK_MEDIA_QUERY } from '../utils/phoneLock';
 
 import HomePage from '../pages/HomePage';
@@ -66,6 +67,9 @@ const AppRouter: React.FC<AppRouterProps> = ({
   const SupplierViews: View[] = (Object.values(state.supplierConfigs) as import('../types').SupplierConfig[])
     .filter((config) => !config.isArchived)
     .map((config) => config.id as View);
+
+  // Saisie impossible tant que le chargement cloud n'est pas terminé (toutes les pages qui écrivent).
+  const cloudLoadingGate = isCloudLoadingGateActive(String(view), state.supabaseLoaded);
 
   const renderWithShell = (node: React.ReactNode) => (
     <div className={isAuBureauTheme ? 'au-bureau-theme' : undefined}>
@@ -248,7 +252,18 @@ const AppRouter: React.FC<AppRouterProps> = ({
           }
         `}</style>
       ) : null}
-      {node}
+      {cloudLoadingGate && (
+        <div
+          role="status"
+          className="pointer-events-none fixed left-1/2 top-3 z-[300] -translate-x-1/2 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-2 text-sm font-black text-amber-900 shadow-lg"
+        >
+          {CLOUD_LOADING_MESSAGE}
+        </div>
+      )}
+      {/* Même élément avant et après le chargement : la page n'est jamais remontée. */}
+      <div inert={cloudLoadingGate || undefined} aria-busy={cloudLoadingGate || undefined}>
+        {node}
+      </div>
     </div>
   );
 

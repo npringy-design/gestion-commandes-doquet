@@ -169,7 +169,7 @@ try {
   );
   assert.match(
     hookSource,
-    /deleteOrderLineState\(productId\)/,
+    /scheduleReliableOrderLineDelete\(productId, ts,/,
     'La suppression en base doit rester limitée à un productId explicitement demandé',
   );
   assert.doesNotMatch(
