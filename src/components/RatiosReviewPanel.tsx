@@ -38,6 +38,11 @@ const primaryButtonClass =
 const outlineButtonClass =
   'min-h-[40px] rounded-xl border border-[#8B6B54] bg-[#FFFDF8] px-3 py-2 text-sm font-bold text-[#2F1D14] transition hover:bg-white disabled:opacity-50';
 
+// Colonne Action : deux emplacements de largeur fixe, identiques sur toutes les lignes.
+const SLOT = 'w-[110px] shrink-0 justify-center text-center';
+const ACTION_CELL = 'flex flex-wrap items-start justify-end gap-2';
+const EmptySlot = () => <span aria-hidden="true" className="w-[110px] shrink-0" />;
+
 const normalizeLabel = (value: string) => value.trim().toLocaleLowerCase('fr-FR');
 
 // Valeur de contenance côté trame et côté fichier, lue dans « 50 cl ≠ 100 cl ».
@@ -92,15 +97,16 @@ const ConversionCells: React.FC<{
         />
         <span>{card.importUnit || 'unité du fichier'}</span>
       </div>
-      <div className="flex flex-wrap items-center gap-2">
+      <div className={ACTION_CELL}>
         <button
           type="button"
           disabled={!canEdit || !isValid}
           onClick={() => onSetDivisor(card.productId, parsed)}
-          className={primaryButtonClass}
+          className={`${primaryButtonClass} ${SLOT}`}
         >
           Valider
         </button>
+        <EmptySlot />
       </div>
     </>
   );
@@ -383,7 +389,7 @@ const RatiosReviewPanel: React.FC<RatiosReviewPanelProps> = ({
         disabled={!canEdit}
         aria-expanded={expanded}
         onClick={() => toggleExpanded(card.productId)}
-        className={outlineButtonClass}
+        className={`${outlineButtonClass} ${SLOT}`}
       >
         {expanded ? 'Fermer' : label}
       </button>
@@ -443,7 +449,7 @@ const RatiosReviewPanel: React.FC<RatiosReviewPanelProps> = ({
                 </div>
               )}
             </div>
-            <div className="flex flex-wrap items-start gap-2">
+            <div className={ACTION_CELL}>
               {main ? (
                 <>
                   <button
@@ -452,16 +458,19 @@ const RatiosReviewPanel: React.FC<RatiosReviewPanelProps> = ({
                     disabled={!canEdit || main.claimedSameSupplier === true}
                     title={main.claimedSameSupplier ? 'Ce nom est déjà relié à un autre produit de ce fournisseur' : undefined}
                     onClick={() => onConfirmAlias(card.productId, main.name)}
-                    className={primaryButtonClass}
+                    className={`${primaryButtonClass} ${SLOT}`}
                   >
                     Valider
                   </button>
                   {menuToggle('Changer')}
                 </>
               ) : (
-                <button type="button" disabled={!canEdit} onClick={() => onNoMovement(card.productId)} className={outlineButtonClass}>
-                  Pas vendu
-                </button>
+                <>
+                  <button type="button" disabled={!canEdit} onClick={() => onNoMovement(card.productId)} className={`${outlineButtonClass} ${SLOT}`}>
+                    Pas vendu
+                  </button>
+                  <EmptySlot />
+                </>
               )}
             </div>
           </>

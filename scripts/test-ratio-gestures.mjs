@@ -270,7 +270,7 @@ try {
   assert.doesNotMatch(panel, /Valider quand même|Choisir un nom|Peut-être pas vendu/, 'un seul bouton « Valider », plus d’étape « Choisir un nom »');
   assert.match(panel, /Aucun nom trouvé/);
   assert.match(panel, /Rechercher un nom du fichier/, 'ligne sans proposition : champ de recherche direct');
-  assert.match(panel, /className=\{primaryButtonClass\}\n\s*>\n\s*Valider\n/, 'toute proposition : même bouton plein « Valider »');
+  assert.match(panel, /className=\{`\$\{primaryButtonClass\} \$\{SLOT\}`\}\n\s*>\n\s*Valider\n/, 'toute proposition : même bouton plein « Valider », emplacement fixe');
   assert.match(panel, /Valider les \{safeProposals\.length\} proposition/, 'bouton d’en-tête du lot');
   assert.match(panel, /safeProposals\.length > 0/, 'bouton d’en-tête masqué quand il n’y a aucune proposition sûre');
   assert.match(read('src', 'components', 'RatioProductPanel.tsx'), /event\.key === 'Escape'\) onClose\(\)/, 'Échap ferme le panneau');
