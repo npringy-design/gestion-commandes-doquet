@@ -195,7 +195,7 @@ try {
   assert.match(page, /state\.restoreRatioProducts\(undoEntry\.befores\)/);
   assert.match(page, /onConfirmBatch=\{runBatchConfirm\}/);
   assert.match(page, />\s*Annuler\s*</);
-  assert.match(page, /<nav className="sticky top-2 z-30/, 'mois, onglets et barre de progression restent en haut');
+  assert.match(page, /<nav ref=\{stickyNavRef\} className="sticky top-2 z-30/, 'mois, onglets et barre de progression restent en haut');
   assert.match(panel, /Tout est prêt pour \{supplierLabel\}/);
   assert.match(panel, /Fournisseur suivant : \{nextSupplier\.label\}/);
   assert.match(panel, /event\.key !== 'Enter'/);
@@ -218,6 +218,12 @@ try {
   assert.match(panel, /const blocked = candidate\.claimedSameSupplier === true \|\| !!candidate\.claimedBy;/, 'nom déjà relié : ligne grisée et non cliquable');
   assert.match(panel, /const \[searching, setSearching\]/, 'la recherche remplace la ligne sur place');
   assert.match(panel, /xStarts - yStarts/, 'résultats : noms qui commencent par le texte tapé en premier');
+  // Finitions 6.10 : défilement sous l'en-tête fixe et alignement des lignes sur la même ligne de base.
+  assert.match(page, /scrollPaddingTop/, 'réserve de défilement sous l’en-tête fixe');
+  assert.match(page, /new ResizeObserver\(apply\)/, 'la réserve suit la hauteur réelle de l’en-tête');
+  assert.match(panel, /scrollIntoView\(\{ block: 'nearest'/, 'une ligne ouverte se place sous l’en-tête');
+  assert.match(panel, /md:items-baseline/, 'À vérifier : produit, nom et boutons alignés');
+  assert.match(read('src', 'components', 'RatiosTable.tsx'), /md:items-baseline/, 'Tous les produits : même alignement');
   assert.match(panel, /Valider les \{safeProposals\.length\} proposition/, 'bouton d’en-tête du lot');
   assert.match(panel, /safeProposals\.length > 0/, 'bouton d’en-tête masqué quand il n’y a aucune proposition sûre');
   assert.match(read('src', 'components', 'RatioProductPanel.tsx'), /event\.key === 'Escape'\) onClose\(\)/, 'Échap ferme le panneau');

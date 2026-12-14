@@ -29,7 +29,7 @@ interface RatiosReviewPanelProps {
   keyboardEnabled: boolean;
 }
 
-const GRID = '-mx-2 grid grid-cols-1 gap-x-4 gap-y-2 rounded-xl px-2 md:grid-cols-[36%_34%_30%]';
+const GRID = '-mx-2 grid grid-cols-1 gap-x-4 gap-y-2 rounded-xl px-2 md:grid-cols-[36%_34%_30%] md:items-baseline';
 
 const primaryButtonClass =
   'min-h-[40px] rounded-xl border border-[#2F1D14] bg-[#2F1D14] px-4 py-2 text-sm font-black text-[#FFF7EA] transition hover:bg-[#4A2817] disabled:opacity-50';
@@ -157,6 +157,12 @@ const RatiosReviewPanel: React.FC<RatiosReviewPanelProps> = ({
     };
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
+  }, [expandedId]);
+
+  // Une ligne qu'on ouvre se place sous l'en-tête fixe (la réserve de défilement de la page tient compte de sa hauteur).
+  useEffect(() => {
+    if (!expandedId) return;
+    document.getElementById(`ratio-review-row-${expandedId}`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }, [expandedId]);
 
   // Touche Entrée : valide la première ligne sûre. Aucune action définitive (ni « Pas vendu » ni conversion)
@@ -323,7 +329,7 @@ const RatiosReviewPanel: React.FC<RatiosReviewPanelProps> = ({
       </button>
     );
     return (
-      <div key={card.productId} className={`${GRID} border-t border-[#E2C39B] py-3 ${expanded ? 'bg-[#F6E7CC]' : ''}`}>
+      <div key={card.productId} id={`ratio-review-row-${card.productId}`} className={`${GRID} border-t border-[#E2C39B] py-3 ${expanded ? 'bg-[#F6E7CC]' : ''}`}>
         <div className="min-w-0">
           <button
             type="button"
