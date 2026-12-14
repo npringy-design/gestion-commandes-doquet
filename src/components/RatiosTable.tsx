@@ -61,12 +61,12 @@ const RatiosTable: React.FC<RatiosTableProps> = ({ rows, monthHasInventory, sele
             <option key={option} value={option}>{FILTER_LABELS[option]}</option>
           ))}
         </select>
-        <span className="text-xs font-black text-[#8B6B54]">
+        <span className="text-sm font-black text-[#6B4E3A]">
           {visibleRows.length} sur {rows.length} produit{rows.length > 1 ? 's' : ''}
         </span>
       </div>
 
-      <div className="hidden items-center gap-3 px-3 text-[9px] font-black uppercase tracking-[0.12em] text-[#A85F2A] md:grid md:grid-cols-[132px_minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,160px)_64px]">
+      <div className="hidden items-center gap-3 px-3 text-sm font-black text-[#8A4A1E] md:grid md:grid-cols-[132px_minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,160px)_64px]">
         <span>État</span>
         <span className="min-w-0">Produit</span>
         <span className="min-w-0">Nom retenu</span>
@@ -94,19 +94,19 @@ const RatiosTable: React.FC<RatiosTableProps> = ({ rows, monthHasInventory, sele
                   aria-pressed={selectedProductId === row.productId}
                   className={`flex min-h-[56px] w-full min-w-0 max-w-full flex-wrap items-center gap-x-3 gap-y-1 rounded-2xl border p-3 text-left md:grid md:grid-cols-[132px_minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,160px)_64px] md:gap-y-0 shadow-[0_6px_16px_rgba(66,42,24,0.06)] transition hover:bg-white ${selectedProductId === row.productId ? 'border-[#C86F24] bg-white' : 'border-[#D8CAB8] bg-[#FFFDF8]'}`}
                 >
-                  <span className={`inline-flex min-h-[32px] w-[132px] max-w-full shrink-0 items-center justify-center rounded-full border px-3 text-[11px] font-black uppercase tracking-[0.06em] ${badge.className}`}>
+                  <span className={`inline-flex min-h-[32px] w-[132px] max-w-full shrink-0 items-center justify-center rounded-full border px-3 text-sm font-black ${badge.className}`}>
                     {stateLabel}
                   </span>
                   <span className="min-w-0 flex-1 basis-[200px] md:basis-auto">
-                    <span className="block truncate text-sm font-black text-[#2F1D14]">{row.name}</span>
-                    <span className="block truncate text-[11px] font-semibold italic text-[#8B6B54] md:hidden">
+                    <span className="line-clamp-2 break-words text-sm font-black text-[#2F1D14]">{row.name}</span>
+                    <span className="line-clamp-2 break-words text-sm font-semibold italic text-[#6B4E3A] md:hidden">
                       {row.retainedName || 'Aucun nom retenu'}
                     </span>
                   </span>
-                  <span className="hidden min-w-0 truncate text-[11px] font-semibold italic text-[#8B6B54] md:block">
+                  <span className="hidden min-w-0 line-clamp-2 break-words text-sm font-semibold italic text-[#6B4E3A] md:block">
                     {row.retainedName || '–'}
                   </span>
-                  <span className="min-w-0 max-w-full truncate text-[11px] font-bold text-[#6A432D]">
+                  <span className="min-w-0 max-w-full break-words text-sm font-bold text-[#6A432D]">
                     {row.conversion || '–'}
                   </span>
                   <span className="min-w-0 text-center text-sm font-black text-[#2F1D14]">

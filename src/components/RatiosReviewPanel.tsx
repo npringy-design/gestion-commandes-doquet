@@ -3,7 +3,9 @@ import RatiosMappingPopover from './RatiosMappingPopover';
 import RatioDivisorEditor from './RatioDivisorEditor';
 import type { ReviewCandidate, ReviewCard } from '../utils/ratioPageModel';
 
-// Bloc « À vérifier » : une carte par produit non Prêt du mois et du fournisseur choisis.
+// Bloc « À vérifier » : une carte compacte par produit non Prêt du mois et du fournisseur choisis.
+// Ligne 1 : le nom du produit (un clic ouvre le détail) et une étiquette discrète.
+// Ligne 2 : les noms proposés, chacun étant le bouton de validation, puis « Autre » et « Pas vendu ».
 // Six cartes visibles, puis « Voir les N autres ». Les cartes arrivent déjà dans l'ordre de la page.
 const VISIBLE_CARDS = 6;
 
@@ -18,22 +20,28 @@ interface RatiosReviewPanelProps {
   onOpenProduct: (productId: string) => void;
 }
 
-const actionButtonClass =
-  'min-h-[44px] rounded-xl border border-[#D8AE77] bg-[#FFFDF8] px-3 py-2 text-[11px] font-black uppercase tracking-[0.08em] text-[#6A432D] transition hover:bg-white disabled:opacity-50';
+const quietButtonClass =
+  'min-h-[44px] rounded-xl border border-[#D8AE77] bg-[#FFFDF8] px-3 py-2 text-sm font-bold text-[#6A432D] transition hover:bg-white disabled:opacity-50';
 
-const CARD_TITLES: Record<ReviewCard['kind'], string> = {
-  proposal: 'Choisissez le nom dans l\'import',
-  noClose: 'Aucun nom proche dans l\'import',
-  autoRename: 'Nom retenu par le système, à valider',
-  systemNoMovement: 'Absent de l\'import ce mois',
-  conversion: 'Conversion à confirmer',
+const proposalButtonClass = (best: boolean) => (best
+  ? 'min-h-[44px] max-w-full rounded-xl border border-[#6D8F4E] bg-[#E4F0DA] px-3 py-2 text-left text-sm font-black text-[#2F6B38] transition hover:bg-[#D6E8C8] disabled:opacity-50'
+  : 'min-h-[44px] max-w-full rounded-xl border border-[#D8AE77] bg-[#FFFDF8] px-3 py-2 text-left text-sm font-bold text-[#6A432D] transition hover:bg-white disabled:opacity-50');
+
+// Étiquette discrète de la première ligne (rien pour une proposition ordinaire).
+const CARD_LABELS: Partial<Record<ReviewCard['kind'], string>> = {
+  noClose: 'aucun nom proche',
+  autoRename: 'nom changé ce mois',
+  systemNoMovement: 'absent du fichier',
+  conversion: 'conversion',
 };
 
 const CANDIDATE_TAGS: Record<NonNullable<ReviewCandidate['tag']>, string> = {
-  previous: 'Choix précédent',
-  system: 'Retenu par le système',
-  lastMonth: 'Mois précédent',
+  previous: 'choix précédent',
+  system: 'retenu par le système',
+  lastMonth: 'mois précédent',
 };
+
+const normalizeLabel = (value: string) => value.trim().toLocaleLowerCase('fr-FR');
 
 const RatiosReviewPanel: React.FC<RatiosReviewPanelProps> = ({
   cards,
@@ -53,13 +61,8 @@ const RatiosReviewPanel: React.FC<RatiosReviewPanelProps> = ({
   const visibleCards = showAll ? cards : cards.slice(0, VISIBLE_CARDS);
   const hiddenCount = cards.length - visibleCards.length;
 
-  const renderOtherAndNoMovement = (card: ReviewCard, noMovementFirst: boolean) => (
-    <div className="flex flex-wrap gap-2 pt-1">
-      {noMovementFirst && (
-        <button type="button" disabled={!canEdit} onClick={() => onNoMovement(card.productId)} className={actionButtonClass}>
-          Pas vendu ce mois
-        </button>
-      )}
+  const renderOtherAndNoMovement = (card: ReviewCard) => (
+    <>
       <button
         type="button"
         disabled={!canEdit}
@@ -67,15 +70,13 @@ const RatiosReviewPanel: React.FC<RatiosReviewPanelProps> = ({
           productId: card.productId,
           rect: event.currentTarget.getBoundingClientRect(),
         })}
-        className={actionButtonClass}
+        className={quietButtonClass}
       >
         Autre
       </button>
-      {!noMovementFirst && (
-        <button type="button" disabled={!canEdit} onClick={() => onNoMovement(card.productId)} className={actionButtonClass}>
-          Pas vendu ce mois
-        </button>
-      )}
+      <button type="button" disabled={!canEdit} onClick={() => onNoMovement(card.productId)} className={quietButtonClass}>
+        Pas vendu
+      </button>
       {otherOpenFor?.productId === card.productId && (
         <RatiosMappingPopover
           anchorRect={otherOpenFor.rect}
@@ -87,122 +88,100 @@ const RatiosReviewPanel: React.FC<RatiosReviewPanelProps> = ({
           onClose={() => setOtherOpenFor(null)}
         />
       )}
-    </div>
+    </>
   );
 
   return (
     <section className="flex-none rounded-[24px] border border-[#D4922F] bg-[#FDF3E1] p-3 shadow-[0_10px_22px_rgba(66,42,24,0.08)]">
       <div className="mb-2 flex flex-wrap items-baseline gap-2">
-        <p className="text-[10px] font-black uppercase tracking-[0.18em] text-[#A85F2A]">À vérifier</p>
-        <p className="text-sm font-black text-[#2F1D14]">
+        <p className="text-sm font-black text-[#A05A28]">À vérifier</p>
+        <p className="text-base font-black text-[#2F1D14]">
           {cards.length} produit{cards.length > 1 ? 's' : ''} · {monthLabel}
         </p>
       </div>
 
       <div className="space-y-2">
-        {visibleCards.map((card) => (
-          <div key={card.productId} className="rounded-2xl border border-[#E2C39B] bg-[#FFFDF8] p-3">
-            <div className="min-w-0">
-              <p className="truncate text-sm font-black text-[#2F1D14]">{card.productName}</p>
-              {card.templateName && (
-                <p className="truncate text-[11px] font-semibold italic text-[#8B6B54]">
-                  Produit de la trame : {card.templateName}
-                </p>
-              )}
-              <p className="mt-1 text-[11px] font-black uppercase tracking-[0.08em] text-[#A85F2A]">{CARD_TITLES[card.kind]}</p>
-            </div>
-            <div className="mt-1">
-              <button
-                type="button"
-                onClick={() => onOpenProduct(card.productId)}
-                aria-label={`Voir le détail de ${card.productName}`}
-                className="min-h-[44px] rounded-xl px-1 text-[11px] font-black uppercase tracking-[0.08em] text-[#A85F2A] underline underline-offset-2"
-              >
-                Voir le détail
-              </button>
-            </div>
-
-            {card.kind === 'autoRename' && card.systemName && (
-              <div className="mt-2 rounded-xl bg-[#F4ECDD] px-3 py-2 text-xs font-bold text-[#6C3C2B]">
-                <p className="break-words">Retenu : {card.systemName}</p>
-                {card.previousName && <p className="mt-1 break-words text-[#8B6B54]">Avant : {card.previousName}</p>}
-              </div>
-            )}
-
-            {card.kind === 'conversion' ? (
-              <div className="mt-2">
-                <p className="mb-1 text-[11px] font-bold text-[#6A432D]">
-                  Conversion d'unité : une unité du produit vaut combien d'unités du fichier ? Saisissez ou confirmez la valeur.
-                </p>
-                <RatioDivisorEditor
-                  disabled={!canEdit}
-                  unitLabel={card.unitLabel}
-                  importUnit={card.importUnit}
-                  productUnit={card.productUnit}
-                  initialValue={card.currentDivisor}
-                  onSubmit={(divisor) => onSetDivisor(card.productId, divisor)}
-                />
-              </div>
-            ) : (
-              <div className="mt-2 space-y-1.5">
-                {card.kind === 'systemNoMovement' && (
-                  <p className="text-[11px] font-semibold text-[#8B6B54]">
-                    {card.candidates.length > 0
-                      ? 'Ce produit était lié avant et n\'apparaît plus sous ce nom dans l\'import : il est peut-être vendu sous un nouveau nom.'
-                      : 'Ce produit était lié avant et n\'apparaît plus dans l\'import : confirmez qu\'il n\'a pas été vendu, ou choisissez son nom.'}
-                  </p>
+        {visibleCards.map((card) => {
+          const label = CARD_LABELS[card.kind];
+          const showTemplateName = card.templateName && normalizeLabel(card.templateName) !== normalizeLabel(card.productName);
+          return (
+            <div key={card.productId} className="rounded-2xl border border-[#E2C39B] bg-[#FFFDF8] px-3 py-2">
+              <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5">
+                <button
+                  type="button"
+                  onClick={() => onOpenProduct(card.productId)}
+                  title="Ouvrir le détail"
+                  className="min-w-0 max-w-full break-words rounded-lg text-left text-base font-black text-[#2F1D14] underline-offset-2 hover:underline focus-visible:underline"
+                >
+                  {card.productName}
+                </button>
+                {label && <span className="text-sm font-semibold text-[#6B4E3A]">{label}</span>}
+                {showTemplateName && (
+                  <span className="min-w-0 break-words text-sm font-semibold text-[#6B4E3A]">Trame : {card.templateName}</span>
                 )}
-                {card.kind === 'noClose' && (
-                  <p className="text-[11px] font-semibold text-[#8B6B54]">
-                    Choisissez « Autre » ou « Pas vendu ce mois ».
-                  </p>
+                {card.kind === 'autoRename' && card.previousName && (
+                  <span className="min-w-0 break-words text-sm font-semibold text-[#6B4E3A]">avant : {card.previousName}</span>
                 )}
-                {card.candidates.map((candidate) => (
-                  <div
-                    key={`${candidate.tag ?? 'name'}-${candidate.name}`}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#F4ECDD] px-3 py-1.5"
-                  >
-                    <span className="min-w-0 truncate text-xs font-bold text-[#6C3C2B]">
-                      {candidate.name}
-                      {candidate.tag && (
-                        <span className="ml-2 rounded-md bg-[#E4F0DA] px-1.5 py-0.5 text-[9px] font-black uppercase text-[#2F6B38]">
-                          {CANDIDATE_TAGS[candidate.tag]}
-                        </span>
-                      )}
-                      {candidate.claimedBy && (
-                        <span className="ml-2 rounded-md bg-[#EDE3F7] px-1.5 py-0.5 text-[9px] font-black uppercase text-[#5B3A8A]">
-                          Déjà relié à {candidate.claimedBy}
-                        </span>
-                      )}
-                      {candidate.grammageDiffers && (
-                        <span className="ml-2 rounded-md bg-[#FDE2C0] px-1.5 py-0.5 text-[9px] font-black uppercase text-[#A05A28]">
-                          Grammage différent
-                        </span>
-                      )}
-                    </span>
-                    <button
-                      type="button"
-                      disabled={!canEdit || candidate.claimedSameSupplier === true}
-                      title={candidate.claimedSameSupplier ? 'Ce nom est déjà relié à un autre produit de ce fournisseur' : undefined}
-                      onClick={() => onConfirmAlias(card.productId, candidate.name)}
-                      className={actionButtonClass}
-                    >
-                      C'est celui-ci
-                    </button>
-                  </div>
-                ))}
-                {renderOtherAndNoMovement(card, card.kind === 'systemNoMovement' && card.candidates.length === 0)}
               </div>
-            )}
-          </div>
-        ))}
+
+              <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                {card.kind === 'conversion' ? (
+                  <RatioDivisorEditor
+                    disabled={!canEdit}
+                    unitLabel={card.unitLabel}
+                    importUnit={card.importUnit}
+                    productUnit={card.productUnit}
+                    initialValue={card.currentDivisor}
+                    onSubmit={(divisor) => onSetDivisor(card.productId, divisor)}
+                  />
+                ) : (
+                  <>
+                    {card.candidates.map((candidate, index) => {
+                      const best = index === 0 && !candidate.claimedBy;
+                      const disabled = !canEdit || candidate.claimedSameSupplier === true;
+                      return (
+                        <span key={`${candidate.tag ?? 'name'}-${candidate.name}`} className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5">
+                          <button
+                            type="button"
+                            data-best-proposal={best ? 'true' : undefined}
+                            disabled={disabled}
+                            title={candidate.claimedSameSupplier ? 'Ce nom est déjà relié à un autre produit de ce fournisseur' : 'Relier ce nom au produit'}
+                            onClick={() => onConfirmAlias(card.productId, candidate.name)}
+                            className={proposalButtonClass(best)}
+                          >
+                            {best && <span aria-hidden="true">✓ </span>}
+                            {candidate.name}
+                          </button>
+                          {candidate.tag && (
+                            <span className="text-sm font-semibold text-[#2F6B38]">{CANDIDATE_TAGS[candidate.tag]}</span>
+                          )}
+                          {candidate.claimedBy && (
+                            <span className="rounded-md bg-[#EDE3F7] px-2 py-0.5 text-sm font-bold text-[#5B3A8A]">
+                              Déjà relié à {candidate.claimedBy}
+                            </span>
+                          )}
+                          {candidate.grammageDiffers && (
+                            <span className="rounded-md bg-[#FDE2C0] px-2 py-0.5 text-sm font-black text-[#8A4A1E]">
+                              {candidate.grammageDetail ?? 'Grammage différent'}
+                            </span>
+                          )}
+                        </span>
+                      );
+                    })}
+                    {renderOtherAndNoMovement(card)}
+                  </>
+                )}
+              </div>
+            </div>
+          );
+        })}
       </div>
 
       {cards.length > VISIBLE_CARDS && (
         <button
           type="button"
           onClick={() => setShowAll(value => !value)}
-          className={`${actionButtonClass} mt-2 w-full`}
+          className={`${quietButtonClass} mt-2 w-full`}
         >
           {showAll ? 'Voir moins' : `Voir les ${hiddenCount} autres`}
         </button>

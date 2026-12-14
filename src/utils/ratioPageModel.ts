@@ -9,7 +9,7 @@
 // =============================================================
 
 import { readImportRows } from './csvHelpers';
-import { cleanImportName, getAliasKeys, getNameGrammage, parseAliases } from './ratioImportNames';
+import { cleanImportName, getAliasKeys, describeGrammageDifference, getNameGrammage, parseAliases } from './ratioImportNames';
 import { getImportCandidates, getRatioImportLink, type ReconcilableProduct } from './ratioImportMatching';
 import { isRatioAliasAutomatic, isRatioLinkReady, type RatioLinkReadinessProduct } from './ratioReadiness';
 
@@ -98,6 +98,8 @@ export type ReviewCardKind = 'proposal' | 'noClose' | 'autoRename' | 'systemNoMo
 export interface ReviewCandidate {
   name: string;
   grammageDiffers: boolean;
+  // Différence lue dans les deux noms (« 50 cl ≠ 100 cl »), vide si aucune valeur lisible.
+  grammageDetail?: string;
   // previous : nom que l'utilisateur vient de retirer ; system : nom retenu par le système ;
   // lastMonth : nom reconnu le mois précédent.
   tag?: 'previous' | 'system' | 'lastMonth';
@@ -249,7 +251,12 @@ export const buildReviewCards = <P extends ReconcilableProduct>({
         grammageDiffers: getNameGrammage(name) !== getNameGrammage(expectedName),
       })),
     ].filter(candidate => !ownKeys.has(cleanImportName(candidate.name)));
-    const annotated = raw.map(candidate => annotate(candidate, product));
+    const annotated = raw.map(candidate => annotate(
+      candidate.grammageDiffers
+        ? { ...candidate, grammageDetail: describeGrammageDifference(expectedName, candidate.name) }
+        : candidate,
+      product,
+    ));
     const candidates = [...annotated.filter(c => !c.claimedBy), ...annotated.filter(c => c.claimedBy)];
     const previousKey = link?.alias ? cleanImportName(link.alias) : '';
     const previousRow = previousKey && !ownKeys.has(previousKey) ? rowByKey.get(previousKey) : undefined;

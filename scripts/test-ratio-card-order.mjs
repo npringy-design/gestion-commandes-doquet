@@ -71,16 +71,18 @@ try {
   assert.match(panelSource, /const VISIBLE_CARDS = 6;/);
   assert.match(panelSource, /Voir les \$\{hiddenCount\} autres/);
   assert.match(panelSource, /Voir moins/);
-  assert.match(panelSource, /Avant : \{card\.previousName\}/, 'Renommage automatique : ligne « Avant : »');
+  assert.match(panelSource, /avant : \{card\.previousName\}/, 'Renommage automatique : mention « avant : »');
   assert.match(panelSource, /Déjà relié à \{candidate\.claimedBy\}/, 'Nom déjà relié : mention affichée');
-  assert.match(panelSource, /card\.kind === 'systemNoMovement' && card\.candidates\.length === 0/, '« Pas vendu ce mois » n’est premier que sans proposition');
-  ['C\'est celui-ci', 'Autre', 'Pas vendu ce mois', 'Valider la conversion'].forEach((label) => {
+  assert.match(panelSource, /data-best-proposal/, 'La meilleure proposition est mise en avant');
+  ['Autre', 'Pas vendu', 'Valider'].forEach((label) => {
     assert.ok((panelSource + componentSource('RatioDivisorEditor.tsx')).includes(label), `Bouton « ${label} »`);
   });
   // Boutons et champs de 44 px minimum dans le bloc.
   const classNames = [...panelSource.matchAll(/(?:className|Class)=?\s*[:=]?\s*[`'"]([^`'"]*(?:min-h|<button)[^`'"]*)[`'"]/g)].map(match => match[1]);
   assert.ok(classNames.length > 0);
-  assert.match(panelSource, /const actionButtonClass =\s*'min-h-\[44px\]/);
+  assert.match(panelSource, /const quietButtonClass =\s*'min-h-\[44px\]/);
+  assert.match(panelSource, /'min-h-\[44px\] max-w-full rounded-xl border border-\[#6D8F4E\]/, 'Proposition mise en avant : 44 px');
+  assert.doesNotMatch(panelSource, /text-\[(?:[0-9]|1[0-3])px\]/, 'Aucun texte sous 14 px dans le bloc');
   assert.doesNotMatch(panelSource, /h-\[(?:[0-9]|[1-3][0-9]|4[0-3])px\]/, 'Aucune hauteur fixe sous 44 px dans le bloc');
   // Vocabulaire : aucun terme technique dans les textes du bloc, y compris les libellés définis en constantes.
   const quoted = [...panelSource.matchAll(/'((?:[^'\\\n]|\\.)+)'|"([^"\n]+)"/g)].map(match => match[1] ?? match[2]);

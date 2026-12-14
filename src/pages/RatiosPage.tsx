@@ -205,7 +205,7 @@ const RatiosPage: React.FC<RatiosPageProps> = ({
 
   return (
     <div className="min-h-[100dvh] bg-[radial-gradient(circle_at_12%_0%,rgba(247,178,74,0.18),transparent_30%),radial-gradient(circle_at_88%_8%,rgba(181,65,45,0.12),transparent_28%),linear-gradient(180deg,#FFF7EA_0%,#F8E6C7_52%,#E9C38B_100%)] text-[#2E1B12]">
-      <div className="mx-auto flex min-h-[100dvh] max-w-[1400px] flex-col gap-3 p-3 lg:p-4">
+      <div className="mx-auto flex min-h-[100dvh] max-w-[1000px] flex-col gap-3 p-3 lg:p-4">
         <header className="flex-none overflow-hidden rounded-[28px] border border-[#8B431C] bg-[linear-gradient(90deg,#2F1D14_0%,#5A2819_48%,#A85F2A_100%)] shadow-[0_18px_36px_rgba(66,42,24,0.18)]">
           <div className="flex flex-col gap-3 px-4 py-3 lg:flex-row lg:items-center lg:justify-between lg:px-5">
             <div className="flex min-w-0 items-center gap-3">
@@ -215,7 +215,7 @@ const RatiosPage: React.FC<RatiosPageProps> = ({
               <h2 className="truncate text-3xl font-black leading-none text-[#FFF7EA]">Calcul vente ratio</h2>
             </div>
             <label className="flex items-center gap-3 rounded-2xl border border-[#EBC28A] bg-[#FFF7EA] px-3 py-2 shadow-sm">
-              <span className="text-[10px] font-black uppercase tracking-[0.14em] text-[#A85F2A]">Mois en cours</span>
+              <span className="text-sm font-black text-[#8A4A1E]">Mois en cours</span>
               <select
                 aria-label="Mois en cours"
                 value={month ?? ''}
@@ -253,7 +253,7 @@ const RatiosPage: React.FC<RatiosPageProps> = ({
 
         <nav className="flex-none rounded-[24px] border border-[#EBC28A] bg-[#FFF7EA]/92 p-3 shadow-[0_10px_22px_rgba(66,42,24,0.08)]">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="mr-2 text-[10px] font-black uppercase tracking-[0.18em] text-[#A85F2A]">Fournisseur</span>
+            <span className="mr-2 text-sm font-black text-[#8A4A1E]">Fournisseur</span>
             {supplierTabs.map(tab => {
               const toReview = month && monthCsv ? (countsBySupplier[tab.id]?.toReview ?? 0) : 0;
               const active = safeRatioTab === tab.id;
@@ -262,11 +262,11 @@ const RatiosPage: React.FC<RatiosPageProps> = ({
                   key={tab.id}
                   type="button"
                   onClick={() => setRatioTab(tab.id)}
-                  className={`flex min-h-[44px] items-center gap-2 rounded-2xl border px-4 py-2 text-[11px] font-black uppercase tracking-[0.08em] transition ${active ? 'border-[#2F1D14] bg-[#2F1D14] text-[#FFF7EA] shadow-[0_8px_16px_rgba(54,24,12,0.16)]' : 'border-[#D8CAB8] bg-[#FFFCF6] text-[#6A432D] hover:border-[#A85F2A]'}`}
+                  className={`flex min-h-[44px] items-center gap-2 rounded-2xl border px-4 py-2 text-sm font-black transition ${active ? 'border-[#2F1D14] bg-[#2F1D14] text-[#FFF7EA] shadow-[0_8px_16px_rgba(54,24,12,0.16)]' : 'border-[#D8CAB8] bg-[#FFFCF6] text-[#6A432D] hover:border-[#A85F2A]'}`}
                 >
                   {tab.label}
                   {month && monthCsv && (
-                    <span className={`rounded-full px-2 py-0.5 text-[10px] ${toReview > 0 ? 'bg-[#F7B24A] text-[#3A2116]' : 'bg-[#E4F0DA] text-[#2F6B38]'}`}>
+                    <span className={`rounded-full px-2 py-0.5 text-sm ${toReview > 0 ? 'bg-[#F7B24A] text-[#3A2116]' : 'bg-[#E4F0DA] text-[#2F6B38]'}`}>
                       {toReview > 0 ? `${toReview} à vérifier` : '✓'}
                     </span>
                   )}
@@ -276,9 +276,9 @@ const RatiosPage: React.FC<RatiosPageProps> = ({
           </div>
           {month && monthCsv && activeCounts.total > 0 && (
             <div className="mt-3">
-              <div className="mb-1 flex items-baseline justify-between gap-2 text-xs font-black text-[#2F1D14]">
+              <div className="mb-1 flex items-baseline justify-between gap-2 text-sm font-black text-[#2F1D14]">
                 <span>{doneCount} produit{doneCount > 1 ? 's' : ''} prêt{doneCount > 1 ? 's' : ''} sur {activeCounts.total}</span>
-                <span className="text-[#8B6B54]">{progressPercent} %</span>
+                <span className="text-[#6B4E3A]">{progressPercent} %</span>
               </div>
               <div
                 className="h-3 overflow-hidden rounded-full bg-[#E8D8C6]"
@@ -321,14 +321,14 @@ const RatiosPage: React.FC<RatiosPageProps> = ({
           <section className="flex flex-col overflow-hidden rounded-[28px] border border-[#EBC28A] bg-[#FFFDF8]/88 shadow-[0_16px_32px_rgba(66,42,24,0.10)]">
             <div className="flex flex-col gap-3 border-b border-[#EBC28A] bg-[#FFF7EA]/95 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
               <div>
-                <p className="text-[10px] font-black uppercase tracking-[0.18em] text-[#A85F2A]">{monthName}</p>
+                <p className="text-sm font-black text-[#8A4A1E]">{monthName}</p>
                 <h3 className="text-xl font-black text-[#2F1D14]">Tous les produits · {activeSupplierLabel}</h3>
               </div>
               <button
                 type="button"
                 onClick={addNewProduct}
                 disabled={!canEdit}
-                className="min-h-[44px] rounded-2xl border border-[#D8AE77] bg-[#F7B24A] px-4 py-2 text-xs font-black uppercase tracking-[0.12em] text-[#3A2116] shadow-sm transition hover:bg-[#FFC266] disabled:opacity-50"
+                className="min-h-[44px] rounded-2xl border border-[#D8AE77] bg-[#F7B24A] px-4 py-2 text-sm font-black text-[#3A2116] shadow-sm transition hover:bg-[#FFC266] disabled:opacity-50"
               >
                 Ajouter produit
               </button>

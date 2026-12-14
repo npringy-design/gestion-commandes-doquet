@@ -248,6 +248,12 @@ try {
   });
   assert.ok(!frozenCards.some(card => card.productId === 'proposal'), 'un produit figé (ancien) n’a pas de carte');
 
+  // Différence de grammage lue dans les deux noms (affichée en badge sur la carte).
+  assert.equal(names.describeGrammageDifference('Coca 50 cl', 'Coca 100 cl'), '50 cl ≠ 100 cl');
+  assert.equal(names.describeGrammageDifference('Riz 1 kg', 'Riz 2,5 kg'), '1 kg ≠ 2,5 kg');
+  assert.equal(names.describeGrammageDifference('Coca 50 cl', 'Coca 500 ml'), undefined, 'valeurs équivalentes');
+  assert.equal(names.describeGrammageDifference('Coca', 'Coca 100 cl'), undefined, 'aucune valeur lisible');
+
   console.log('Cartes À vérifier OK : 5 types, cartes = badge sur 12 mois et après chaque geste, nom puis conversion sur la même carte.');
 } finally {
   rmSync(tempDir, { recursive: true, force: true });

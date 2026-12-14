@@ -54,6 +54,25 @@ export const getNameGrammage = (value: string): string =>
     .sort()
     .join(',');
 
+// Différence lisible entre les grammages de deux libellés (« 50 cl ≠ 100 cl »).
+// Rien si l'un des deux n'a pas de grammage lisible ou si les grammages sont équivalents.
+export const describeGrammageDifference = (referenceName: string, otherName: string): string | undefined => {
+  const read = (value: string) => Array.from(
+    stripAccents(String(value || '')).matchAll(new RegExp(GRAMMAGE_PATTERN.source, 'g')),
+  ).map((match) => ({
+    canonical: toCanonicalGrammage(match[1], match[2]),
+    label: `${match[1].replace('.', ',')} ${match[2] === 'gr' ? 'g' : match[2]}`,
+  }));
+  const reference = read(referenceName);
+  const other = read(otherName);
+  if (reference.length === 0 || other.length === 0) return undefined;
+  const otherKeys = new Set(other.map((item) => item.canonical));
+  const referenceKeys = new Set(reference.map((item) => item.canonical));
+  const left = reference.find((item) => !otherKeys.has(item.canonical));
+  const right = other.find((item) => !referenceKeys.has(item.canonical));
+  return left && right ? `${left.label} ≠ ${right.label}` : undefined;
+};
+
 // Mots significatifs du libellé nettoyé, grammage exclu.
 export const getNameWords = (value: string): string[] =>
   cleanedTokens(value).filter((token) => !GRAMMAGE_TOKEN_PATTERN.test(token) && !STOP_WORDS.has(token));
