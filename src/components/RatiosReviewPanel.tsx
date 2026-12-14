@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import RatiosMappingPopover from './RatiosMappingPopover';
 import RatioDivisorEditor from './RatioDivisorEditor';
 import type { ReviewCandidate, ReviewCard } from '../utils/ratioPageModel';
+import { getBestCandidate } from '../utils/ratioReviewGestures';
 
 // Bloc « À vérifier » : une carte compacte par produit non Prêt du mois et du fournisseur choisis.
 // Ligne 1 : le nom du produit (un clic ouvre le détail) et une étiquette discrète.
@@ -18,6 +19,13 @@ interface RatiosReviewPanelProps {
   onNoMovement: (productId: string) => void;
   onSetDivisor: (productId: string, divisor: number) => void;
   onOpenProduct: (productId: string) => void;
+  // Le fournisseur n'a plus rien à vérifier : bloc « Tout est prêt » (seulement s'il a des produits ce mois-ci).
+  showDone: boolean;
+  supplierLabel: string;
+  nextSupplier?: { id: string; label: string };
+  onNextSupplier: (supplierId: string) => void;
+  // Entrée valide la proposition mise en avant de la première carte (désactivé quand un panneau est ouvert).
+  keyboardEnabled: boolean;
 }
 
 const quietButtonClass =
@@ -52,11 +60,54 @@ const RatiosReviewPanel: React.FC<RatiosReviewPanelProps> = ({
   onNoMovement,
   onSetDivisor,
   onOpenProduct,
+  showDone,
+  supplierLabel,
+  nextSupplier,
+  onNextSupplier,
+  keyboardEnabled,
 }) => {
   const [otherOpenFor, setOtherOpenFor] = useState<{ productId: string; rect: DOMRect } | null>(null);
   const [showAll, setShowAll] = useState(false);
 
-  if (cards.length === 0) return null;
+  const firstCard = cards[0];
+  const otherOpen = otherOpenFor !== null;
+  // Touche Entrée : valide la proposition mise en avant de la première carte. Aucune action définitive
+  // (ni « Pas vendu » ni conversion) n'a de raccourci ; Entrée sur un bouton, un champ ou une liste garde son rôle.
+  React.useEffect(() => {
+    if (!keyboardEnabled || !canEdit || otherOpen || !firstCard) return undefined;
+    const best = getBestCandidate(firstCard);
+    if (!best) return undefined;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Enter' || event.defaultPrevented || event.isComposing) return;
+      if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+      const target = event.target as HTMLElement | null;
+      if (target?.closest('input, textarea, select, button, a, [contenteditable="true"], [role="dialog"]')) return;
+      event.preventDefault();
+      onConfirmAlias(firstCard.productId, best.name);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [canEdit, firstCard, keyboardEnabled, onConfirmAlias, otherOpen]);
+
+  if (cards.length === 0) {
+    if (!showDone) return null;
+    return (
+      <section className="flex flex-none flex-wrap items-center justify-between gap-3 rounded-[24px] border border-[#6D8F4E] bg-[#E4F0DA] px-4 py-3 shadow-[0_10px_22px_rgba(66,42,24,0.08)]">
+        <p className="text-base font-black text-[#2F6B38]">
+          <span aria-hidden="true">✓ </span>Tout est prêt pour {supplierLabel}
+        </p>
+        {nextSupplier && (
+          <button
+            type="button"
+            onClick={() => onNextSupplier(nextSupplier.id)}
+            className="min-h-[44px] rounded-xl border border-[#2F6B38] bg-[#FFFDF8] px-4 py-2 text-sm font-black text-[#2F6B38] transition hover:bg-white"
+          >
+            Fournisseur suivant : {nextSupplier.label}
+          </button>
+        )}
+      </section>
+    );
+  }
 
   const visibleCards = showAll ? cards : cards.slice(0, VISIBLE_CARDS);
   const hiddenCount = cards.length - visibleCards.length;
@@ -144,6 +195,7 @@ const RatiosReviewPanel: React.FC<RatiosReviewPanelProps> = ({
                           <button
                             type="button"
                             data-best-proposal={best ? 'true' : undefined}
+                            aria-keyshortcuts={best && index === 0 && card.productId === firstCard.productId ? 'Enter' : undefined}
                             disabled={disabled}
                             title={candidate.claimedSameSupplier ? 'Ce nom est déjà relié à un autre produit de ce fournisseur' : 'Relier ce nom au produit'}
                             onClick={() => onConfirmAlias(card.productId, candidate.name)}

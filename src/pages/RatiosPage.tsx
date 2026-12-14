@@ -15,6 +15,14 @@ import { useAppState } from '../hooks/useAppState';
 import { useAuth } from '../auth/AuthProvider';
 import { canEditRatios } from '../lib/permissions';
 import { isRatioLinkReady } from '../utils/ratioReadiness';
+import {
+  buildUndoMessage,
+  createUndoEntry,
+  getNextSupplierToReview,
+  UNDO_DELAY_MS,
+  type RatioGestureKind,
+  type RatioUndoEntry,
+} from '../utils/ratioReviewGestures';
 import RatiosReviewPanel from '../components/RatiosReviewPanel';
 import InventoryImportSettingsPanel from '../components/InventoryImportSettingsPanel';
 import { inspectInventoryCsv, readImportRows } from '../utils/csvHelpers';
@@ -202,6 +210,41 @@ const RatiosPage: React.FC<RatiosPageProps> = ({
   );
 
   const activeSupplierLabel = supplierTabs.find(tab => tab.id === safeRatioTab)?.label ?? 'Fournisseur';
+  const nextSupplier = getNextSupplierToReview(
+    supplierTabs.map(tab => ({ id: tab.id, label: tab.label, toReview: countsBySupplier[tab.id]?.toReview ?? 0 })),
+    safeRatioTab,
+  );
+
+  // « Annuler » : après un geste sur une carte, la copie complète du produit d'avant est gardée 5 secondes.
+  // Annuler la remet telle quelle (écran et sauvegarde). Un nouveau geste remplace la proposition précédente.
+  const [undoEntry, setUndoEntry] = React.useState<RatioUndoEntry<RatioViewProduct> | null>(null);
+  const undoToken = React.useRef(0);
+  React.useEffect(() => {
+    if (!undoEntry) return undefined;
+    const timer = window.setTimeout(() => setUndoEntry(null), UNDO_DELAY_MS);
+    return () => window.clearTimeout(timer);
+  }, [undoEntry]);
+  // Changer de mois ou de fournisseur ferme la proposition : elle ne concerne plus ce qui est affiché.
+  React.useEffect(() => { setUndoEntry(null); }, [safeRatioTab, monthKey]);
+
+  const runCardGesture = (productId: string, kind: RatioGestureKind, apply: () => void, importName?: string) => {
+    const before = products.find(product => product.id === productId);
+    // Nom déjà pris par un autre produit du fournisseur : la liaison est refusée (avertissement), rien à annuler.
+    const refused = kind === 'alias' && !!before && !!importName && products.some(other => (
+      other.id !== productId
+      && String(other.supplierId || 'doquet') === String(before.supplierId || 'doquet')
+      && getAliasKeys(other.searchName).has(cleanImportName(importName))
+    ));
+    apply();
+    if (!before || refused) return;
+    undoToken.current += 1;
+    setUndoEntry(createUndoEntry(undoToken.current, before, buildUndoMessage(before.name || before.searchName, kind, importName)));
+  };
+  const undoLastGesture = () => {
+    if (!undoEntry) return;
+    state.restoreRatioProduct(undoEntry.before);
+    setUndoEntry(null);
+  };
 
   return (
     <div className="min-h-[100dvh] bg-[radial-gradient(circle_at_12%_0%,rgba(247,178,74,0.18),transparent_30%),radial-gradient(circle_at_88%_8%,rgba(181,65,45,0.12),transparent_28%),linear-gradient(180deg,#FFF7EA_0%,#F8E6C7_52%,#E9C38B_100%)] text-[#2E1B12]">
@@ -214,22 +257,6 @@ const RatiosPage: React.FC<RatiosPageProps> = ({
               <div className="hidden h-12 w-px bg-[#EBC28A]/55 sm:block" />
               <h2 className="truncate text-3xl font-black leading-none text-[#FFF7EA]">Calcul vente ratio</h2>
             </div>
-            <label className="flex items-center gap-3 rounded-2xl border border-[#EBC28A] bg-[#FFF7EA] px-3 py-2 shadow-sm">
-              <span className="text-sm font-black text-[#8A4A1E]">Mois en cours</span>
-              <select
-                aria-label="Mois en cours"
-                value={month ?? ''}
-                onChange={(event) => setChosenMonth(event.target.value || null)}
-                className="min-h-[44px] rounded-xl border border-[#D8AE77] bg-white px-3 text-sm font-black text-[#2F1D14] outline-none focus:border-[#C86F24]"
-              >
-                {!month && <option value="">Choisir le mois…</option>}
-                {MONTHS_ORDER.map((key) => (
-                  <option key={key} value={key}>
-                    {MONTH_KEY_TO_NAME[key]}{state.detailedInventory[key] ? '' : ' (pas d\'inventaire)'}
-                  </option>
-                ))}
-              </select>
-            </label>
           </div>
         </header>
 
@@ -251,8 +278,24 @@ const RatiosPage: React.FC<RatiosPageProps> = ({
           </div>
         )}
 
-        <nav className="flex-none rounded-[24px] border border-[#EBC28A] bg-[#FFF7EA]/92 p-3 shadow-[0_10px_22px_rgba(66,42,24,0.08)]">
+        <nav className="sticky top-2 z-30 flex-none rounded-[24px] border border-[#EBC28A] bg-[#FFF7EA] p-3 shadow-[0_10px_22px_rgba(66,42,24,0.12)]">
           <div className="flex flex-wrap items-center gap-2">
+            <label className="mr-2 flex items-center gap-3">
+              <span className="text-sm font-black text-[#8A4A1E]">Mois en cours</span>
+              <select
+                aria-label="Mois en cours"
+                value={month ?? ''}
+                onChange={(event) => setChosenMonth(event.target.value || null)}
+                className="min-h-[44px] rounded-xl border border-[#D8AE77] bg-white px-3 text-sm font-black text-[#2F1D14] outline-none focus:border-[#C86F24]"
+              >
+                {!month && <option value="">Choisir le mois…</option>}
+                {MONTHS_ORDER.map((key) => (
+                  <option key={key} value={key}>
+                    {MONTH_KEY_TO_NAME[key]}{state.detailedInventory[key] ? '' : ' (pas d\'inventaire)'}
+                  </option>
+                ))}
+              </select>
+            </label>
             <span className="mr-2 text-sm font-black text-[#8A4A1E]">Fournisseur</span>
             {supplierTabs.map(tab => {
               const toReview = month && monthCsv ? (countsBySupplier[tab.id]?.toReview ?? 0) : 0;
@@ -267,7 +310,7 @@ const RatiosPage: React.FC<RatiosPageProps> = ({
                   {tab.label}
                   {month && monthCsv && (
                     <span className={`rounded-full px-2 py-0.5 text-sm ${toReview > 0 ? 'bg-[#F7B24A] text-[#3A2116]' : 'bg-[#E4F0DA] text-[#2F6B38]'}`}>
-                      {toReview > 0 ? `${toReview} à vérifier` : '✓'}
+                      {toReview > 0 ? `${toReview} à vérifier` : <span aria-label="tout est prêt">✓</span>}
                     </span>
                   )}
                 </button>
@@ -300,10 +343,15 @@ const RatiosPage: React.FC<RatiosPageProps> = ({
           orphanNames={unclaimedImportNames}
           monthLabel={monthName}
           canEdit={canEdit}
-          onConfirmAlias={(productId, importName) => state.addRatioAlias(productId, importName, monthKey)}
-          onNoMovement={(productId) => state.markRatioProductNoMovement(productId, monthKey)}
-          onSetDivisor={(productId, divisor) => state.setRatioProductDivisor(productId, divisor, monthKey)}
+          onConfirmAlias={(productId, importName) => runCardGesture(productId, 'alias', () => state.addRatioAlias(productId, importName, monthKey), importName)}
+          onNoMovement={(productId) => runCardGesture(productId, 'noMovement', () => state.markRatioProductNoMovement(productId, monthKey))}
+          onSetDivisor={(productId, divisor) => runCardGesture(productId, 'divisor', () => state.setRatioProductDivisor(productId, divisor, monthKey))}
           onOpenProduct={setOpenProductId}
+          showDone={!!month && !!monthCsv && activeCounts.total > 0}
+          supplierLabel={activeSupplierLabel}
+          nextSupplier={nextSupplier ? { id: nextSupplier.id, label: nextSupplier.label } : undefined}
+          onNextSupplier={(supplierId) => setRatioTab(supplierId as SupplierId)}
+          keyboardEnabled={!openProduct}
         />
 
         {inventoryInspection && (
@@ -352,6 +400,23 @@ const RatiosPage: React.FC<RatiosPageProps> = ({
           </section>
         )}
       </div>
+
+      {undoEntry && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-4 left-1/2 z-[150] flex max-w-[min(92vw,640px)] -translate-x-1/2 items-center gap-3 rounded-2xl border border-[#2F1D14] bg-[#2F1D14] px-4 py-2 text-sm font-bold text-[#FFF7EA] shadow-[0_12px_28px_rgba(0,0,0,0.3)]"
+        >
+          <span className="min-w-0 break-words">{undoEntry.message}</span>
+          <button
+            type="button"
+            onClick={undoLastGesture}
+            className="min-h-[44px] shrink-0 rounded-xl border border-[#EBC28A] bg-[#FFF7EA] px-4 py-2 text-sm font-black text-[#2F1D14] transition hover:bg-white"
+          >
+            Annuler
+          </button>
+        </div>
+      )}
 
       {openProduct && month && (
         <RatioProductPanel

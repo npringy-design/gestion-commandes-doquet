@@ -1,0 +1,130 @@
+// Lot 6.2 : « Annuler » remet exactement l'état d'avant (écran et sauvegarde), « Fournisseur suivant »,
+// proposition mise en avant pour Entrée (jamais une action définitive), en-tête fixe et bandeau.
+import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import ts from 'typescript';
+
+const root = process.cwd();
+const tempDir = mkdtempSync(join(root, '.ratio-gestures-'));
+const transpile = (dir, fileName) => {
+  const sourcePath = join(root, 'src', dir, `${fileName}.ts`);
+  const { outputText } = ts.transpileModule(readFileSync(sourcePath, 'utf8'), {
+    fileName: sourcePath,
+    compilerOptions: { module: ts.ModuleKind.ES2022, target: ts.ScriptTarget.ES2022, verbatimModuleSyntax: false },
+  });
+  writeFileSync(
+    join(tempDir, `${fileName}.mjs`),
+    outputText.replace(/from '\.\/(\w+)'/g, "from './$1.mjs'").replace("'../config/columnKeywords'", "'./columnKeywords.mjs'"),
+    'utf8',
+  );
+};
+
+try {
+  writeFileSync(join(tempDir, 'spreadsheetImportWorker.mjs'), 'export const readSpreadsheetAsCsv = async () => "";\n', 'utf8');
+  const keywordsPath = join(root, 'src', 'config', 'columnKeywords.ts');
+  writeFileSync(join(tempDir, 'columnKeywords.mjs'), ts.transpileModule(readFileSync(keywordsPath, 'utf8'), {
+    fileName: keywordsPath, compilerOptions: { module: ts.ModuleKind.ES2022, target: ts.ScriptTarget.ES2022 },
+  }).outputText, 'utf8');
+  ['inventoryColumns', 'csvHelpers', 'ratioImportNames', 'ratioReadiness', 'ratioImportMatching', 'ratioPageModel', 'ratioReviewGestures'].forEach(name => transpile('utils', name));
+  const persistencePath = join(root, 'src', 'hooks', 'ratioProductPersistenceModel.ts');
+  writeFileSync(join(tempDir, 'ratioProductPersistenceModel.mjs'), ts.transpileModule(readFileSync(persistencePath, 'utf8'), {
+    fileName: persistencePath, compilerOptions: { module: ts.ModuleKind.ES2022, target: ts.ScriptTarget.ES2022 },
+  }).outputText, 'utf8');
+  const load = (name) => import(pathToFileURL(join(tempDir, `${name}.mjs`)).href);
+  const matching = await load('ratioImportMatching');
+  const model = await load('ratioPageModel');
+  const gestures = await load('ratioReviewGestures');
+  const persistence = await load('ratioProductPersistenceModel');
+
+  const months = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+  const csv = [
+    'Produit;Conso Théorique Qté;Destination de Stock;Unité de stock',
+    'Pain losange 40g;50;Cuisine;à la pièce',
+    'Crème fleurette;2;Cuisine;au kg',
+    'Vinaigre blanc;3;Cuisine;à la pièce',
+  ].join('\n');
+  const month = 'sep';
+  const csvByMonth = { [month]: csv };
+  const withLinks = (link) => Object.fromEntries(months.map(item => [item, link]));
+  const make = (id, searchName, extra = {}) => ({ id, name: `Produit ${id}`, searchName, supplierId: 'c10', salesHistory: {}, ...extra });
+  const initial = [
+    make('proposal', 'Pain losange 45g', { ratioImportLinks: withLinks({ status: 'toConfirm' }) }),
+    make('system', 'Vinaigre', { ratioImportLinks: withLinks({ status: 'noMovement' }) }),
+    make('conversion', 'Crème fleurette', {
+      ratioImportLinks: withLinks({ status: 'divisorToConfirm', alias: 'Crème fleurette' }),
+      ratioOrigins: { aliases: { 'creme fleurette': 'user' } },
+      importDivisor: '',
+    }),
+  ];
+  const cardsFor = (list) => model.buildReviewCards({
+    products: list, allProducts: list, month, csvByMonth, months, isLegacyFrozen: () => false,
+  });
+  // Ce que la sauvegarde écrit pour un produit : sa ligne (clé et contenu), comme avant le geste.
+  const rowOf = (product) => JSON.stringify([persistence.getRatioProductStateKey(product.id), product]);
+
+  const gesturesToTest = [
+    ['proposal', 'alias', (product) => matching.confirmRatioAlias(product, month, 'Pain losange 40g', csvByMonth), 'Pain losange 40g'],
+    ['system', 'noMovement', (product) => matching.markRatioNoMovement(product, month), undefined],
+    ['conversion', 'divisor', (product) => matching.confirmRatioDivisor(product, month, 0.5), undefined],
+  ];
+  gesturesToTest.forEach(([productId, kind, apply, importName]) => {
+    const cardsBefore = JSON.stringify(cardsFor(initial));
+    const rowBefore = rowOf(initial.find(product => product.id === productId));
+    const snapshot = initial.find(product => product.id === productId);
+    const after = initial.map(product => (product.id === productId ? apply(product) : product));
+    assert.ok(!cardsFor(after).some(card => card.productId === productId), `${kind} : la carte disparaît après le geste`);
+    const entry = gestures.createUndoEntry(1, snapshot, gestures.buildUndoMessage(snapshot.name, kind, importName));
+    const restored = gestures.restoreProductFromUndo(after, entry);
+    assert.equal(JSON.stringify(cardsFor(restored)), cardsBefore, `${kind} : écran identique (mêmes cartes, même ordre)`);
+    assert.equal(rowOf(restored.find(product => product.id === productId)), rowBefore, `${kind} : ligne enregistrée identique`);
+    assert.deepEqual(restored, initial, `${kind} : tous les produits identiques à l'état d'avant`);
+    assert.equal(restored.find(product => product.id === productId), snapshot, `${kind} : la copie d'avant est remise telle quelle`);
+  });
+
+  assert.equal(gestures.UNDO_DELAY_MS, 5000);
+  assert.equal(gestures.buildUndoMessage('Pain losange', 'alias', 'Pain losange 40g'), 'Pain losange relié à Pain losange 40g');
+
+  // « Fournisseur suivant » : prochain onglet (en repartant du début) qui a encore des produits à vérifier.
+  const tabs = [
+    { id: 'a', label: 'A', toReview: 0 },
+    { id: 'b', label: 'B', toReview: 2 },
+    { id: 'c', label: 'C', toReview: 0 },
+    { id: 'd', label: 'D', toReview: 1 },
+  ];
+  assert.equal(gestures.getNextSupplierToReview(tabs, 'b')?.id, 'd', 'saute les fournisseurs terminés');
+  assert.equal(gestures.getNextSupplierToReview(tabs, 'd')?.id, 'b', 'repart du début');
+  assert.equal(gestures.getNextSupplierToReview(tabs, 'a')?.id, 'b');
+  assert.equal(gestures.getNextSupplierToReview(tabs.map(tab => ({ ...tab, toReview: 0 })), 'a'), undefined, 'plus rien nulle part : pas de bouton');
+  assert.equal(gestures.getNextSupplierToReview([{ id: 'a', label: 'A', toReview: 3 }], 'a'), undefined, 'un seul fournisseur');
+
+  // Entrée : proposition mise en avant = première proposition libre ; jamais une conversion ni « Pas vendu ».
+  const cards = Object.fromEntries(cardsFor(initial).map(card => [card.productId, card]));
+  assert.equal(gestures.getBestCandidate(cards.conversion), undefined, 'pas de raccourci pour une conversion');
+  assert.equal(gestures.getBestCandidate({ ...cards.proposal, candidates: [{ name: 'X', grammageDiffers: false, claimedBy: 'Autre' }] }), undefined, 'un nom déjà relié n’est pas mis en avant');
+  assert.equal(gestures.getBestCandidate({ ...cards.proposal, candidates: [{ name: 'X', grammageDiffers: false, claimedBy: 'Autre', claimedSameSupplier: true }] }), undefined);
+  assert.equal(gestures.getBestCandidate({ ...cards.proposal, candidates: [] }), undefined);
+  assert.equal(gestures.getBestCandidate(cards.proposal)?.name, cards.proposal.candidates[0].name);
+
+  // Branchement : bandeau Annuler, en-tête fixe, bloc « Tout est prêt », Entrée sans action définitive.
+  const read = (...parts) => readFileSync(join(root, ...parts), 'utf8').replace(/\r\n/g, '\n');
+  const page = read('src', 'pages', 'RatiosPage.tsx');
+  const panel = read('src', 'components', 'RatiosReviewPanel.tsx');
+  assert.match(page, /runCardGesture\(productId, 'alias'/);
+  assert.match(page, /runCardGesture\(productId, 'noMovement'/);
+  assert.match(page, /runCardGesture\(productId, 'divisor'/);
+  assert.match(page, /state\.restoreRatioProduct\(undoEntry\.before\)/);
+  assert.match(page, />\s*Annuler\s*</);
+  assert.match(page, /<nav className="sticky top-2 z-30/, 'mois, onglets et barre de progression restent en haut');
+  assert.match(panel, /Tout est prêt pour \{supplierLabel\}/);
+  assert.match(panel, /Fournisseur suivant : \{nextSupplier\.label\}/);
+  assert.match(panel, /event\.key !== 'Enter'/);
+  assert.doesNotMatch(panel, /onNoMovement\(firstCard|onSetDivisor\(firstCard/, 'Entrée ne déclenche jamais d’action définitive');
+  assert.match(read('src', 'components', 'RatioProductPanel.tsx'), /event\.key === 'Escape'\) onClose\(\)/, 'Échap ferme le panneau');
+  assert.match(page, /keyboardEnabled=\{!openProduct\}/, 'Entrée inactive quand le panneau est ouvert');
+
+  console.log('Gestes ratio OK : Annuler (écran et ligne enregistrée identiques), Fournisseur suivant, Entrée sans action définitive.');
+} finally {
+  rmSync(tempDir, { recursive: true, force: true });
+}
