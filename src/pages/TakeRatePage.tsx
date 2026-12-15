@@ -20,8 +20,13 @@ import { computeTakeRateMargin, normalizeTakeRateKey as normalize } from '../uti
 import { buildTakeRateImportRows, buildTakeRateSalesObject } from '../utils/takeRateSalesParser';
 import {
   applyAutomaticTakeRateLinks,
+  describeDuplicateTakeRateLink,
+  findDuplicateTakeRateLinks,
+  getTakeRateDuplicateKeys,
+  getTakeRateLinkIssues,
   getTakeRateLinkedSales,
   getTakeRateMappingStatus,
+  TAKE_RATE_LINK_ISSUE_LABELS,
   type TakeRateMappingStatus as RowStatus,
 } from '../utils/takeRateMappingModel';
 import { buildTakeRateRowsFromMarginCatalog } from '../utils/takeRateMarginRowsModel';
@@ -219,6 +224,9 @@ const TakeRatePage: React.FC<TakeRatePageProps> = ({ setView, prepImportsByMonth
   }, [defaultDisplayMonth, selectedMonth]);
 
   const importRows = useMemo(() => buildTakeRateImportRows(prepImportsByMonth[selectedMonth] ?? ''), [prepImportsByMonth, selectedMonth]);
+  // Ventes reliées à plusieurs produits : signalées à l'écran (jamais corrigées automatiquement).
+  const duplicateLinks = useMemo(() => findDuplicateTakeRateLinks(rows), [rows]);
+  const duplicateKeys = useMemo(() => getTakeRateDuplicateKeys(rows), [rows]);
   const importSalesByName = useMemo(() => {
     const frozenSales = frozenMonths[selectedMonth]?.salesByImport;
     if (frozenSales && Object.keys(frozenSales).length > 0) return frozenSales;
@@ -259,7 +267,7 @@ const TakeRatePage: React.FC<TakeRatePageProps> = ({ setView, prepImportsByMonth
     const normalizedProductSearch = normalize(productSearch);
 
     return rows.filter((row) => {
-      const rowStatus = getTakeRateMappingStatus(row, importSalesByName);
+      const rowStatus = getTakeRateMappingStatus(row, importSalesByName, duplicateKeys);
       const familyValue = row.family.trim();
 
       const familyMatches =
@@ -277,7 +285,7 @@ const TakeRatePage: React.FC<TakeRatePageProps> = ({ setView, prepImportsByMonth
 
       return familyMatches && statusMatches && productMatches;
     });
-  }, [rows, familyFilter, statusFilter, productSearch, importSalesByName]);
+  }, [rows, familyFilter, statusFilter, productSearch, importSalesByName, duplicateKeys]);
 
   useEffect(() => {
     setSelectedRowIds((prev) => prev.filter((id) => rows.some((row) => row.id === id)));
@@ -420,8 +428,8 @@ const TakeRatePage: React.FC<TakeRatePageProps> = ({ setView, prepImportsByMonth
   const visibleRowIds = filteredRows.map((row) => row.id);
   const visibleSelectedCount = visibleRowIds.filter((id) => selectedRowIds.includes(id)).length;
   const allVisibleRowsSelected = visibleRowIds.length > 0 && visibleSelectedCount === visibleRowIds.length;
-  const okCount = rows.filter((row) => getTakeRateMappingStatus(row, importSalesByName) === 'ok').length;
-  const reviewCount = rows.filter((row) => getTakeRateMappingStatus(row, importSalesByName) === 'review').length;
+  const okCount = rows.filter((row) => getTakeRateMappingStatus(row, importSalesByName, duplicateKeys) === 'ok').length;
+  const reviewCount = rows.filter((row) => getTakeRateMappingStatus(row, importSalesByName, duplicateKeys) === 'review').length;
   const withoutLinkCount = rows.filter((row) => row.linkedImports.length === 0).length;
   const hasMarginImport = marginCatalog.length > 0 || Boolean(marginFileName);
   const getRowSales = (row: TakeRateMappingRow) => getTakeRateLinkedSales(row, importSalesByName);
@@ -596,6 +604,19 @@ const TakeRatePage: React.FC<TakeRatePageProps> = ({ setView, prepImportsByMonth
                 </div>
               ))}
             </div>
+            {duplicateLinks.length > 0 ? (
+              <div role="alert" className="border-b border-[#E5C27A] bg-[#FFF6DE] px-4 py-2 text-[12px] font-semibold text-[#7A5410] sm:px-5">
+                <p className="font-black">
+                  {duplicateLinks.length} vente{duplicateLinks.length > 1 ? 's' : ''} comptée{duplicateLinks.length > 1 ? 's' : ''} pour plusieurs produits (à corriger) :
+                </p>
+                <ul className="mt-1 list-disc pl-5">
+                  {duplicateLinks.slice(0, 6).map((entry) => (
+                    <li key={entry.importLabel}>{describeDuplicateTakeRateLink(entry)}</li>
+                  ))}
+                  {duplicateLinks.length > 6 ? <li>… et {duplicateLinks.length - 6} autre(s)</li> : null}
+                </ul>
+              </div>
+            ) : null}
             <div className="flex flex-wrap items-end gap-3 border-b border-[#EBC28A] bg-[#FFF7EA] px-4 py-3 sm:px-5">
               <label className="min-w-[260px] flex-1">
                 <span className="mb-1.5 block text-[10px] font-black uppercase tracking-[0.10em] text-[#8A5A2F]">Recherche produit</span>
@@ -706,7 +727,7 @@ const TakeRatePage: React.FC<TakeRatePageProps> = ({ setView, prepImportsByMonth
                   </tr>
                 ) : (
                   filteredRows.map((row, rowIndex) => {
-                    const status = getTakeRateMappingStatus(row, importSalesByName);
+                    const status = getTakeRateMappingStatus(row, importSalesByName, duplicateKeys);
                     // Ligne importée (« auto ») : marge HT recalculée (TVA 10 % / 20 %), jamais le pourcentage du classeur.
                     const computedMargin = row.marginSource === 'auto' ? computeTakeRateMargin(row) : null;
                     const marginEuroValue = computedMargin
@@ -744,6 +765,11 @@ const TakeRatePage: React.FC<TakeRatePageProps> = ({ setView, prepImportsByMonth
                             <span className={`inline-flex rounded-full border px-2.5 py-1 text-[10px] font-black uppercase tracking-[0.08em] ${meta.pill}`}>
                               {meta.label}
                             </span>
+                            {getTakeRateLinkIssues(row, duplicateKeys).map((issue) => (
+                              <p key={`${issue.kind}-${issue.importLabel}`} className="text-[10px] font-semibold leading-tight text-[#9A6A13]">
+                                {TAKE_RATE_LINK_ISSUE_LABELS[issue.kind]} : « {issue.importLabel} »
+                              </p>
+                            ))}
                           </div>
                         </td>
 

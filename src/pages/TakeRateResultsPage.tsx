@@ -14,6 +14,7 @@ import {
   type TakeRateSortKey,
 } from '../utils/takeRateResultsModel';
 import { buildTakeRateSalesMap } from '../utils/takeRateSalesParser';
+import { describeDuplicateTakeRateLink, findDuplicateTakeRateLinks } from '../utils/takeRateMappingModel';
 import {
   hydrateTakeRateCloudRows,
   TAKE_RATE_BASE_ROWS_CLOUD_KEY,
@@ -205,6 +206,8 @@ const TakeRateResultsPage: React.FC<TakeRateResultsPageProps> = ({ setView, prep
   const totalSales = computedRows.reduce((sum, row) => sum + row.sales, 0);
   const totalMargin = computedRows.reduce((sum, row) => sum + row.marginTotal, 0);
   const excludedMarginRows = countTakeRateRowsExcludedFromMargin(computedRows);
+  // Une même vente reliée à plusieurs produits est comptée plusieurs fois : signalé ici avec les produits concernés.
+  const duplicateLinks = useMemo(() => findDuplicateTakeRateLinks(rows), [rows]);
   const maxTakeRate = getMaxTakeRate(computedRows) || 1;
   return (
     <div className="min-h-screen bg-[#F8DEA3] text-[#2E1B12]" style={pageBackgroundStyle}>
@@ -266,6 +269,20 @@ const TakeRateResultsPage: React.FC<TakeRateResultsPageProps> = ({ setView, prep
             </div>
           ))}
         </div>
+
+        {duplicateLinks.length > 0 ? (
+          <div role="alert" className="rounded-[18px] border border-[#E5C27A] bg-[#FFF6DE] px-5 py-3 text-[12px] font-semibold text-[#7A5410]">
+            <p className="font-black">
+              {duplicateLinks.length} vente{duplicateLinks.length > 1 ? 's' : ''} comptée{duplicateLinks.length > 1 ? 's' : ''} pour plusieurs produits : les chiffres ci-dessous sont faussés (à corriger dans le paramétrage).
+            </p>
+            <ul className="mt-1 list-disc pl-5">
+              {duplicateLinks.slice(0, 5).map((entry) => (
+                <li key={entry.importLabel}>{describeDuplicateTakeRateLink(entry)}</li>
+              ))}
+              {duplicateLinks.length > 5 ? <li>… et {duplicateLinks.length - 5} autre(s)</li> : null}
+            </ul>
+          </div>
+        ) : null}
 
         {computedRows.length > 0 && (
           <div>
