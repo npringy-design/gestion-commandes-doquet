@@ -304,3 +304,5 @@ Ne jamais mettre la `SUPABASE_SERVICE_ROLE_KEY` dans une variable commencant par
 - Lot 3 du nettoyage (code mort, catégorie A seulement ; aucune migration, aucune donnée) : commits cda82a8, 6aeb490, b5c8868, d5b315c, 39c8024, 25f581d, 21565c8 sur `codex-setup-staging-workflow`. `npm run verify` vert avant chaque commit. Liste B dans `docs/SUIVI_QUALITE_2026.md`. Rien promu sur `main`.
 
 - Lot 4 du nettoyage (partiel : saisie du stock en colisage 186cbdc, taux de prise 21c5be6, texte a329130, « A boîte » 8bbc1e7) ; `npm run verify` vert avant chaque commit ; détail et diagnostics dans `docs/SUIVI_QUALITE_2026.md`. Rien promu sur `main`.
+
+- Lot 4 du nettoyage, suite : retouches (b455ac7, 3df7302), C1 a1246f5, C2 6d5a341, minuteur de connexion 5daef3b ; diagnostic C3 dans `docs/SUIVI_QUALITE_2026.md`. `npm run verify` vert avant chaque commit. Rien promu sur `main`.
