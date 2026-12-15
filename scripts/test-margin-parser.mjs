@@ -86,4 +86,31 @@ assert.throws(
   'Un fichier sans colonne produit exploitable doit echouer clairement'
 );
 
+// Colonne facultative « Libellé caisse » : jamais prise pour la colonne Produit, libellés séparés par « ; ».
+const cashWorkbook = makeWorkbook([
+  ['Famille', 'Produit', 'CR', 'PV TTC', 'LIBELLÉ  Caisse'],
+  ['Viandes', 'Entrecôte env. 300 g', '9,00', '29,00', 'Entrecte 300 ; Entrecte 300 LIV'],
+  ['Boissons', 'Thé', '0,30', '3,50', ' Th  Infusions ;; th  infusions '],
+  ['Desserts', 'Tiramisu', '1,00', '7,00', ''],
+]);
+const cashCatalog = parseMarginCatalogFromWorkbook(cashWorkbook, XLSX);
+assert.deepEqual(cashCatalog.map((item) => item.label), ['Entrecôte env. 300 g', 'Thé', 'Tiramisu']);
+assert.deepEqual(cashCatalog[0].cashLabels, ['Entrecte 300', 'Entrecte 300 LIV']);
+assert.deepEqual(cashCatalog[1].cashLabels, ['Th Infusions'], 'espaces doubles et doublons ignorés');
+assert.equal(cashCatalog[2].cashLabels, undefined, 'cellule vide : aucun libellé');
+assert.equal(cashCatalog[0].sellPriceHt, 29);
+
+const cashOnlyHeaderWorkbook = makeWorkbook([
+  ['Libellé caisse', 'Famille', 'CR', 'PV TTC'],
+  ['Entrecte 300', 'Viandes', '9,00', '29,00'],
+]);
+assert.throws(
+  () => parseMarginCatalogFromWorkbook(cashOnlyHeaderWorkbook, XLSX),
+  /Colonne Produit introuvable|Ligne d en-tete Produits introuvable/,
+  'Libellé caisse ne doit jamais servir de colonne Produit'
+);
+
+const noCashColumnCatalog = parseMarginCatalogFromWorkbook(aliasWorkbook, XLSX);
+assert.equal('cashLabels' in noCashColumnCatalog[0], false, 'colonne absente : comportement inchangé');
+
 console.log('Parser marge OK : colonnes essentielles lues, variantes conservees, en-tetes decalees et erreurs protegees.');

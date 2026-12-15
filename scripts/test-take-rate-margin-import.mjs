@@ -119,10 +119,70 @@ try {
   }).frozenNow, []);
   assert.equal(firstImport.summary.removed.length, 0);
 
+  // ── Colonne « Libellé caisse » ──
+  const cashItem = (label, section, cashLabels) => ({ ...item(label, section, 5, 20), ...(cashLabels ? { cashLabels } : {}) });
+  const cashExisting = deepFreeze([
+    row('t1', 'Infusion', 'Boissons', '0,30', '3,50', ['Th  Infusions', 'Infusion Menthe']),
+    row('t2', 'Thé', 'Boissons', '0,30', '3,50', ['The Vert']),
+    row('t3', 'Entrecôte env. 300 g', 'Viandes', '9,00', '29,00', ['Ancienne Entrecte', 'Entrecte 300']),
+    row('t4', 'Tiramisu', 'Desserts', '1,00', '7,00', ['Tiramisu']),
+    row('t5', 'Café', 'Boissons', '0,20', '2,50', ['Cafe']),
+  ]);
+  const cashCatalog = deepFreeze([
+    cashItem('Infusion', 'Boissons', ['Infusion Menthe']),
+    cashItem('Thé', 'Boissons', ['th infusions']),
+    cashItem('Entrecôte env. 300 g', 'Viandes', ['Entrecte 300', 'Entrecte 300 LIV', 'Libelle absent des ventes']),
+    cashItem('Tiramisu', 'Desserts', []),
+    cashItem('Café', 'Boissons', undefined),
+  ]);
+  const cashPlan = planner.buildTakeRateMarginImportPlan(cashCatalog, cashExisting);
+  const cashRow = label => cashPlan.rows.find(item => item.label === label);
+  assert.deepEqual(cashPlan.conflicts, []);
+  // Cellule remplie : remplace les liaisons ; un libellé du classeur est retiré de l'autre produit.
+  assert.deepEqual(cashRow('Thé').linkedImports, ['th infusions'], 'remplace « The Vert » ; espaces et casse ignorés');
+  assert.deepEqual(cashRow('Infusion').linkedImports, ['Infusion Menthe'], '« Th  Infusions » passe de Infusion à Thé');
+  assert.deepEqual(cashRow('Entrecôte env. 300 g').linkedImports, ['Entrecte 300', 'Entrecte 300 LIV', 'Libelle absent des ventes'], 'libellé absent des ventes conservé');
+  // Cellule vide ou colonne absente : inchangé.
+  assert.deepEqual(cashRow('Tiramisu').linkedImports, ['Tiramisu']);
+  assert.deepEqual(cashRow('Café').linkedImports, ['Cafe']);
+  // Récapitulatif : ajoutées, remplacées, retirées.
+  assert.equal(cashPlan.summary.cashLinks.products, 3);
+  assert.equal(cashPlan.summary.cashLinks.added, 3, 'th infusions, Entrecte 300 LIV, Libelle absent');
+  assert.equal(cashPlan.summary.cashLinks.replaced, 3, 'The Vert, Ancienne Entrecte et Th  Infusions (ancienne liaison d’Infusion)');
+  assert.equal(cashPlan.summary.cashLinks.removed, 0, 'aucun produit sans cellule ne perd de libellé ici');
+  // Retrait chez un produit sans cellule.
+  const removalPlan = planner.buildTakeRateMarginImportPlan([
+    cashItem('Infusion', 'Boissons', undefined),
+    cashItem('Thé', 'Boissons', ['Th Infusions']),
+  ], deepFreeze([row('i', 'Infusion', 'Boissons', '0,30', '3,50', ['th  infusions', 'Autre']), row('j', 'Thé', 'Boissons', '0,30', '3,50', [])]));
+  assert.deepEqual(removalPlan.rows.find(item => item.label === 'Infusion').linkedImports, ['Autre']);
+  assert.equal(removalPlan.summary.cashLinks.removed, 1);
+  assert.equal(removalPlan.summary.cashLinks.added, 1);
+  // Aucune proposition à confirmer pour une liaison du classeur, même si le prix diffère.
+  const mapping = await import(pathToFileURL(join(tempDir, 'takeRateMappingModel.mjs')).href);
+  const mismatch = mapping.planTakeRateLinks(cashPlan.rows, [{ label: 'Entrecte 300 LIV', prices: [1] }, { label: 'th infusions', prices: [99] }]);
+  assert.deepEqual(mismatch.proposals.filter(item => ['Thé', 'Entrecôte env. 300 g'].includes(item.rowLabel)), []);
+  // Un même libellé sur deux produits du classeur : import refusé, message clair.
+  const conflictPlan = planner.buildTakeRateMarginImportPlan([
+    cashItem('Infusion', 'Boissons', ['Th  Infusions']),
+    cashItem('Thé', 'Boissons', ['th infusions']),
+  ], cashExisting);
+  assert.equal(conflictPlan.conflicts.length, 1);
+  assert.deepEqual(conflictPlan.conflicts[0].products, ['Infusion', 'Thé']);
+  assert.match(planner.describeTakeRateCashLabelConflicts(conflictPlan.conflicts), /refusé.*« Infusion » et à « Thé ».*Rien n'a été modifié/);
+  // Mois figés : l'ancienne carte (liaisons comprises) reste celle des ventes déjà figées.
+  const cashApplied = planner.applyTakeRateMarginImport({
+    plan: cashPlan, frozenMonths: {}, monthKeys: ['jan'], prepImportsByMonth: { jan: 'LIBELLE,NOMBRE\nTh Infusions,3\n' }, covers: { jan: 10 },
+    previousMarginCatalog: [], previousMarginFileName: 'ancien.xlsx',
+  });
+  assert.deepEqual(cashApplied.frozenMonths.jan.rows.find(item => item.id === 't1').linkedImports, ['Th  Infusions', 'Infusion Menthe']);
+  assert.deepEqual(cashApplied.baseRows.find(item => item.label === 'Thé').linkedImports, ['th infusions']);
+
   // Écran : le fichier n'écrit rien avant la confirmation ; boutons et phrase demandés.
   const page = readFileSync(join(root, 'src', 'pages', 'TakeRatePage.tsx'), 'utf8');
   const start = page.indexOf('const handleImportMarginFile');
   const body = page.slice(start, page.indexOf("input.value = '';", start));
+  assert.match(body, /plan\.conflicts\.length > 0[\s\S]*return;[\s\S]*setPendingMarginImport/);
   assert.match(body, /setPendingMarginImport\(\{ catalog, fileName: file\.name, plan \}\)/);
   ['persistBaseRows', 'persistMarginBase', 'setBaseRows', 'setFrozenMonths', 'persistFrozenMonths'].forEach(name => {
     assert.equal(body.includes(name), false, `l’import du fichier ne doit pas écrire (${name}) avant la confirmation`);

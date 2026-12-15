@@ -9,6 +9,8 @@ export type TakeRateMarginCatalogSource = {
   marginEuro: number | null;
   sourceSheet: string;
   section: string;
+  // Libellés de vente de la colonne facultative « Libellé caisse » du classeur.
+  cashLabels?: string[];
 };
 
 export type TakeRateMarginMappingRow = {

@@ -37,8 +37,17 @@ const TakeRateMarginImportDialog: React.FC<Props> = ({ fileName, summary, months
         <li>
           Marges saisies à la main : {summary.manualKept.length} conservée{summary.manualKept.length > 1 ? 's' : ''}, {summary.manualLost.length} perdue{summary.manualLost.length > 1 ? 's' : ''} (produit disparu)
         </li>
+        {summary.cashLinks.products > 0 ? (
+          <li>
+            Colonne « Libellé caisse » ({summary.cashLinks.products} produit{summary.cashLinks.products > 1 ? 's' : ''}) :{' '}
+            {summary.cashLinks.added} liaison{summary.cashLinks.added > 1 ? 's' : ''} ajoutée{summary.cashLinks.added > 1 ? 's' : ''},{' '}
+            {summary.cashLinks.replaced} remplacée{summary.cashLinks.replaced > 1 ? 's' : ''},{' '}
+            {summary.cashLinks.removed} retirée{summary.cashLinks.removed > 1 ? 's' : ''}
+          </li>
+        ) : null}
       </ul>
 
+      <List title="Liaisons de caisse modifiées" items={summary.cashLinks.details} />
       <List title="Mis à jour" items={summary.updated.map(item => `${item.label} : ${item.changes.join(', ')}`)} />
       <List title="Nouveaux" items={summary.added} />
       <List title="Renommés" items={summary.renamed.map(item => `${item.from} → ${item.to}`)} />

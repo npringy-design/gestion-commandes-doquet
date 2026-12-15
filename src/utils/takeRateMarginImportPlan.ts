@@ -21,12 +21,60 @@ export type TakeRateMarginImportSummary = {
   // Marges saisies à la main : conservées pour les produits qui restent, perdues pour ceux qui disparaissent.
   manualKept: string[];
   manualLost: string[];
+  // Colonne facultative « Libellé caisse » : liaisons de vente données par le classeur.
+  cashLinks: {
+    // Produits du classeur dont la cellule « Libellé caisse » est remplie.
+    products: number;
+    // Libellés ajoutés à un produit qui ne les portait pas.
+    added: number;
+    // Anciennes liaisons d'un produit remplacées par celles du classeur.
+    replaced: number;
+    // Libellés retirés d'un autre produit parce que le classeur les donne ailleurs.
+    removed: number;
+    details: string[];
+  };
 };
+
+// Un même libellé de vente donné à deux produits du classeur : l'import est refusé.
+export type TakeRateCashLabelConflict = { label: string; products: string[] };
 
 export type TakeRateMarginImportPlan<Row extends TakeRateMarginMappingRow> = {
   rows: TakeRateMarginMappingRow[];
   summary: TakeRateMarginImportSummary;
   existingRows: Row[];
+  conflicts: TakeRateCashLabelConflict[];
+};
+
+export const describeTakeRateCashLabelConflicts = (conflicts: TakeRateCashLabelConflict[]): string => {
+  const first = conflicts.slice(0, 3)
+    .map(conflict => `« ${conflict.label} » est donné à ${conflict.products.map(product => `« ${product} »`).join(' et à ')}`)
+    .join(' ; ');
+  const more = conflicts.length > 3 ? ` (et ${conflicts.length - 3} autre${conflicts.length - 3 > 1 ? 's' : ''})` : '';
+  return `Import marge refusé : dans la colonne « Libellé caisse », un même libellé ne peut aller qu'à un seul produit. ${first}${more}. Rien n'a été modifié.`;
+};
+
+// Même clé que celle des ventes (casse, espaces, accents perdus par la caisse) : jamais de rapprochement approximatif.
+const cashKey = (label: string): string => normalizeTakeRateKey(label);
+
+const uniqueCashLabels = (labels: string[] | undefined): string[] => {
+  const seen = new Set<string>();
+  return (labels ?? []).map(label => label.trim()).filter(label => {
+    const key = cashKey(label);
+    if (!key || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+};
+
+const findCashLabelConflicts = (catalog: TakeRateMarginCatalogSource[]): TakeRateCashLabelConflict[] => {
+  const owners = new Map<string, { label: string; products: string[] }>();
+  catalog.forEach(item => uniqueCashLabels(item.cashLabels).forEach(label => {
+    const key = cashKey(label);
+    const entry = owners.get(key) ?? { label, products: [] };
+    if (!entry.products.includes(item.label)) entry.products.push(item.label);
+    owners.set(key, entry);
+  }));
+  return Array.from(owners.values()).filter(entry => entry.products.length > 1);
 };
 
 const MIN_RENAME_SCORE = 155;
@@ -86,9 +134,44 @@ export const buildTakeRateMarginImportPlan = <Row extends TakeRateMarginMappingR
   const updated: TakeRateMarginImportSummary['updated'] = [];
   let unchangedCount = 0;
 
-  const rows = built.map(row => {
-    const previous = existingById.get(row.id) ?? renamedFrom.get(row.id);
-    if (!previous) return row;
+  const conflicts = findCashLabelConflicts(catalog);
+  const claimedKeys = new Set<string>();
+  catalog.forEach(item => uniqueCashLabels(item.cashLabels).forEach(label => claimedKeys.add(cashKey(label))));
+  const cashLinks: TakeRateMarginImportSummary['cashLinks'] = { products: 0, added: 0, replaced: 0, removed: 0, details: [] };
+
+  // Liaisons du classeur (colonne « Libellé caisse ») : cellule remplie = elles remplacent les liaisons actuelles ;
+  // un libellé donné ailleurs est retiré des autres produits ; cellule vide ou colonne absente = rien ne change.
+  const applyCashLabels = (
+    row: TakeRateMarginMappingRow,
+    labels: string[],
+    previousLinks: string[],
+  ): TakeRateMarginMappingRow => {
+    if (labels.length > 0) {
+      const newKeys = new Set(labels.map(cashKey));
+      const previousKeys = new Set(previousLinks.map(cashKey));
+      const gained = labels.filter(label => !previousKeys.has(cashKey(label)));
+      const lost = previousLinks.filter(label => !newKeys.has(cashKey(label)));
+      cashLinks.products += 1;
+      cashLinks.added += gained.length;
+      cashLinks.replaced += lost.length;
+      if (gained.length > 0 || lost.length > 0) {
+        cashLinks.details.push(`${row.label} : ${[...gained.map(label => `+ ${label}`), ...lost.map(label => `− ${label}`)].join(', ')}`);
+      }
+      return { ...row, linkedImports: [...labels] };
+    }
+    const kept = row.linkedImports.filter(label => !claimedKeys.has(cashKey(label)));
+    const taken = row.linkedImports.filter(label => claimedKeys.has(cashKey(label)));
+    if (taken.length === 0) return row;
+    cashLinks.removed += taken.length;
+    cashLinks.details.push(`${row.label} : ${taken.map(label => `− ${label} (donné à un autre produit)`).join(', ')}`);
+    return { ...row, linkedImports: kept };
+  };
+
+  const rows = built.map((builtRow, index) => {
+    const labels = uniqueCashLabels(catalog[index]?.cashLabels);
+    const previous = existingById.get(builtRow.id) ?? renamedFrom.get(builtRow.id);
+    const row = builtRow;
+    if (!previous) return applyCashLabels(row, labels, []);
     const isRename = renamedFrom.has(row.id);
     let next: TakeRateMarginMappingRow = row;
     if (isRename) next = { ...row, id: previous.id, linkedImports: previous.linkedImports.map(String) };
@@ -104,7 +187,7 @@ export const buildTakeRateMarginImportPlan = <Row extends TakeRateMarginMappingR
       if (changes.length > 0) updated.push({ label: row.label, changes });
       else unchangedCount += 1;
     }
-    return next;
+    return applyCashLabels(next, labels, next.linkedImports);
   });
 
   const renamedFromIds = new Set(renames.map(pair => pair.from.id));
@@ -116,7 +199,9 @@ export const buildTakeRateMarginImportPlan = <Row extends TakeRateMarginMappingR
   return {
     rows,
     existingRows,
+    conflicts,
     summary: {
+      cashLinks,
       updated,
       unchangedCount,
       added: addedRows.filter(row => !renamedToIds.has(row.id)).map(row => row.label),

@@ -15,6 +15,7 @@ export interface MarginCatalogImportItem {
   marginEuro: number | null;
   sourceSheet: string;
   section: string;
+  cashLabels?: string[];
 }
 
 type SpreadsheetWorkerOperation = 'to-csv' | 'margin-catalog';

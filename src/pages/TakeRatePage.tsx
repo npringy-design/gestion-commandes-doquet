@@ -38,6 +38,7 @@ import TakeRateMarginImportDialog from '../components/TakeRateMarginImportDialog
 import {
   applyTakeRateMarginImport,
   buildTakeRateMarginImportPlan,
+  describeTakeRateCashLabelConflicts,
   type TakeRateMarginImportPlan,
 } from '../utils/takeRateMarginImportPlan';
 import { buildTakeRateRowsFromMarginCatalog } from '../utils/takeRateMarginRowsModel';
@@ -490,6 +491,10 @@ const TakeRatePage: React.FC<TakeRatePageProps> = ({ setView, prepImportsByMonth
       const catalog = await buildMarginCatalogInWorker(file, controller.signal);
       // Lecture seule : le récapitulatif est calculé et affiché avant toute écriture.
       const plan = buildTakeRateMarginImportPlan(catalog, baseRowsRef.current);
+      if (plan.conflicts.length > 0) {
+        showImportMessage(describeTakeRateCashLabelConflicts(plan.conflicts), true);
+        return;
+      }
       setPendingMarginImport({ catalog, fileName: file.name, plan });
     } catch (error) {
       if (importAbortControllerRef.current === controller) {

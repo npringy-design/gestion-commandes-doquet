@@ -17,6 +17,23 @@ const toNumber = (value) => {
   return Number.isFinite(parsed) ? parsed : null;
 };
 
+// Colonne facultative « Libellé caisse » : un ou plusieurs libellés de vente séparés par « ; ».
+const isCashLabelHeader = (header) => header.includes('libelle') && header.includes('caisse');
+
+const splitCashLabels = (value) => {
+  const seen = new Set();
+  return String(value ?? '')
+    .replace(/ /g, ' ')
+    .split(';')
+    .map((part) => part.replace(/\s+/g, ' ').trim())
+    .filter((part) => {
+      const key = part.toLowerCase();
+      if (!part || seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+};
+
 const findWorkbookSheetName = (sheetNames, expectedName) => {
   const expectedNormalized = normalize(expectedName);
   return (
@@ -50,7 +67,7 @@ export const parseMarginCatalogFromWorkbook = (workbook, XLSX) => {
   const cellText = (value) => String(value ?? '').replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim();
   const headerScore = (cells) => {
     const normalized = cells.map(normalize);
-    const hasProduct = normalized.some((cell) => cell === 'produit' || cell.includes('libelle') || cell.includes('designation'));
+    const hasProduct = normalized.some((cell) => cell === 'produit' || (cell.includes('libelle') && !isCashLabelHeader(cell)) || cell.includes('designation'));
     const hasFamily = normalized.some((cell) => cell.includes('famille'));
     const hasCost = normalized.some((cell) => cell === 'cr' || cell.includes('cout') || cell.includes('revient') || cell.includes('cm ht'));
     const hasPrice = normalized.some((cell) => cell.includes('pv') || cell.includes('prix'));
@@ -78,9 +95,10 @@ export const parseMarginCatalogFromWorkbook = (workbook, XLSX) => {
 
   const productCol = findColumn(
     (header) => header === 'produit',
-    (header) => header.includes('libelle') || header.includes('designation'),
-    (header) => header.includes('produit')
+    (header) => (header.includes('libelle') && !isCashLabelHeader(header)) || header.includes('designation'),
+    (header) => header.includes('produit') && !isCashLabelHeader(header)
   );
+  const cashLabelsCol = findColumn((header) => isCashLabelHeader(header));
   const familyCol = findColumn((header) => header.includes('famille'));
   const costCol = findColumn(
     (header) => header === 'cr',
@@ -120,6 +138,7 @@ export const parseMarginCatalogFromWorkbook = (workbook, XLSX) => {
       const sellPriceHt = priceCol === -1 ? null : toNumber(row[priceCol]);
       const marginEuro = marginEuroCol === -1 ? null : toNumber(row[marginEuroCol]);
       const marginPercent = marginPercentCol === -1 ? null : toNumber(row[marginPercentCol]);
+      const cashLabels = cashLabelsCol === -1 ? [] : splitCashLabels(row[cashLabelsCol]);
       const rowNumber = headerIndex + index + 2;
 
       return {
@@ -131,6 +150,7 @@ export const parseMarginCatalogFromWorkbook = (workbook, XLSX) => {
         marginEuro,
         sourceSheet: actualSheetName,
         section: family,
+        ...(cashLabels.length > 0 ? { cashLabels } : {}),
       };
     })
     .filter(Boolean);
