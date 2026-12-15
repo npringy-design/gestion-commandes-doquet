@@ -733,3 +733,29 @@ VENTES NON RELIEES apres liaisons auto: 354 (dont 73 a 0 EUR masquees) ; payante
 
 ### 5. Jeu d'essai TEST (Supabase TEST, Thillois, aucune écriture en PROD)
 `takeRateBaseRows` = copie exacte des 222 lignes du classeur de marge de Thillois PROD (libellés, familles, coûts, prix, 58 liaisons enregistrées dont les 8 douteuses et les 3 doublons) ; `prepImportsByMonth.dec` = copie de l'import de décembre (453 libellés, mêmes ventes et montants, colonnes utiles seulement : LIBELLE, PRIX_PLU, NOMBRE, COMPTE_SEUL, MONTANT, COMPTE_MENU ; somme de contrôle identique à la copie locale). Couverts et CA HT de décembre déjà identiques à PROD. Retour arrière : remettre `[]` et `{}` pour ces deux clés de Thillois TEST (valeurs d'origine avant les essais). À l'ouverture de l'écran Taux de prise sur TEST, le rapprochement automatique crée les nouvelles liaisons sur les lignes sans liaison (27 attendues).
+
+## Taux de prise : dernières retouches (version enfant, remplacement en un clic, affichage)
+
+Lot sur `codex-setup-staging-workflow` uniquement, rien sur `main`. Le rapprochement n'est plus affiné : les écarts restants viennent de données anciennes (ventes de décembre 2025, classeur PE 2026). Tests : `test-take-rate-link-rules.mjs` (règles 14 à 17) et `test-take-rate-cash-margin.mjs`.
+
+### 1. Version enfant
+- Un produit sans mention enfant (« kids », « kid », « enfant ») ne se relie jamais automatiquement à un libellé enfant, et inversement (aucune proposition non plus). Une liaison enregistrée de ce type passe en « À vérifier » avec le motif « Version enfant et version adulte mélangées » (cas « Mousse au chocolat » reliée à « Mousse au Chocolat Kids »). Aucune liaison n'est modifiée automatiquement.
+- « 0.0° » et « 00 » sont lus comme la même version sans alcool (« 1664 (0.0°) » et « 1664 00 BT »).
+
+### 2. Corriger en un clic
+- Pour chaque ligne « À vérifier » ou en doublon, l'écran de paramétrage propose jusqu'à 3 ventes qui correspondent mieux, avec un bouton « Remplacer » : la vente douteuse est retirée, la bonne reliée. Aucun remplacement sans clic ; désactivé sur un mois figé.
+- Règles génériques : la vente proposée ne doit pas être reliée à un autre produit, doit avoir un meilleur score que la liaison actuelle (une liaison qui est déjà la bonne ne reçoit rien), ne doit pas être mieux revendiquée par un autre produit, et ne doit pas être en conflit (contenance, sans alcool, enfant). Pour un nom court (« Thé »), seul un libellé plus long est possible : toléré ici, sur clic seulement.
+- Cas couverts par le test : Vittel 50 cl, San Pellegrino 50 cl, Perrier 33 cl, « 1664 00 BT » pour la 1664 (0.0°), « Th Infusions » pour le thé, « Mousse Chocolat » pour la mousse.
+
+### 3. Affichage
+- Résumé : « Marge générée (HT, hors ventes en menu) ».
+- Un montant de caisse à 0 (Mousse au chocolat : 1 vente seule à 0 €) donne « — » partout (total, marge €, marge %, mode expert) et n'ajoute rien au total (plus de −1,03 €). Les ventes restent comptées.
+- Un mois sans import de caisse affiche « Pas de ventes importées » (écran de résultats et pastille de chaque ligne du paramétrage) au lieu de lignes « À vérifier ».
+- Le paramétrage s'ouvre sur le dernier mois importé (à défaut, le premier mois ouvert) ; un mois choisi à la main n'est plus remplacé.
+
+### 4. Import d'un nouveau classeur de marge (AH 26-27) : état actuel, sans modification
+- Onglet attendu : « Produits » (nom proche toléré). En-têtes cherchés dans les 60 premières lignes : colonne produit (obligatoire), famille, coût (CR, coût de revient, CR HT, CM HT), prix (PV HT, prix HT ou TTC, PV, prix), marge € et marge % (facultatives). La marge du classeur n'est de toute façon plus utilisée pour les lignes importées (recalcul avec la TVA).
+- Réimport : toutes les lignes sont reconstruites depuis le nouveau classeur. Les liaisons sont conservées pour un produit dont le libellé normalisé (sans accents ni ponctuation) est identique ; un produit renommé perd ses liaisons ; un produit disparu du classeur disparaît avec ses liaisons, sans message ; les nouveaux produits sont ajoutés sans liaison (le rapprochement automatique les relie à l'ouverture si la correspondance est sûre) ; coûts, prix et familles sont tous remplacés ; une marge saisie à la main est écrasée (toutes les lignes repassent en « auto »).
+- Mois figés : un mois figé garde ses propres lignes (coûts, prix, liaisons) et ses ventes, donc il n'est pas recalculé. Un mois non figé lit les lignes courantes : il est recalculé avec les nouveaux coûts, y compris pour ses ventes déjà importées.
+- Limites vues dans le code : (1) les imports de caisse sont rangés par mois de l'année sans année : importer janvier 2026 remplace janvier 2025 ; (2) un mois figé ne garde pas les montants de caisse, donc sa marge redevient « estimée » ; (3) aucun récapitulatif à l'import (produits mis à jour, nouveaux, disparus).
+- Solution simple proposée, non codée : avant tout réimport, figer les mois dont la caisse est importée (bouton existant), puis après l'import afficher un récapitulatif (mis à jour / nouveaux / disparus avec leurs liaisons perdues) et demander confirmation. Pour garder la marge de caisse des mois figés, enregistrer aussi les montants de caisse dans le figement (lot à part).
