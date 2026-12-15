@@ -11,11 +11,11 @@ import {
   type MarginCatalogImportItem as MarginCatalogItem,
 } from '../utils/spreadsheetImportWorker';
 import {
-  createTakeRateMonthSnapshotFromImport,
   removeFrozenTakeRateMonth,
   resolveTakeRateMonthCovers,
   setFrozenTakeRateMonth,
 } from '../utils/takeRateSnapshot';
+import { createTakeRateMonthSnapshotFromImport } from '../utils/takeRateSnapshotFromImport';
 import { computeTakeRateMargin, normalizeTakeRateKey as normalize } from '../utils/takeRateResultsModel';
 import { buildTakeRateImportRows, buildTakeRateSalesObject } from '../utils/takeRateSalesParser';
 import {

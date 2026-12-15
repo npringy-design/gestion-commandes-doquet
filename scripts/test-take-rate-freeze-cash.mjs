@@ -28,10 +28,13 @@ try {
   transpile('takeRateResultsModel');
   const rep = (text) => text.replace("'./takeRateResultsModel'", "'./takeRateResultsModel.mjs'");
   transpile('takeRateSalesParser', rep);
-  transpile('takeRateSnapshot', (text) => text.replace("'./takeRateSalesParser'", "'./takeRateSalesParser.mjs'"));
+  transpile('takeRateSnapshot');
+  transpile('takeRateSnapshotFromImport', (text) => text.replace("'./takeRateSnapshot'", "'./takeRateSnapshot.mjs'").replace("'./takeRateSalesParser'", "'./takeRateSalesParser.mjs'"));
   const parser = await load('takeRateSalesParser');
   const results = await load('takeRateResultsModel');
-  const snapshots = await load('takeRateSnapshot');
+  const base = await load('takeRateSnapshot');
+  const fromImport = await load('takeRateSnapshotFromImport');
+  const snapshots = { ...base, ...fromImport };
 
   const rows = [
     { id: 'e', label: 'Expresso', family: 'Cafèterie', costHt: '0,23', sellPriceHt: '2,20', marginSource: 'auto', linkedImports: ['Expresso'] },

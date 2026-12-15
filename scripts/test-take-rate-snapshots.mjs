@@ -82,7 +82,7 @@ try {
   assert.deepEqual(Object.keys(withFebruary).sort(), ['feb', 'jan'], 'Défiger ne doit pas modifier la collection existante');
   assert.deepEqual(Object.keys(withoutJanuary), ['feb']);
 
-  assert.match(pageSource, /createTakeRateMonthSnapshot\(\{[\s\S]*?covers: covers\[month\.key\]/,
+  assert.match(pageSource, /createTakeRateMonthSnapshotFromImport\(\{[\s\S]*?covers: covers\[month\.key\]/,
     'Chaque bouton mensuel doit créer le même snapshot complet');
   assert.match(pageSource, /removeFrozenTakeRateMonth/,
     'Le défigeage doit utiliser le modèle testé');
