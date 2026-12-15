@@ -379,3 +379,30 @@ Alias de noms d'import, rapprochement à l'import et encart de revue. Ne modifie
 - [x] test `test-ratio-import-mapping` mis à jour, documentation `docs/RAPPROCHEMENT_AUTOMATIQUE_VENTE_RATIO.md` ;
 - [x] `npm run verify` vert ; commit TEST `7b53c78`, déploiement Vercel `gestion-commande-test` `dpl_HYyPi6N8JgHHRjHyCM69MnxU2CEh` `READY` (le déploiement du projet `gestion-commandes-doquet` est annulé, comme pour les commits précédents de la branche) ;
 - [ ] validation de Nicolas sur TEST avant promotion sur `main`.
+
+## Chantier nettoyage de Cockpit (hors pourcentage)
+
+Nettoyage du code, des données et de la documentation. Ne modifie ni la feuille de route ni la progression globale (20 %). Aucune migration Supabase, aucune écriture en base.
+
+- [x] Étape 0 : état des lieux en lecture seule (code, bases TEST et PROD, défauts, documentation) ;
+- [x] Lot 1 : documentation (index `docs/README.md`, 28 documents historiques déplacés dans `docs/archives/`, pages `ARCHITECTURE`, `REGLES_RATIO`, `PROCEDURE_TEST_PUIS_PROD`, `SAUVEGARDE`, README principal) ;
+- [x] Lot 2 : fins de ligne (`.gitattributes`, LF pour le texte, binaires exclus ; l'index était déjà en LF, 245 fichiers de la copie de travail normalisés) ;
+- [x] Lot 3 : code mort, catégorie A seulement, en commits thématiques (`npm run verify` vert avant chacun) : 3 fichiers jamais importés (`InactivityTimeout.tsx`, `CostSettingsModal.tsx`, une image), composants et données de démonstration inutilisés du coût matière, 8 constantes ou fonctions exportées jamais utilisées, 4 fonctions orphelines de Calcul production, imports et variables locales jamais lus, le style `animate-marquee` ;
+- [ ] Lot 3, catégorie B (doute) : à décider par Nicolas, rien n'est supprimé (liste ci-dessous) ;
+- [ ] Lot 4 : défauts relevés aux tests (ligne remise dans la trame, écriture sans action à l'ouverture d'une trame, fourchettes de poids, « A boîte » avec son test) ;
+- [ ] Lots suivants : doublons de logique et seuil 0,45, découpage des gros fichiers, migrations, nettoyage des données TEST puis PROD (après export manuel et validation explicite).
+
+### Lot 3 : éléments en catégorie B (non supprimés)
+
+- `spreadsheetExportSecurity.ts`, son test et sa commande npm : utilisés seulement par le test. Garde-fou préventif voulu (voir `docs/SECURITE_IMPORTS_UTILISATEURS.md`). Recommandation : garder.
+- `createUndoEntry`, `restoreProductFromUndo` (`ratioReviewGestures.ts`) : utilisés seulement par `test-ratio-gestures` ; la page utilise les versions « lot ». À traiter au lot 4 : faire tester les fonctions réellement utilisées avant de retirer les anciennes. `clearRatioLink` (`ratioImportMatching.ts`) et `loadKeysFromSupabase` : utilisés seulement par un test ou un script de contrôle.
+- `upsertOrderLineStateDebounced` et `flushAllPendingSaves` (`supabase.ts`) : jamais appelés, alors que le commentaire dit que le second est appelé à la fermeture de l'onglet (c'est `flushReliablePendingSaves` qui le fait). Chemin de sauvegarde : à revoir avec le lot fiabilité avant tout retrait.
+- `ROLE_RANK`, `isAdminRole` (`api/_lib/permissions.ts`), `ROLE_LEVEL` (`src/lib/permissions.ts`), `hasPasswordSetupFlow` (`passwordSetupFlow.ts`) : jamais utilisés, mais code de droits et de connexion. Recommandation : retirer lors d'une revue des rôles.
+- Taux de prise : `toggleFreezeSelectedMonth` n'est appelé par aucun bouton (plus aucun moyen de figer ou défiger un mois du taux de prise depuis l'écran) et `importMessage` n'est jamais affiché (le message « Base marge supprimée » est perdu). Possibles défauts plutôt que code mort : à voir avec le lot 4.
+- Calcul production : un bloc de barre latérale `hidden` (jamais visible) et la lecture de `prepValidatedMonths` (ancien « Figer les mois ») restent en attente de la décision sur cet ancien système.
+- Lecture d'anciens formats, à garder : bloc `products`, `validatedMonths`, `ratioValidatedMonthsBySupplier`, `ratioProductUnfrozenMonths`, `takeRateFrozenMonths`, `ratioSnapshots`, figé hérité (`test-ratio-legacy-frozen`).
+- IA : plus aucun code IA dans `src/`, `api/` ni `package.json` (seuls l'historique, la documentation et la fonction Supabase `suggest-ratio-links` côté Supabase, non touchée). `VITE_AI_TEST_USER_ID` n'est pas dans le dépôt.
+- Dépendances : 13 sur 13 utilisées, aucune à retirer.
+- `metadata.json` (racine) : référencé nulle part, probable reste d'un outil de génération. Recommandation : supprimer après confirmation.
+- Environ 90 exports utilisés seulement dans leur propre fichier (surtout des types et constantes) : pas du code mort, non modifiés.
+- La variable `VITE_APP_ENV_LABEL` n'est plus lue par aucun code (sa seule lecture, `APP_ENV_LABEL`, était inutilisée et a été supprimée) : elle peut rester dans Vercel sans effet.

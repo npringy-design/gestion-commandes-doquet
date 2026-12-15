@@ -31,7 +31,6 @@ Dans Vercel, configurer les variables pour l'environnement Preview/Test :
 
 ```text
 VITE_APP_ENV=staging
-VITE_APP_ENV_LABEL=TEST
 VITE_SUPABASE_URL=<url du projet Supabase test>
 VITE_SUPABASE_ANON_KEY=<anon key du projet Supabase test>
 SUPABASE_SERVICE_ROLE_KEY=<service role key du projet Supabase test>
