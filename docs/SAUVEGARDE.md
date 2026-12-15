@@ -43,9 +43,21 @@ Limite connue : si Supabase ne répond pas du tout à l'ouverture, aucun délai 
 ## 2. Protéger la base elle-même
 
 - L'application **n'a pas de fonction d'export complet des données**. Les exports de l'appli sont des fichiers tableur ciblés (protégés contre l'injection de formules, voir `docs/SECURITE_IMPORTS_UTILISATEURS.md`), pas des sauvegardes.
-- **Avant tout SQL ou toute migration en PROD** : faire une sauvegarde ou un export de la base PROD depuis le tableau de bord Supabase, et vérifier qu'il est exploitable. Même règle avant toute suppression de données (nettoyage de clés, de marqueurs, de tables).
-- **Restauration** : si un problème vient des données, ne plus rien modifier en PROD et restaurer la sauvegarde Supabase. Si le problème vient d'un déploiement, rétablir le déploiement Vercel précédent (voir `docs/PROCEDURE_TEST_PUIS_PROD.md`).
-- À confirmer par la personne qui administre Supabase (non décrit dans le dépôt) : l'offre Supabase utilisée, la fréquence des sauvegardes automatiques et la durée de conservation. Cette information devra être ajoutée ici.
+- **Avant tout SQL ou toute migration en PROD** : faire l'export manuel décrit plus bas, et vérifier qu'il est exploitable. Même règle avant toute suppression de données (nettoyage de clés, de marqueurs, de tables).
+- **Restauration** : si un problème vient des données, ne plus rien modifier en PROD et restaurer à partir du dernier export manuel (voir plus bas ; il n'y a pas de sauvegarde automatique). Si le problème vient d'un déploiement, rétablir le déploiement Vercel précédent (voir `docs/PROCEDURE_TEST_PUIS_PROD.md`).
+- **La production n'a aucune sauvegarde automatique** : le projet Supabase de production est sur l'offre gratuite (Free), qui n'en comprend pas. La seule sauvegarde est l'**export manuel** décrit ci-dessous. Sans export récent, une donnée perdue ou écrasée en PROD ne peut pas être restaurée.
+
+### Export manuel avant une promotion qui touche aux données
+
+À faire **avant chaque promotion** qui touche aux données (migration, nettoyage, suppression, changement de format de stockage) et avant tout SQL en PROD.
+
+1. Ouvrir le tableau de bord Supabase du projet de **production** (pas celui de TEST).
+2. Aller dans « Table Editor », ouvrir la table `app_state`, puis utiliser l'export de la table et choisir CSV.
+3. Refaire la même chose pour la table `order_line_states` (elle contient les lignes de commande : stock, livraison à venir, stock cible, conditionnement, marge, commande réelle).
+4. Ranger les deux fichiers dans OneDrive, dossier `Documents > sauvegardes-prod`, avec la date dans le nom (par exemple `app_state_PROD_2026-12-15.csv` et `order_line_states_PROD_2026-12-15.csv`).
+5. Vérifier que chaque fichier s'ouvre et que son nombre de lignes correspond à celui affiché dans le tableau de bord. Noter ce contrôle dans le changelog avec la promotion.
+
+Limites à connaître : cet export couvre les données métier de ces deux tables. Il ne couvre ni les comptes utilisateurs, ni les manuels opératoires et allergènes, ni la structure de la base (qui est dans `supabase/migrations/`). La restauration à partir d'un CSV est une opération manuelle et délicate, à préparer sur TEST avant d'en avoir besoin.
 - Une table `site_backups` existe en PROD mais elle est vide et **aucun code ne l'utilise** : ce n'est pas un mécanisme de sauvegarde actif.
 
 ## 3. Où est le code

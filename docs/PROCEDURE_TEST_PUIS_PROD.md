@@ -40,13 +40,13 @@ Règles absolues :
 ## Retour arrière
 
 - **Si le problème vient du code** : dans Vercel, projet `gestion-commandes-doquet`, rétablir le déploiement de production précédent (retour instantané). Chaque promotion du changelog indique l'identifiant du déploiement précédent à rétablir. Ensuite, remettre `main` sur le commit précédent seulement après décision de l'utilisateur.
-- **Si le problème vient des données** : ne plus rien modifier en PROD, restaurer une sauvegarde Supabase (voir `docs/SAUVEGARDE.md`).
+- **Si le problème vient des données** : ne plus rien modifier en PROD, restaurer à partir du dernier export manuel de `app_state` et `order_line_states` (voir `docs/SAUVEGARDE.md` : la PROD n'a pas de sauvegarde automatique).
 
 ## Modifications de base de données (migrations)
 
 - Une migration est un fichier versionné dans `supabase/migrations/`, avec son retour arrière dans `supabase/rollbacks/`. Le contrôle `npm run check:supabase-migrations` (dans `verify`) interdit notamment une table sans sécurité par ligne et les droits `anon`.
 - Ordre : essai local jetable, puis `supabase db push --dry-run` sur TEST, puis application sur TEST, vérification, **puis seulement** la PROD.
-- Avant toute migration ou tout SQL en PROD : **sauvegarde ou export de la base PROD vérifié**, SQL relu par une personne, résultat validé sur TEST. Éviter `DROP` et `DELETE` sans sauvegarde vérifiée.
+- Avant toute migration ou tout SQL en PROD : **export manuel vérifié de `app_state` et `order_line_states`** (voir `docs/SAUVEGARDE.md`), SQL relu par une personne, résultat validé sur TEST. Éviter `DROP` et `DELETE` sans sauvegarde vérifiée.
 - Ne pas mélanger migration, mise à jour de dépendances, interface et refonte dans le même changement.
 - Après la migration, contrôler les données critiques (`app_state`, `profiles`, accès aux sites, commandes).
 - Une migration SQL du dépôt peut avoir un numéro de version différent sur TEST et sur PROD (historiques distants différents). Le détail est dans `docs/BASELINE_SUPABASE_2026.md`.
