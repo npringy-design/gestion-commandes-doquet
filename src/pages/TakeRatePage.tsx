@@ -15,7 +15,7 @@ import {
   resolveTakeRateMonthCovers,
   setFrozenTakeRateMonth,
 } from '../utils/takeRateSnapshot';
-import { createTakeRateMonthSnapshotFromImport } from '../utils/takeRateSnapshotFromImport';
+import { createTakeRateMonthSnapshotFromImport, listTakeRateMonthsWithSalesToFreeze } from '../utils/takeRateSnapshotFromImport';
 import { computeTakeRateMargin, normalizeTakeRateKey as normalize } from '../utils/takeRateResultsModel';
 import { buildTakeRateImportRows, buildTakeRateSalesObject } from '../utils/takeRateSalesParser';
 import {
@@ -34,6 +34,12 @@ import {
   type TakeRateMappingStatus as RowStatus,
 } from '../utils/takeRateMappingModel';
 import TakeRateUnlinkedPanel from '../components/TakeRateUnlinkedPanel';
+import TakeRateMarginImportDialog from '../components/TakeRateMarginImportDialog';
+import {
+  applyTakeRateMarginImport,
+  buildTakeRateMarginImportPlan,
+  type TakeRateMarginImportPlan,
+} from '../utils/takeRateMarginImportPlan';
 import { buildTakeRateRowsFromMarginCatalog } from '../utils/takeRateMarginRowsModel';
 import {
   addTakeRateImportLinks,
@@ -133,6 +139,12 @@ const TakeRatePage: React.FC<TakeRatePageProps> = ({ setView, prepImportsByMonth
   const [activePopover, setActivePopover] = useState<{ rowId: string; mode: 'picker' | 'selected' } | null>(null);
   const [importSearchByRow, setImportSearchByRow] = useState<Record<string, string>>({});
   const [pendingImportsByRow, setPendingImportsByRow] = useState<Record<string, string[]>>({});
+  // Nouveau classeur de marge : rien n'est écrit tant que le récapitulatif n'est pas confirmé.
+  const [pendingMarginImport, setPendingMarginImport] = useState<{
+    catalog: MarginCatalogItem[];
+    fileName: string;
+    plan: TakeRateMarginImportPlan<TakeRateMappingRow>;
+  } | null>(null);
   const [importMessage, setImportMessage] = useState('');
   const [importMessageIsError, setImportMessageIsError] = useState(false);
   const showImportMessage = (message: string, isError = false) => {
@@ -425,6 +437,43 @@ const TakeRatePage: React.FC<TakeRatePageProps> = ({ setView, prepImportsByMonth
     if (fileInputRef.current) fileInputRef.current.value = '';
   };
 
+  const confirmMarginImport = () => {
+    const pending = pendingMarginImport;
+    if (!pending) return;
+    try {
+      // Tout est calculé avant la première écriture : en cas d'erreur, rien n'est modifié.
+      const applied = applyTakeRateMarginImport({
+        plan: pending.plan,
+        frozenMonths,
+        monthKeys: MONTHS_DISPLAY_CONFIG.map((month) => month.key),
+        prepImportsByMonth,
+        covers,
+        previousMarginCatalog: marginCatalog,
+        previousMarginFileName: marginFileName,
+      });
+      const generatedBase = applied.baseRows as TakeRateMappingRow[];
+      const sectionCount = new Set(pending.catalog.map((item) => item.section.trim()).filter(Boolean)).size;
+
+      if (applied.frozenNow.length > 0) {
+        const nextFrozen = applied.frozenMonths as unknown as Record<string, TakeRateMonthSnapshot>;
+        setFrozenMonths(nextFrozen);
+        persistFrozenMonths(nextFrozen);
+      }
+      setBaseRows(generatedBase);
+      baseRowsRef.current = generatedBase;
+      setMarginCatalog(pending.catalog);
+      setMarginFileName(pending.fileName);
+      setRows(generatedBase);
+      persistBaseRows(generatedBase);
+      persistMarginBase(pending.catalog, pending.fileName);
+      showImportMessage(`${pending.catalog.length} produits marge générés • ${sectionCount} sections détectées${applied.frozenNow.length > 0 ? ` • ${applied.frozenNow.length} mois figé${applied.frozenNow.length > 1 ? 's' : ''} avec l'ancienne carte` : ''}.`);
+    } catch (error) {
+      showImportMessage(toSafeImportErrorMessage(error, 'Import marge impossible : rien n’a été modifié.'), true);
+    } finally {
+      setPendingMarginImport(null);
+    }
+  };
+
   const handleImportMarginFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     if (!file) return;
@@ -439,17 +488,9 @@ const TakeRatePage: React.FC<TakeRatePageProps> = ({ setView, prepImportsByMonth
     try {
       await validateImportFile(file, 'margin-workbook');
       const catalog = await buildMarginCatalogInWorker(file, controller.signal);
-      const generatedBase = buildTakeRateRowsFromMarginCatalog(catalog, baseRowsRef.current);
-      const sectionCount = new Set(catalog.map((item) => item.section.trim()).filter(Boolean)).size;
-
-      setBaseRows(generatedBase);
-      baseRowsRef.current = generatedBase;
-      setMarginCatalog(catalog);
-      setMarginFileName(file.name);
-      setRows(generatedBase);
-      persistBaseRows(generatedBase);
-      persistMarginBase(catalog, file.name);
-      showImportMessage(`${catalog.length} produits marge générés • ${sectionCount} sections détectées.`);
+      // Lecture seule : le récapitulatif est calculé et affiché avant toute écriture.
+      const plan = buildTakeRateMarginImportPlan(catalog, baseRowsRef.current);
+      setPendingMarginImport({ catalog, fileName: file.name, plan });
     } catch (error) {
       if (importAbortControllerRef.current === controller) {
         showImportMessage(toSafeImportErrorMessage(
@@ -479,6 +520,16 @@ const TakeRatePage: React.FC<TakeRatePageProps> = ({ setView, prepImportsByMonth
   const availableImportRows = importRows;
   return (
     <div className="min-h-screen overflow-hidden bg-[linear-gradient(180deg,#FFF7EA_0%,#F8E6C7_54%,#E9C38B_100%)] text-[#2E1B12]">
+      {pendingMarginImport ? (
+        <TakeRateMarginImportDialog
+          fileName={pendingMarginImport.fileName}
+          summary={pendingMarginImport.plan.summary}
+          monthsToFreeze={listTakeRateMonthsWithSalesToFreeze(MONTHS_DISPLAY_CONFIG.map((month) => month.key), prepImportsByMonth, frozenMonths)
+            .map((key) => MONTHS_DISPLAY_CONFIG.find((month) => month.key === key)?.label.toLowerCase() ?? key)}
+          onConfirm={confirmMarginImport}
+          onCancel={() => setPendingMarginImport(null)}
+        />
+      ) : null}
       <div className="mx-auto flex h-screen max-w-[1920px] flex-col gap-3 p-2 sm:p-3">
       <aside className="hidden">
         <AppNavTile
