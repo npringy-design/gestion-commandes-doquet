@@ -287,7 +287,6 @@ const PrepSheetPage: React.FC<PrepSheetPageProps> = ({
         const toProduceUnits = childrenRows.reduce((sum, child) => sum + child.toProduce, 0);
 
         if (childrenRows.length === 1) {
-          const child = childrenRows[0];
           const stockKey = buildStockKey(selectedDate, category, `singlebase::${baseProduction.toLowerCase()}::${baseUnitType}`);
           const stock = Number(prepSheetStocks[stockKey] || 0);
           displayRows.push({

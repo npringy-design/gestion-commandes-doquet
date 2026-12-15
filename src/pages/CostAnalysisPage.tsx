@@ -5,7 +5,7 @@
 // Extraite de App.tsx
 // =============================================================
 
-import React, { Suspense, lazy, useCallback, useMemo } from 'react';
+import React, { Suspense, lazy, useMemo } from 'react';
 import { View, MONTH_KEY_TO_NAME } from '../constants';
 import { useAuth } from '../auth/AuthProvider';
 import { isReadOnlyAnalyse } from '../lib/permissions';

@@ -1,5 +1,5 @@
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import StatCard from './components/StatCard';
 import EcartsList from './components/EcartsList';
 import { FoodCostChart, ProductTrendChart } from './components/Charts';
@@ -30,7 +30,7 @@ import {
 const App: React.FC<{ csvByMonth?: Record<string, string>; coversByMonthFromParams?: Record<string, number | null>; costByMonthFromParams?: Record<string, number | null>; salesByMonthFromParams?: Record<string, number | null>; onBackHome?: () => void; onOpenParams?: () => void; readOnlyAnalyse?: boolean; }> = ({ csvByMonth, coversByMonthFromParams, costByMonthFromParams, salesByMonthFromParams, onBackHome, onOpenParams, readOnlyAnalyse = false }) => {
   const [selectedMonth, setSelectedMonth] = useState<PeriodKey>('Janvier');
   const [mobileTopTab, setMobileTopTab] = useState<'liquides' | 'solides'>('liquides');
-  const [mobileTerrainMode, setMobileTerrainMode] = useState(true);
+  const [mobileTerrainMode] = useState(true);
   const [isMobileFocusOpen, setIsMobileFocusOpen] = useState(false);
   const [isNarrowMobile, setIsNarrowMobile] = useState(false);
   const [ecartByMonth, setEcartByMonth] = useState<Record<MonthKey, EcartItem[]>>({});
@@ -189,30 +189,6 @@ const App: React.FC<{ csvByMonth?: Record<string, string>; coversByMonthFromPara
     upsertDailySheet(sheet);
     setDailySelectedIds([]);
     setDailyMode('page');
-  };
-
-  const addSelectedToFollowUp = () => {
-    if (!selectedProduct?.id) return;
-    const exists = followUps.some(f => f.period === currentPeriod && f.id === selectedProduct.id);
-    if (exists) {
-      setIsFollowUpOpen(true);
-      return;
-    }
-    const hit = withType.find(i => i.id === selectedProduct.id);
-    const now = new Date().toISOString();
-    const item: FollowUpItem = {
-      id: selectedProduct.id,
-      name: selectedProduct.name,
-      type: (hit?._type ?? 'SOLIDE'),
-      sector: hit?.sector,
-      supplier: hit?.supplier,
-      status: 'À faire',
-      notes: '',
-      createdAt: now,
-      period: currentPeriod,
-    };
-    setFollowUps(prev => [item, ...prev]);
-    setIsFollowUpOpen(true);
   };
 
   const addSelectedToDaily = () => {

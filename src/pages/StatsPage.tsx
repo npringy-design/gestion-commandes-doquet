@@ -4,7 +4,7 @@
 // Interface simplifiée, ergonomique et pratique
 // =============================================================
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { readFileAsCSV, extractPeriodFromCsv, extractPeriodFromFilename } from '../utils/csvHelpers';
 import { validateImportFile } from '../utils/importFileValidation';
 import { useToast } from '../components/Toast';
@@ -165,8 +165,6 @@ const StatsPage: React.FC<StatsPageProps> = ({
     saveUiState('statsSelectedMonth', selectedMonthKey);
   }, [selectedMonthKey]);
 
-  const editableColumns = useMemo<EditableField[]>(() => ['sales', 'cm', 'covers'], []);
-
   const resolveImportTargetMonth = (requestedMonth: string, target: 'inventory' | 'production') => {
     const lockMap = target === 'production' ? prepValidatedMonths : {}; // le figé Calcul vente ratio ne verrouille pas les imports Paramètres
     if (!lockMap[requestedMonth]) return requestedMonth;
@@ -282,12 +280,6 @@ const StatsPage: React.FC<StatsPageProps> = ({
       delete next[monthKey];
       return next;
     });
-  };
-
-  const getImportState = (monthKey: string) => {
-    const hasImport = !!detailedInventory[monthKey];
-    if (hasImport) return 'imported';
-    return 'empty';
   };
 
   const getValue = (monthKey: string, field: EditableField) => {

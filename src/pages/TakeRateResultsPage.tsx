@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { MONTHS_DISPLAY_CONFIG, MONTH_KEY_TO_NAME, View } from '../constants';
+import { MONTHS_DISPLAY_CONFIG, View } from '../constants';
 import AppNavTile from '../components/AppNavTile';
 import type { TakeRateMappingRow } from './TakeRatePage';
 import { isSupabaseConfigured } from '../lib/supabaseClient';

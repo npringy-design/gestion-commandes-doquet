@@ -8,7 +8,7 @@
 // =============================================================
 
 import React from 'react';
-import { View, SupplierId } from '../constants';
+import { SupplierId } from '../constants';
 import { getDeliveryDates, getForecastForWindow, getForecastLimonadeForWindow, getMinSelectableDeliveryDate } from '../utils/dateHelpers';
 import { calculateOrder, calculateTargetOrder, capitalizeFirstLetter, toNumber } from '../utils/calculations';
 import { ResetConfirmModal } from '../components/Modals';
@@ -58,7 +58,6 @@ const SupplierOrderPage: React.FC<SupplierOrderPageProps> = ({ state }) => {
     calculationMode, setCalculationMode,
     showResetConfirm, setShowResetConfirm,
     activeCalendarSupplier, setActiveCalendarSupplier,
-    calendarAnchorRectBySupplier, setCalendarAnchorRectBySupplier,
     deliveryDateBySupplier, setDeliveryDateBySupplier,
     nextDeliveryDateBySupplier, setNextDeliveryDateBySupplier,
     orderLineStates, updateOrderLineField,

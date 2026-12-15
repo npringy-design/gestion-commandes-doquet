@@ -136,7 +136,6 @@ setLoadError(msg);
   const usersCount = useMemo(() => users.length, [users]);
   const currentUserId = profile?.id ?? null;
   const currentUserRole = profile?.role ?? null;
-  const isSuperAdmin = currentUserRole === 'super_admin';
   const creatableRoles = getCreatableRoles(profile) as Role[];
   const isCreateOnlyUserManagement = currentUserRole === 'manager_plus';
   const isGlobalRole = (role?: string | null) => role === 'super_admin' || role === 'global_admin';

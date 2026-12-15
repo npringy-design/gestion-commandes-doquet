@@ -1,6 +1,6 @@
 import type { ProductWithHistory } from '../data';
 import type { SupplierConfig } from '../types';
-import type { DailyCoversState, LimonadeCoversState } from '../utils/dateHelpers';
+import type { DailyCoversState } from '../utils/dateHelpers';
 import {
   mergeAndNormalizeProducts,
   mergeSupplierConfigsWithDefaults,

@@ -73,15 +73,6 @@ interface TakeRateMonthSnapshot {
   frozenAt?: string;
 }
 
-const toNumber = (value: unknown): number | null => {
-  if (typeof value === 'number') return Number.isFinite(value) ? value : null;
-  if (typeof value !== 'string') return null;
-  const cleaned = value.replace(/\u00a0/g, ' ').replace(/€/g, '').replace(/%/g, '').replace(/\s/g, '').replace(',', '.');
-  if (!cleaned || cleaned === '-') return null;
-  const parsed = Number(cleaned);
-  return Number.isFinite(parsed) ? parsed : null;
-};
-
 const normalizeRow = (row: any): TakeRateMappingRow => ({
   id: String(row.id ?? `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`),
   label: String(row.label ?? ''),
@@ -342,11 +333,6 @@ const TakeRatePage: React.FC<TakeRatePageProps> = ({ setView, prepImportsByMonth
       persistBaseRows(next);
       return next;
     });
-  };
-
-  const addImportToRow = (rowId: string, importLabel: string) => {
-    updateRowsAndBase((prev) => addTakeRateImportLinks(prev, rowId, [importLabel]));
-    setActivePopover(null);
   };
 
   const togglePendingImport = (rowId: string, importLabel: string) => {
