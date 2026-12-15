@@ -62,6 +62,7 @@ import {
   getOrderTemplateSupplierOptions,
   buildTemplateRowsFromProducts,
   insertRestoredTemplateRows,
+  keepRemovedProductsInTemplate,
   linkTemplateRowsToExistingProducts,
   mergeTemplateProductChanges,
   synchronizeOrderTemplateProducts,
@@ -377,8 +378,10 @@ const OrderTemplatePage: React.FC<OrderTemplatePageProps> = ({
 
   // Applique l'enregistrement de la trame. Les reprises d'historique confirmées
   // sont appliquées avant la suppression de l'ancien produit.
-  const commitTemplateSave = useCallback((result: OrderTemplateSyncResult, transfers: HistoryTransfer[]) => {
+  const commitTemplateSave = useCallback((plannedResult: OrderTemplateSyncResult, transfers: HistoryTransfer[], keptProductIds: string[] = []) => {
     if (!selectedSupplierId) return;
+    // Produits gardés : ni supprimés, ni retirés de la trame (à leur place d'origine).
+    const result = keepRemovedProductsInTemplate(plannedResult, keptProductIds, products, selectedSupplierId);
 
     const transferredCreatedIds = new Set(transfers.map(transfer => transfer.createdId));
     setProducts(prev => mergeTemplateProductChanges({
@@ -413,7 +416,7 @@ const OrderTemplatePage: React.FC<OrderTemplatePageProps> = ({
       `✓ Trame enregistrée : ${result.creations.length} création(s), ${result.updates.length} mise(s) à jour, ${result.removals.length} suppression(s)${transferLabel}`,
       'success',
     );
-  }, [openNewRatioProducts, selectedSupplierId, setOrderTemplateRows, setOrderTemplatesBySupplier, setProducts, showToast, updateOrderLineField]);
+  }, [openNewRatioProducts, products, selectedSupplierId, setOrderTemplateRows, setOrderTemplatesBySupplier, setProducts, showToast, updateOrderLineField]);
 
   const handleCreateProducts = useCallback(() => {
     if (!canImport) return;
@@ -1260,10 +1263,10 @@ const OrderTemplatePage: React.FC<OrderTemplatePageProps> = ({
           existingProducts={products}
           analysis={savePlan.analysis}
           onCancel={() => setSavePlan(null)}
-          onConfirm={(transfers) => {
+          onConfirm={(transfers, keptProductIds) => {
             const plan = savePlan;
             setSavePlan(null);
-            commitTemplateSave(plan.result, transfers);
+            commitTemplateSave(plan.result, transfers, keptProductIds);
           }}
         />
       )}

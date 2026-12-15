@@ -76,6 +76,29 @@ export const insertRestoredTemplateRows = (
   return [...result, ...unplaced];
 };
 
+// Produits que l'utilisateur garde au lieu de les supprimer à l'enregistrement : ils quittent la liste
+// des suppressions et leurs lignes reviennent dans la trame, à leur place d'origine.
+export const keepRemovedProductsInTemplate = (
+  result: OrderTemplateSyncResult,
+  keptProductIds: string[],
+  products: ProductWithHistory[],
+  supplierId: string,
+): OrderTemplateSyncResult => {
+  const kept = new Set(keptProductIds);
+  const keptProducts = result.removals.filter(product => kept.has(product.id));
+  if (keptProducts.length === 0) return result;
+  return {
+    ...result,
+    removals: result.removals.filter(product => !kept.has(product.id)),
+    linkedRows: insertRestoredTemplateRows(
+      result.linkedRows,
+      buildTemplateRowsFromProducts(keptProducts, supplierId),
+      products,
+      supplierId,
+    ),
+  };
+};
+
 // Lignes à afficher pour un fournisseur : sa trame enregistrée, sinon une trame
 // reconstruite depuis ses produits. Jamais le tableau de travail en cours, qui
 // peut appartenir à un autre fournisseur après un changement d'onglet ailleurs.

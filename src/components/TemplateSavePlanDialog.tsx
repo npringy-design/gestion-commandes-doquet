@@ -7,7 +7,8 @@ interface TemplateSavePlanDialogProps {
   creations: ProductWithHistory[];
   existingProducts: ProductWithHistory[];
   analysis: TemplateChangeAnalysis;
-  onConfirm: (transfers: HistoryTransfer[]) => void;
+  // keptProductIds : produits absents de la trame que l'utilisateur garde et remet dans la trame.
+  onConfirm: (transfers: HistoryTransfer[], keptProductIds: string[]) => void;
   onCancel: () => void;
 }
 
@@ -31,6 +32,8 @@ const TemplateSavePlanDialog: React.FC<TemplateSavePlanDialogProps> = ({
   onCancel,
 }) => {
   const [reused, setReused] = useState<Set<string>>(() => new Set());
+  // Une suppression demande toujours un clic : par défaut, le produit est gardé et remis dans la trame.
+  const [deletedIds, setDeletedIds] = useState<Set<string>>(() => new Set());
 
   const creationsById = new Map<string, ProductWithHistory>(creations.map(product => [product.id, product] as const));
   const existingById = new Map<string, ProductWithHistory>(existingProducts.map(product => [product.id, product] as const));
@@ -46,13 +49,26 @@ const TemplateSavePlanDialog: React.FC<TemplateSavePlanDialogProps> = ({
     });
   };
 
+  const setDeletion = (removedId: string, remove: boolean) => {
+    setDeletedIds(prev => {
+      const next = new Set(prev);
+      if (remove) next.add(removedId);
+      else next.delete(removedId);
+      return next;
+    });
+  };
+
   const confirm = () => onConfirm(
     analysis.proposals
       .filter(proposal => reused.has(proposal.removedId))
       .map(proposal => ({ removedId: proposal.removedId, createdId: proposal.createdId })),
+    removals
+      .filter(removed => !reused.has(removed.id) && !deletedIds.has(removed.id))
+      .map(removed => removed.id),
   );
 
-  const deletedCount = removals.length - reused.size;
+  const decidableRemovals = removals.filter(removed => !reused.has(removed.id));
+  const deletedCount = decidableRemovals.filter(removed => deletedIds.has(removed.id)).length;
 
   return (
     <div className="fixed inset-0 z-[10000] flex items-center justify-center bg-[#2F1D14]/55 p-4" role="dialog" aria-modal="true" aria-label="Confirmer l'enregistrement de la trame">
@@ -114,20 +130,31 @@ const TemplateSavePlanDialog: React.FC<TemplateSavePlanDialogProps> = ({
             </section>
           )}
 
-          {removals.length > 0 && (
+          {decidableRemovals.length > 0 && (
             <section>
               <h3 className="mb-2 text-[10px] font-black uppercase tracking-[0.16em] text-[#A85F2A]">
-                Produits supprimés définitivement ({deletedCount})
+                Produits absents de la nouvelle trame ({decidableRemovals.length}), à supprimer : {deletedCount}
               </h3>
               <p className="mb-1.5 text-[11px] font-semibold text-[#6A432D]">
-                Absents de la nouvelle trame, ils sont supprimés du catalogue avec leur historique.
+                Par défaut, ils sont gardés avec leur historique et remis dans la trame. Une suppression est définitive : elle demande votre clic.
               </p>
-              <ul className="list-inside list-disc text-[12px] font-bold text-[#2F1D14]">
-                {remainingRemovals.map(removed => <li key={removed.id}>{removed.name}</li>)}
-                {analysis.proposals
-                  .filter(proposal => !reused.has(proposal.removedId))
-                  .map(proposal => removals.find(product => product.id === proposal.removedId))
-                  .flatMap(removed => (removed ? [<li key={removed.id}>{removed.name}</li>] : []))}
+              <ul className="space-y-2">
+                {decidableRemovals.map(removed => {
+                  const willDelete = deletedIds.has(removed.id);
+                  return (
+                    <li key={removed.id} className="rounded-2xl border border-[#E2C39B] bg-[#FFFDF8] p-3">
+                      <p className="text-sm font-black text-[#2F1D14]">{removed.name}</p>
+                      <div className="mt-2 flex flex-wrap gap-2">
+                        <button type="button" onClick={() => setDeletion(removed.id, false)} className={choiceClass(!willDelete)}>
+                          Garder et remettre dans la trame
+                        </button>
+                        <button type="button" onClick={() => setDeletion(removed.id, true)} className={choiceClass(willDelete)}>
+                          Supprimer définitivement
+                        </button>
+                      </div>
+                    </li>
+                  );
+                })}
               </ul>
             </section>
           )}
