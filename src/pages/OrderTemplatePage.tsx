@@ -74,6 +74,8 @@ import {
 } from '../utils/templateHistoryTransfer';
 import TemplateSavePlanDialog from '../components/TemplateSavePlanDialog';
 import TemplateChoiceDialog from '../components/TemplateChoiceDialog';
+import AutoGrowTextarea from '../components/orderTemplate/AutoGrowTextarea';
+import { matchesSearch } from '../utils/orderTemplateSearch';
 import { resolveImportTarget, collectStoredRoleSets } from '../utils/orderTemplateImportTarget';
 import { recognizeTemplateSupplier, type SupplierScore } from '../utils/orderTemplateSupplierRecognition';
 import type { ImportedTemplateLine } from '../utils/orderTemplateProductMatching';
@@ -146,6 +148,10 @@ interface ImportTargetPrompt {
   supplierId?: string;
   ranking: SupplierScore[];
   alert?: { chosenSupplierId: string; recognizedSupplierId: string };
+  // « Ce n'est pas lui » a été cliqué : on demande le fournisseur sans dire qu'on ne le reconnaît pas.
+  userRejected?: boolean;
+  // Liste complète des fournisseurs, affichée seulement derrière « Choisir un autre fournisseur ».
+  showAllSuppliers?: boolean;
 }
 
 const TEMPLATE_STATE_LABELS: Record<TemplateSupplierState, string> = {
@@ -627,6 +633,7 @@ const OrderTemplatePage: React.FC<OrderTemplatePageProps> = ({
       supplierId: decision.kind === 'recognized' ? decision.supplierId : undefined,
       ranking: decision.kind === 'recognized' || decision.kind === 'ask' ? decision.ranking : [],
       alert: undefined,
+      userRejected: true,
     });
   };
 
@@ -642,6 +649,12 @@ const OrderTemplatePage: React.FC<OrderTemplatePageProps> = ({
       return;
     }
     finishImport(targetPrompt, supplierId);
+  };
+
+  // « Choisir un autre PDF » : on abandonne celui-ci et on rouvre le choix du fichier.
+  const chooseAnotherPdf = () => {
+    cancelImport();
+    window.setTimeout(() => fileInputRef.current?.click(), 0);
   };
 
   const cancelImport = () => {
@@ -950,10 +963,7 @@ const OrderTemplatePage: React.FC<OrderTemplatePageProps> = ({
   };
 
   const toReviewCount = supplierStatuses.filter(status => status.state !== 'upToDate').length;
-  const normalizedSearch = searchText.trim().toLowerCase();
-  const visibleRows = normalizedSearch
-    ? orderTemplateRows.filter(row => row.article.toLowerCase().includes(normalizedSearch))
-    : orderTemplateRows;
+  const visibleRows = orderTemplateRows.filter(row => matchesSearch(row.article, searchText));
   const showImportPanels = !selectedSupplierId;
 
   const cardClass = 'mb-6 rounded-[24px] border border-[#D8AE77] bg-[#FFF7EA] p-6 shadow-[0_14px_30px_rgba(80,38,18,0.12)]';
@@ -1094,17 +1104,51 @@ const OrderTemplatePage: React.FC<OrderTemplatePageProps> = ({
                         <p className="font-black text-[#9B3F21]">
                           Ce PDF ressemble à « {supplierNameOf(targetPrompt.alert.recognizedSupplierId)} », pas à « {supplierNameOf(targetPrompt.alert.chosenSupplierId)} ».
                         </p>
-                        <p className="mt-1 text-[#6A432D]">Rien n’a été enregistré. Choisis un autre fournisseur ou annule.</p>
+                        <p className="mt-1 text-[#6A432D]">Rien n’a été enregistré.</p>
                       </>
                     ) : targetPrompt.mode === 'recognized' && targetPrompt.supplierId ? (
                       <p className="font-black">
                         Fournisseur reconnu : « {supplierNameOf(targetPrompt.supplierId)} » ({targetPrompt.lines.length} ligne(s) lue(s)).
                       </p>
+                    ) : targetPrompt.userRejected ? (
+                      <p className="font-black">Choisis le fournisseur :</p>
                     ) : (
                       <p className="font-black">Je ne reconnais pas le fournisseur de ce PDF. Choisis-le :</p>
                     )}
                     <div className="mt-3 flex flex-wrap gap-3">
-                      {targetPrompt.mode === 'recognized' && targetPrompt.supplierId && !targetPrompt.alert ? (
+                      {targetPrompt.alert ? (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => finishImport(targetPrompt, targetPrompt.alert!.recognizedSupplierId as SupplierId)}
+                            className={primaryButtonClass(true)}
+                          >
+                            Importer chez {supplierNameOf(targetPrompt.alert.recognizedSupplierId)}
+                          </button>
+                          <button type="button" onClick={chooseAnotherPdf} className={secondaryButtonClass}>
+                            Choisir un autre PDF
+                          </button>
+                          {!targetPrompt.showAllSuppliers && (
+                            <button
+                              type="button"
+                              onClick={() => setTargetPrompt({ ...targetPrompt, showAllSuppliers: true })}
+                              className={secondaryButtonClass}
+                            >
+                              Choisir un autre fournisseur
+                            </button>
+                          )}
+                          {targetPrompt.showAllSuppliers && supplierOptions.map(config => (
+                            <button
+                              key={`target-${config.id}`}
+                              type="button"
+                              onClick={() => chooseImportSupplier(config.id)}
+                              className={secondaryButtonClass}
+                            >
+                              {config.name}
+                            </button>
+                          ))}
+                        </>
+                      ) : targetPrompt.mode === 'recognized' && targetPrompt.supplierId ? (
                         <>
                           <button
                             type="button"
@@ -1285,7 +1329,13 @@ const OrderTemplatePage: React.FC<OrderTemplatePageProps> = ({
                   <p className="rounded-lg bg-white/60 p-4 text-sm text-[#9A806A]">Aucun produit ne correspond à la recherche.</p>
                 ) : (
                   <div className="overflow-x-auto">
-                    <table className="w-full text-left text-sm">
+                    <table className="w-full table-fixed text-left text-sm">
+                      <colgroup>
+                        <col className="w-1/2" />
+                        <col className="w-1/4" />
+                        <col className="w-1/4" />
+                        <col className="w-[120px]" />
+                      </colgroup>
                       <thead>
                         <tr className="border-b-2 border-[#E2C39B]">
                           <th className="pb-3 pr-4 font-black text-[#2F1D14]">Produit</th>
@@ -1301,12 +1351,11 @@ const OrderTemplatePage: React.FC<OrderTemplatePageProps> = ({
                             className={`border-b border-[#E8D8C8] ${flaggedRowIds.has(row.id) ? 'bg-amber-100' : ''}`}
                           >
                             <td className="py-2 pr-4">
-                              <textarea
+                              <AutoGrowTextarea
                                 value={row.article}
                                 onChange={(e) => updateRow(row.id, 'article', e.target.value)}
                                 disabled={!canImport}
-                                rows={Math.max(1, row.article.split('\n').length)}
-                                className="min-h-[42px] w-full resize-y rounded-lg border-2 border-[#E2C39B] bg-[#FFFDF8] px-3 py-2 font-semibold text-[#2F1D14] focus:border-[#B66A2C] focus:outline-none disabled:cursor-not-allowed"
+                                className="min-h-[42px] w-full rounded-lg border-2 border-[#E2C39B] bg-[#FFFDF8] px-3 py-2 font-semibold text-[#2F1D14] focus:border-[#B66A2C] focus:outline-none disabled:cursor-not-allowed"
                               />
                               {flaggedRowReasons[row.id] && (
                                 <p className="mt-1 text-xs font-semibold text-amber-800">

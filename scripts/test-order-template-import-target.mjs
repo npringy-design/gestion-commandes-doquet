@@ -13,6 +13,7 @@ const { modules, tempDir } = await loadOrderTemplateModules([
   'columnKeywords',
   'orderTemplateColumnRoles',
   'orderTemplateImportTarget',
+  'orderTemplateSearch',
 ]);
 try {
   const { resolveImportTarget, collectStoredRoleSets } = modules.orderTemplateImportTarget;
@@ -88,6 +89,23 @@ try {
     assert.match(page, /Tes fournisseurs/);
     assert.match(page, /à traiter, affichés en premier/);
     assert.match(page, /Tes corrections s’enregistrent toutes seules\./);
+  }
+
+  // 8. Recherche sans accents ni majuscules ; nom de produit lisible en entier ; alerte et refus.
+  {
+    const { matchesSearch } = modules.orderTemplateSearch;
+    assert.equal(matchesSearch('Crème fraîche épaisse 30%', 'creme'), true);
+    assert.equal(matchesSearch('Crème fraîche', 'CRÈME   FRAICHE'), true);
+    assert.equal(matchesSearch('Crème fraîche', 'beurre'), false);
+    assert.equal(matchesSearch('Crème fraîche', '  '), true);
+    const page = readFileSync(join(process.cwd(), 'src', 'pages', 'OrderTemplatePage.tsx'), 'utf8');
+    const grow = readFileSync(join(process.cwd(), 'src', 'components', 'orderTemplate', 'AutoGrowTextarea.tsx'), 'utf8');
+    assert.match(grow, /overflow-hidden/);
+    assert.match(grow, /scrollHeight/);
+    assert.match(page, /<col className="w-1\/2" \/>/, 'Colonne Produit : la moitié du tableau');
+    assert.match(page, /Choisir un autre PDF/);
+    assert.match(page, /Choisir un autre fournisseur/);
+    assert.match(page, /Choisis le fournisseur :/);
   }
 
   console.log('Import de la trame : fournisseur reconnu, choisi ou bloqué, transmis explicitement : OK');
