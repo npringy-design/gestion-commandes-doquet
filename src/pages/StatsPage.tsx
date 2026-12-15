@@ -503,7 +503,7 @@ const StatsPage: React.FC<StatsPageProps> = ({
                 className="rounded-xl border-2 border-amber-200 bg-amber-50 px-4 py-3 text-left text-sm font-bold text-amber-900 shadow-sm"
               >
                 <span className="block text-[10px] font-black uppercase tracking-wide text-amber-500">Page active</span>
-                ParamÃ¨tres
+                Paramètres
               </button>
 
               <AppNavTile
