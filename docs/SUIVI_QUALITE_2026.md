@@ -389,16 +389,16 @@ Nettoyage du code, des données et de la documentation. Ne modifie ni la feuille
 - [x] Lot 2 : fins de ligne (`.gitattributes`, LF pour le texte, binaires exclus ; l'index était déjà en LF, 245 fichiers de la copie de travail normalisés) ;
 - [x] Lot 3 : code mort, catégorie A seulement, en commits thématiques (`npm run verify` vert avant chacun) : 3 fichiers jamais importés (`InactivityTimeout.tsx`, `CostSettingsModal.tsx`, une image), composants et données de démonstration inutilisés du coût matière, 8 constantes ou fonctions exportées jamais utilisées, 4 fonctions orphelines de Calcul production, imports et variables locales jamais lus, le style `animate-marquee` ;
 - [ ] Lot 3, catégorie B (doute) : à décider par Nicolas, rien n'est supprimé (liste ci-dessous) ;
-- [ ] Lot 4 : défauts relevés aux tests (ligne remise dans la trame, écriture sans action à l'ouverture d'une trame, fourchettes de poids, « A boîte » avec son test) ;
+- [~] Lot 4 : défauts relevés aux tests. Fait : perte de saisie du stock en colisage, taux de prise (confirmation de suppression, message, doublon retiré), texte « ParamÃ¨tres » et contrôle d'encodage, « A boîte ». Reste : ligne remise dans la trame (C1), écriture sans action à l'ouverture d'une trame (C2), fourchettes de poids « env. 250/350g » (C3) ;
 - [ ] Lots suivants : doublons de logique et seuil 0,45, découpage des gros fichiers, migrations, nettoyage des données TEST puis PROD (après export manuel et validation explicite).
 
 ### Lot 3 : éléments en catégorie B (non supprimés)
 
 - `spreadsheetExportSecurity.ts`, son test et sa commande npm : utilisés seulement par le test. Garde-fou préventif voulu (voir `docs/SECURITE_IMPORTS_UTILISATEURS.md`). Recommandation : garder.
 - `createUndoEntry`, `restoreProductFromUndo` (`ratioReviewGestures.ts`) : utilisés seulement par `test-ratio-gestures` ; la page utilise les versions « lot ». À traiter au lot 4 : faire tester les fonctions réellement utilisées avant de retirer les anciennes. `clearRatioLink` (`ratioImportMatching.ts`) et `loadKeysFromSupabase` : utilisés seulement par un test ou un script de contrôle.
-- `upsertOrderLineStateDebounced` et `flushAllPendingSaves` (`supabase.ts`) : jamais appelés, alors que le commentaire dit que le second est appelé à la fermeture de l'onglet (c'est `flushReliablePendingSaves` qui le fait). Chemin de sauvegarde : à revoir avec le lot fiabilité avant tout retrait.
+- ~~`upsertOrderLineStateDebounced` et `flushAllPendingSaves`~~ : retirés au lot 4 (doublons de la file de sauvegarde fiable, jamais appelés).
 - `ROLE_RANK`, `isAdminRole` (`api/_lib/permissions.ts`), `ROLE_LEVEL` (`src/lib/permissions.ts`), `hasPasswordSetupFlow` (`passwordSetupFlow.ts`) : jamais utilisés, mais code de droits et de connexion. Recommandation : retirer lors d'une revue des rôles.
-- Taux de prise : `toggleFreezeSelectedMonth` n'est appelé par aucun bouton (plus aucun moyen de figer ou défiger un mois du taux de prise depuis l'écran) et `importMessage` n'est jamais affiché (le message « Base marge supprimée » est perdu). Possibles défauts plutôt que code mort : à voir avec le lot 4.
+- ~~Taux de prise : `toggleFreezeSelectedMonth` et `importMessage`~~ : traités au lot 4 (doublon du bandeau « Figer les mois » retiré ; message désormais affiché).
 - Calcul production : un bloc de barre latérale `hidden` (jamais visible) et la lecture de `prepValidatedMonths` (ancien « Figer les mois ») restent en attente de la décision sur cet ancien système.
 - Lecture d'anciens formats, à garder : bloc `products`, `validatedMonths`, `ratioValidatedMonthsBySupplier`, `ratioProductUnfrozenMonths`, `takeRateFrozenMonths`, `ratioSnapshots`, figé hérité (`test-ratio-legacy-frozen`).
 - IA : plus aucun code IA dans `src/`, `api/` ni `package.json` (seuls l'historique, la documentation et la fonction Supabase `suggest-ratio-links` côté Supabase, non touchée). `VITE_AI_TEST_USER_ID` n'est pas dans le dépôt.
@@ -406,3 +406,17 @@ Nettoyage du code, des données et de la documentation. Ne modifie ni la feuille
 - `metadata.json` (racine) : référencé nulle part, probable reste d'un outil de génération. Recommandation : supprimer après confirmation.
 - Environ 90 exports utilisés seulement dans leur propre fichier (surtout des types et constantes) : pas du code mort, non modifiés.
 - La variable `VITE_APP_ENV_LABEL` n'est plus lue par aucun code (sa seule lecture, `APP_ENV_LABEL`, était inutilisée et a été supprimée) : elle peut rester dans Vercel sans effet.
+
+## Chantier nettoyage de Cockpit : lot 4 (hors pourcentage)
+
+Un commit par sujet, `npm run verify` vert avant chacun, aucune migration, aucune écriture en base.
+
+- **Perte de saisie, commande fournisseur** (186cbdc) : les cases Col. et Pcs. du stock n'écrivaient qu'à la sortie de la case. Le brouillon est maintenant écrit 600 ms après la frappe, au masquage ou à la fermeture de la page (avec vidage immédiat de la file fiable, conservée en local en cas de coupure réseau) et au changement de case. Les autres cases de la ligne écrivaient déjà à chaque frappe. Une synchronisation reçue ne remplace pas la case en cours de frappe (le brouillon prime à l'affichage). Test `test-stock-draft`.
+- **Taux de prise** (21c5be6) : confirmation avant « Supprimer import marge », message « Base marge supprimée. » affiché, `toggleFreezeSelectedMonth` retiré (doublon du bandeau, une assertion de `test-take-rate-snapshots` qui ne couvrait que lui est retirée). Test `test-take-rate-margin-delete`.
+- **Texte** (a329130) : « ParamÃ¨tres » corrigé (Statistiques), seul texte mal encodé de `src`, `api` et `dashboard_cm` ; contrôle `test-text-encoding` ajouté.
+- **« A boîte »** (8bbc1e7) : le préfixe « a » seul est ignoré dans la comparaison des unités. Test `test-unit-name`.
+
+### Diagnostics (aucune modification)
+
+- **Tailwind chargé depuis un site externe** : `index.html` charge `cdn.tailwindcss.com` en script bloquant. Si ce site ne répond pas, la page attend puis s'affiche sans aucune mise en forme (la mise en page, les couleurs et les boutons reposent presque entièrement sur ses classes) ; l'application reste fonctionnelle mais illisible. La CDN n'est pas prévue pour la production par son éditeur et impose `unsafe-eval` dans la politique de sécurité. Recommandation (backlog, lot dédié car dépendance + risque visuel) : compiler Tailwind à la construction.
+- **« [auth] Déblocage forcé du chargement »** : dans `AuthProvider.tsx`, le minuteur de sécurité (12 s + 1 s) n'est annulé qu'au démontage et non quand le chargement se termine. Il se déclenche donc à chaque chargement complet, même réussi ; le message est trompeur mais sans effet visible. Recommandation : annuler le minuteur dès que session et profil sont chargés.

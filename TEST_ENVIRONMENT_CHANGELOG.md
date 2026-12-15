@@ -302,3 +302,5 @@ Ne jamais mettre la `SUPABASE_SERVICE_ROLE_KEY` dans une variable commencant par
 - Lot 1 du nettoyage (documentation, aucun code ni base modifiés) : commit 84fb5dd. Index `docs/README.md`, 28 documents historiques déplacés dans `docs/archives/` (aucune suppression), nouvelles pages `ARCHITECTURE`, `REGLES_RATIO`, `PROCEDURE_TEST_PUIS_PROD`, `SAUVEGARDE`, README principal réécrit, branche de test corrigée dans `DEPLOIEMENT.md`, variable GEMINI_API_KEY retirée de `STAGING_SETUP.md`. `npm run verify` vert. Rien promu sur `main`. Constats en lecture seule avant le lot 3 : voir le compte rendu du 2026-12-15.
 
 - Lot 3 du nettoyage (code mort, catégorie A seulement ; aucune migration, aucune donnée) : commits cda82a8, 6aeb490, b5c8868, d5b315c, 39c8024, 25f581d, 21565c8 sur `codex-setup-staging-workflow`. `npm run verify` vert avant chaque commit. Liste B dans `docs/SUIVI_QUALITE_2026.md`. Rien promu sur `main`.
+
+- Lot 4 du nettoyage (partiel : saisie du stock en colisage 186cbdc, taux de prise 21c5be6, texte a329130, « A boîte » 8bbc1e7) ; `npm run verify` vert avant chaque commit ; détail et diagnostics dans `docs/SUIVI_QUALITE_2026.md`. Rien promu sur `main`.
