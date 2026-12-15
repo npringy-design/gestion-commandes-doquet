@@ -24,10 +24,16 @@ import { useAuth } from '../auth/AuthProvider';
 import { isCommandeRole } from '../lib/permissions';
 import { flushReliablePendingSaves } from '../utils/reliableSaveQueue';
 import {
+  EMPTY_STOCK_DRAFTS,
   STOCK_DRAFT_DELAY_MS,
+  beginStockDraft,
+  changeStockDraft,
   collectStockDraftWrites,
+  endStockDraft,
+  hasStockDraft,
   stockDraftKey,
   type StockDraftField,
+  type StockDraftState,
 } from '../utils/stockDraftModel';
 
 type AppState = ReturnType<typeof useAppState>;
@@ -219,21 +225,39 @@ const SupplierOrderPage: React.FC<SupplierOrderPageProps> = ({ state }) => {
     }
   };
 
-  // ── Brouillon Col./Pcs. ──────────────────────────────────────────────
-  // Tant qu'un champ Col. (colisage) ou Pcs. est en cours de saisie, on
-  // affiche le texte brut tapé (pas la valeur recalculée depuis p.stock),
-  // et on ne réécrit p.stock qu'au blur/Entrée. Sinon, taper "65" avec un
-  // conditionnement de 5 réaffiche aussitôt "13/0" dès la première touche.
+  // ── Brouillon Col./Pcs. ─────────────────────────────────────────────
+  // À l'entrée dans une case, Col. et Pcs. du produit sont figées (voir stockDraftModel) : le total
+  // = Col. × conditionnement + Pcs. ne dépend que de ce brouillon, jamais du stock déjà enregistré.
+  // L'enregistrement pendant la frappe (600 ms), à la sortie, au masquage ou au rechargement donne
+  // donc toujours le même total. La conversion pièces vers colis ne s'affiche qu'à la sortie.
   type StockField = StockDraftField;
-  const [stockDrafts, setStockDrafts] = React.useState<Record<string, string>>({});
-  const stockDraftsRef = React.useRef<Record<string, string>>({});
+  const [stockDrafts, setStockDrafts] = React.useState<StockDraftState>(EMPTY_STOCK_DRAFTS);
+  const stockDraftsRef = React.useRef<StockDraftState>(EMPTY_STOCK_DRAFTS);
   const productsRef = React.useRef(products);
   productsRef.current = products;
   const updateProductValueRef = React.useRef(updateProductValue);
   updateProductValueRef.current = updateProductValue;
   const stockDraftTimer = React.useRef<number | null>(null);
+  // Stock écrit mais pas encore revenu dans `products` : une entrée dans une autre case du même produit
+  // (Tab) repart de cette valeur et non de l'ancien stock.
+  const writtenStockRef = React.useRef<Record<string, string>>({});
+  Object.keys(writtenStockRef.current).forEach(productId => {
+    const product = products.find(candidate => candidate.id === productId);
+    const shown = product === undefined || product.stock === undefined || product.stock === '' ? '' : String(product.stock);
+    if (!product || shown === writtenStockRef.current[productId]) delete writtenStockRef.current[productId];
+  });
+  const latestProductStock = (productId: string): { id: string; stock: number | '' | undefined; packaging: number | '' } | undefined => {
+    const product = productsRef.current.find(candidate => candidate.id === productId);
+    if (!product) return undefined;
+    const written = writtenStockRef.current[productId];
+    return {
+      id: productId,
+      packaging: product.packaging,
+      stock: written === undefined ? product.stock : (written === '' ? '' : Number(written)),
+    };
+  };
 
-  const setDrafts = (updater: (prev: Record<string, string>) => Record<string, string>) => {
+  const updateDrafts = (updater: (prev: StockDraftState) => StockDraftState) => {
     stockDraftsRef.current = updater(stockDraftsRef.current);
     setStockDrafts(stockDraftsRef.current);
   };
@@ -244,24 +268,24 @@ const SupplierOrderPage: React.FC<SupplierOrderPageProps> = ({ state }) => {
       window.clearTimeout(stockDraftTimer.current);
       stockDraftTimer.current = null;
     }
-    collectStockDraftWrites(stockDraftsRef.current, productsRef.current).forEach(({ productId, value }) => {
+    const latest = productsRef.current.map(product => latestProductStock(product.id) ?? product);
+    collectStockDraftWrites(stockDraftsRef.current, latest).forEach(({ productId, value }) => {
+      writtenStockRef.current[productId] = value;
       updateProductValueRef.current(productId, 'stock', value);
     });
   };
 
-  const startStockDraft = (
-    productId: string,
-    field: StockField,
-    stockVal: number | '' | undefined,
-    packagingVal: number | ''
-  ) => {
-    const split = getStockSplit(stockVal, packagingVal);
-    const initial = stockVal === '' ? '' : String(field === 'cases' ? split.stockCases : split.stockPieces);
-    setDrafts(prev => ({ ...prev, [stockDraftKey(productId, field)]: initial }));
+  const startStockDraft = (productId: string) => {
+    if (hasStockDraft(stockDraftsRef.current, productId)) return;
+    const product = latestProductStock(productId);
+    if (!product) return;
+    updateDrafts(prev => beginStockDraft(prev, product));
   };
 
-  const changeStockDraft = (productId: string, field: StockField, raw: string) => {
-    setDrafts(prev => ({ ...prev, [stockDraftKey(productId, field)]: raw }));
+  const changeStockField = (productId: string, field: StockField, raw: string) => {
+    updateDrafts(prev => changeStockDraft(hasStockDraft(prev, productId)
+      ? prev
+      : beginStockDraft(prev, latestProductStock(productId) ?? { id: productId }), productId, field, raw));
     if (stockDraftTimer.current !== null) window.clearTimeout(stockDraftTimer.current);
     stockDraftTimer.current = window.setTimeout(writePendingStockDrafts, STOCK_DRAFT_DELAY_MS);
   };
@@ -273,22 +297,18 @@ const SupplierOrderPage: React.FC<SupplierOrderPageProps> = ({ state }) => {
     packagingVal: number | ''
   ): string => {
     const key = stockDraftKey(productId, field);
-    if (key in stockDrafts) return stockDrafts[key];
-    if (stockVal === '') return '';
+    if (key in stockDrafts.values) return stockDrafts.values[key];
+    if (stockVal === '' || stockVal === undefined) return '';
     const split = getStockSplit(stockVal, packagingVal);
     return String(field === 'cases' ? split.stockCases : split.stockPieces);
   };
 
-  // Idempotent : Entrée puis blur naturel ne réécrivent rien la deuxième fois (brouillon déjà retiré).
-  const commitStockDraft = (productId: string, field: StockField) => {
-    const key = stockDraftKey(productId, field);
-    if (!(key in stockDraftsRef.current)) return;
+  // Sortie de la case (Entrée, Tab, clic ailleurs) : écrit le brouillon puis le retire ; la conversion
+  // s'affiche alors depuis le stock. Idempotent : Entrée puis blur ne réécrivent rien la deuxième fois.
+  const commitStockDraft = (productId: string) => {
+    if (!hasStockDraft(stockDraftsRef.current, productId)) return;
     writePendingStockDrafts();
-    setDrafts(prev => {
-      const next = { ...prev };
-      delete next[key];
-      return next;
-    });
+    updateDrafts(prev => endStockDraft(prev, productId));
   };
 
   // Page masquée ou fermée (onglet, veille du téléphone) : la saisie en cours part dans la file.
@@ -319,12 +339,12 @@ const SupplierOrderPage: React.FC<SupplierOrderPageProps> = ({ state }) => {
     <input
       type="number"
       value={getStockFieldDisplayValue(p.id, field, p.stock, p.packaging)}
-      onFocus={() => startStockDraft(p.id, field, p.stock, p.packaging)}
-      onChange={e => changeStockDraft(p.id, field, e.target.value)}
-      onBlur={() => commitStockDraft(p.id, field)}
+      onFocus={() => startStockDraft(p.id)}
+      onChange={e => changeStockField(p.id, field, e.target.value)}
+      onBlur={() => commitStockDraft(p.id)}
       tabIndex={tabIndexBase + rowIdx}
       onKeyDown={e => {
-        if (e.key === 'Enter') commitStockDraft(p.id, field);
+        if (e.key === 'Enter') commitStockDraft(p.id);
         handleEnterKey(e, tabIndexBase, rowIdx);
       }}
       enterKeyHint="next" inputMode="numeric"
