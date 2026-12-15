@@ -306,3 +306,5 @@ Ne jamais mettre la `SUPABASE_SERVICE_ROLE_KEY` dans une variable commencant par
 - Lot 4 du nettoyage (partiel : saisie du stock en colisage 186cbdc, taux de prise 21c5be6, texte a329130, « A boîte » 8bbc1e7) ; `npm run verify` vert avant chaque commit ; détail et diagnostics dans `docs/SUIVI_QUALITE_2026.md`. Rien promu sur `main`.
 
 - Lot 4 du nettoyage, suite : retouches (b455ac7, 3df7302), C1 a1246f5, C2 6d5a341, minuteur de connexion 5daef3b ; diagnostic C3 dans `docs/SUIVI_QUALITE_2026.md`. `npm run verify` vert avant chaque commit. Rien promu sur `main`.
+
+- Lot 4, dernieres retouches : C3 option 2 bf28392, trame garder/supprimer 85bb6df ; diagnostics (stock vide corrige, sourceCode, colonne A Cmd.) et preparation de la promotion dans `docs/SUIVI_QUALITE_2026.md`. `npm run verify` vert avant chaque commit. Rien promu sur `main`.
