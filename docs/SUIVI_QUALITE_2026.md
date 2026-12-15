@@ -439,9 +439,13 @@ Un commit par sujet, `npm run verify` vert avant chacun, aucune migration, aucun
 - **Trame, `sourceCode`** : en attente de décision (voir ci-dessous), rien de codé.
 - **Colonne « À Cmd. » à 1024 px** : diagnostic ci-dessous, rien de codé.
 
-### `sourceCode` perdu au retrait d'une ligne : diagnostic
+### `sourceCode` : décision, rien ajouté
 
-`sourceCode` n'existe que sur la ligne de trame (importée du PDF). Le produit ne le porte pas, et la ligne est retirée de la trame au retrait : le code n'est donc enregistré nulle part ensuite, et `buildTemplateRowsFromProducts` reconstruit la ligne sans lui. Solution proposée : ajouter un champ facultatif `sourceCode` au produit, renseigné à l'enregistrement de la trame (mise à jour et création), et repris lors de la remise dans la trame. Champ ajouté sans migration ; les produits existants le reçoivent au prochain enregistrement de leur trame (les lignes actuelles le portent encore). À valider avant de coder.
+Vérification des usages : `sourceCode` est écrit à l'import du PDF de la trame (code lu dans la colonne code) et conservé dans la ligne de trame, mais **aucun code ne le lit** : ni le réimport, ni le rapprochement (par identifiant, nom normalisé, puis alias), ni l'affichage, ni un export. Il ne sert donc à reconnaître aucun produit. Décision : aucun champ ajouté au produit ; sa perte au retrait d'une ligne est sans effet sur le fonctionnement. Il reste un indice disponible si un usage futur l'exige (il ne devrait jamais relier seul deux produits aux noms différents).
+
+### Colonne « À Cmd. » : corrigée
+
+Collée à droite, à côté de « Qté réelle » (largeur fixe de 88 px pour cette dernière). Vérifié dans le navigateur à 1024, 1280 et 1440 px (défilement forcé à 1400 px : « À Cmd. » reste visible, les colonnes du milieu défilent, les cellules du corps sont alignées avec les en-têtes) ; affichage téléphone inchangé (lignes réservées au téléphone, 5 colonnes égales) ; aucun calcul modifié (commit 880d7f6, test `test-order-cmd-column`). Le diagnostic initial est conservé ci-dessous.
 
 ### Colonne « À Cmd. » cachée à 1024 px : diagnostic
 
@@ -449,9 +453,36 @@ Le tableau a une largeur minimale de 840 à 920 px dans un conteneur à défilem
 
 ## Préparation de la promotion de la branche de test vers main (rien promu)
 
-- **Écart** : `main` est ancêtre de la branche (avance rapide possible), 27 commits, 84 fichiers (code : 32 fichiers, +337 / −710 ; reste : documentation, scripts de test, `.gitattributes`, `.gitignore`).
-- **Migrations Supabase** : aucune. **Données** : aucune écriture ni script de données. **Dépendances** : aucune (seuls des scripts de test ajoutés à `package.json`). **Configuration Vercel / `api/`** : inchangées.
-- **Changements visibles** : saisie du stock en colisage enregistrée pendant la frappe ; effacer la case stock la remet à vide ; taux de prise (confirmation de suppression de l'import marge, messages lisibles, « Paramètres » accentué) ; trame (ligne remise à sa place, ouvrir une trame n'écrit plus, choix « garder et remettre dans la trame » à l'enregistrement) ; poids lus après « pièce » pour les libellés en fourchette ; « A boîte » reconnu comme « boîte » ; plus de message « Déblocage forcé » à chaque chargement ; « Paramètres » de Statistiques corrigé. Invisible : retrait de 570 lignes de code mort (aucun comportement modifié).
-- **Risques** : 1) enregistrement différé du stock (délai 600 ms puis file fiable) : à revérifier en PROD sur une saisie réelle ; 2) la trame n'écrit plus à l'ouverture : une trame jamais enregistrée n'est plus créée automatiquement au premier affichage (elle se reconstruit depuis les produits) ; 3) les diviseurs proposés changent seulement pour les nouveaux rapprochements ; aucun diviseur saisi n'est modifié ; 4) lot de nettoyage large : revenir en arrière par retour Vercel si besoin.
-- **Sauvegarde avant promotion** : les données ne sont pas touchées par ce lot, mais la règle du projet s'applique : export CSV manuel de `app_state` et `order_line_states` de la PROD (dossier `sauvegardes-prod`, daté) avant la promotion (voir `docs/SAUVEGARDE.md`), puis contrôle d'absence d'écriture en PROD pendant environ 10 minutes.
-- **À valider avant promotion** : test des écrans ci-dessus sur TEST (déjà fait pour les lots 3 et 4), puis accord explicite de Nicolas.
+### Ce qui sépare main de la branche
+
+- `main` est à `237d977` (« promotion du lot fiabilité de la sauvegarde ») ; c'est un ancêtre de la branche : avance rapide possible. La branche a 30 commits d'avance, 0 de retard.
+- 86 fichiers : code 32 fichiers (+347 / −714), le reste en documentation, scripts de test, `.gitattributes`, `.gitignore`, `package.json` (scripts de test uniquement).
+- **Migrations Supabase : aucune. Données : aucune écriture ni script. Dépendances : aucune. `api/`, `vercel.json`, fonctions Supabase : inchangés.**
+- **Visible pour les utilisateurs** : saisie du stock en colisage enregistrée pendant la frappe ; effacer la case stock la remet à vide ; colonne « À Cmd. » toujours visible sur écran moyen ; taux de prise (confirmation avant « Supprimer import marge », messages lisibles, accents) ; trame (ligne remise à sa place, ouvrir une trame n'écrit plus, choix « garder et remettre dans la trame » ou « supprimer définitivement » à l'enregistrement) ; diviseur proposé pour un libellé en fourchette de poids (275 g annoncé après « pièce ») ; « A boîte » reconnu comme « boîte » ; « Paramètres » corrigé ; plus de message « Déblocage forcé » à chaque chargement.
+- **Invisible** : 570 lignes de code mort supprimées, fins de ligne, documentation, tests.
+- **Risques** : 1) enregistrement différé du stock (600 ms puis file fiable) ; 2) une trame jamais enregistrée n'est plus créée au premier affichage (reconstruite depuis les produits) ; 3) les diviseurs proposés ne changent que pour les nouveaux rapprochements, aucun diviseur saisi n'est modifié ; 4) lot de nettoyage large : retour arrière Vercel disponible en quelques secondes.
+
+### Marche à suivre : export CSV de la production (à faire avant de promouvoir)
+
+1. Ouvre le tableau de bord Supabase et choisis le projet de **production** (celui dont l'identifiant commence par `hzjstr`), pas celui de test (`alkzxz`). Le nom du projet est affiché en haut à gauche : vérifie-le deux fois.
+2. Dans le menu de gauche, clique sur « Table Editor », puis sur la table `app_state`.
+3. Clique sur le menu « Export » (ou les trois points) de la table et choisis « Export to CSV ». Le fichier se télécharge.
+4. Fais la même chose pour la table `order_line_states`.
+5. Renomme les deux fichiers avec la date du jour, par exemple `app_state_PROD_2026-12-15.csv` et `order_line_states_PROD_2026-12-15.csv`, puis range-les dans OneDrive, `Documents` puis `sauvegardes-prod` (hors du dépôt, ignoré par git).
+6. Contrôle : ouvre chaque fichier ; le nombre de lignes doit correspondre au nombre affiché dans la table du tableau de bord (hors ligne d'en-tête). Si un fichier est vide ou ne s'ouvre pas, recommence : ne promeus pas.
+7. Dis-moi « export fait » avec les deux nombres de lignes ; ils seront notés au changelog avec la promotion.
+
+### Retour arrière
+
+- **Commit actuel de `main`** : `237d97778e7678f3d86a9ded64f6331bca625127` (déploiement de production Vercel `dpl_6bf79iUQFDDMrGuRBdsFCM7WnW9U`, état prêt, projet `gestion-commandes-doquet`).
+- **Si l'appli se comporte mal après la promotion** : dans Vercel, projet `gestion-commandes-doquet`, onglet « Deployments », ouvre le déploiement `6bf79iUQFDDMrGuRBdsFCM7WnW9U` (ou le dernier marqué « Production » avant la promotion), puis « Promote to Production » (ou « Instant Rollback ») : le site précédent revient en quelques secondes, sans toucher aux données.
+- **Côté dépôt** : ne jamais forcer l'écriture sur `main` ; si besoin, un commit « revert » sur `main` après accord.
+- **Si un problème vient des données** (aucune écriture de données n'est prévue dans ce lot) : ne plus rien modifier en PROD et restaurer depuis l'export CSV ci-dessus, avec ton accord.
+
+### 5 contrôles à faire en PROD juste après la promotion
+
+1. **Chargement** : l'appli s'ouvre sans écran bloqué, et la console du navigateur ne montre plus « Déblocage forcé du chargement ».
+2. **Commande fournisseur** : tape un stock en colisage, laisse le curseur dans la case, recharge au bout de 2 secondes : la valeur est conservée ; efface Col. et Pcs. : la case redevient vide ; « À Cmd. » est visible à droite sans défiler.
+3. **Trame commande** : ouvre une trame et ressors sans rien modifier ; vérifie dans Supabase (`app_state`, colonne `updated_at` des clés de trame) qu'aucune date n'a changé.
+4. **Taux de prise** : ouvre la page et vérifie que le texte « Paramètres » est correct ; ne clique pas sur « Supprimer import marge » sauf si c'est voulu (une confirmation s'affiche).
+5. **Absence d'écriture inattendue** : pendant 10 minutes sans rien saisir, `updated_at` maximal de `app_state` et `order_line_states` ne doit pas avancer (comparer à la valeur relevée juste avant la promotion).
