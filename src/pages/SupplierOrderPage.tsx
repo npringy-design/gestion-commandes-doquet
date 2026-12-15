@@ -65,8 +65,11 @@ const SupplierIcon: React.FC<{ view: string }> = ({ view }) => {
   return <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 11-4 0 2 2 0 014 0z"/></svg>;
 };
 
-// Largeur de la colonne « Qté réelle » (collée à droite) ; « À Cmd. » se colle juste à sa gauche.
+// Largeur minimale de la colonne « Qté réelle » (collée à droite) ; « À Cmd. » se colle juste à sa gauche.
+// La largeur réellement affichée est mesurée (elle peut dépasser ce minimum) : aucun espace entre les deux.
 const REAL_ORDER_COLUMN_WIDTH = 88;
+// Léger recouvrement : jamais d'interstice, même avec une largeur à virgule.
+const REAL_ORDER_COLUMN_OVERLAP = 1;
 
 const SupplierOrderPage: React.FC<SupplierOrderPageProps> = ({ state }) => {
   const {
@@ -224,6 +227,23 @@ const SupplierOrderPage: React.FC<SupplierOrderPageProps> = ({ state }) => {
       next.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
     }
   };
+
+  // Largeur réelle de la colonne « Qté réelle » : « À Cmd. » se colle exactement à sa gauche.
+  const [realOrderWidth, setRealOrderWidth] = React.useState(REAL_ORDER_COLUMN_WIDTH);
+  const realOrderObserverRef = React.useRef<ResizeObserver | null>(null);
+  const setRealOrderHeader = React.useCallback((element: HTMLTableCellElement | null) => {
+    realOrderObserverRef.current?.disconnect();
+    realOrderObserverRef.current = null;
+    if (!element || typeof ResizeObserver === 'undefined') return;
+    const measure = () => {
+      const width = element.getBoundingClientRect().width;
+      if (width > 0) setRealOrderWidth(width);   // 0 = colonne masquée (téléphone) : on garde la dernière valeur
+    };
+    measure();
+    realOrderObserverRef.current = new ResizeObserver(measure);
+    realOrderObserverRef.current.observe(element);
+  }, []);
+  const cmdColumnRight = realOrderWidth - REAL_ORDER_COLUMN_OVERLAP;
 
   // ── Brouillon Col./Pcs. ─────────────────────────────────────────────
   // À l'entrée dans une case, Col. et Pcs. du produit sont figées (voir stockDraftModel) : le total
@@ -679,11 +699,11 @@ const SupplierOrderPage: React.FC<SupplierOrderPageProps> = ({ state }) => {
 
                 {/* « À Cmd. » collée à droite, juste à gauche de « Qté réelle » : toujours visible sans défiler */}
                 <th className="hidden lg:table-cell px-4 bg-slate-900 text-white font-black uppercase text-xs tracking-widest text-center whitespace-nowrap"
-                    style={{ position: 'sticky', right: REAL_ORDER_COLUMN_WIDTH, zIndex: 20, minWidth: '80px' }}>
+                    style={{ position: 'sticky', right: cmdColumnRight, zIndex: 20, minWidth: '80px' }}>
                   À Cmd.
                 </th>
 
-                <th className="hidden lg:table-cell p-2 bg-slate-700 text-white font-black uppercase text-[10px] tracking-widest text-center whitespace-nowrap"
+                <th ref={setRealOrderHeader} className="hidden lg:table-cell p-2 bg-slate-700 text-white font-black uppercase text-[10px] tracking-widest text-center whitespace-nowrap"
                     style={{ position: 'sticky', right: 0, zIndex: 20, width: REAL_ORDER_COLUMN_WIDTH, minWidth: REAL_ORDER_COLUMN_WIDTH }}>
                   Qté<br/>Réelle
                 </th>
@@ -862,7 +882,7 @@ const SupplierOrderPage: React.FC<SupplierOrderPageProps> = ({ state }) => {
 
                       {/* À Commander */}
                       <td className="p-2 text-center border-l-2 border-slate-200 bg-white"
-                          style={{ position: 'sticky', right: REAL_ORDER_COLUMN_WIDTH, zIndex: 10, minWidth: '80px' }}>
+                          style={{ position: 'sticky', right: cmdColumnRight, zIndex: 10, minWidth: '80px' }}>
                         <div className={`inline-flex items-center justify-center w-14 h-10 rounded-xl font-black text-lg shadow-sm transition-all
                           ${toOrder > 0
                             ? calculationMode === 'margin'
