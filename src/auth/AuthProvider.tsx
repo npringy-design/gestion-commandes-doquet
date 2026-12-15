@@ -183,11 +183,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const lastUserIdRef = useRef<string | null>(null);
   const profileRef = useRef<AppProfile | null>(null);
   const profileRequestIdRef = useRef(0);
+  // Minuteur de sécurité du chargement : annulé dès que la session et le profil sont chargés,
+  // il ne se déclenche que si le chargement bloque vraiment.
+  const releaseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const applyProfile = (next: AppProfile | null) => {
     profileRef.current = next;
     setProfile(next);
   };
+
+  useEffect(() => {
+    if (loadingSession || loadingProfile || releaseTimerRef.current === null) return;
+    clearTimeout(releaseTimerRef.current);
+    releaseTimerRef.current = null;
+  }, [loadingSession, loadingProfile]);
 
   useEffect(() => {
     if (!isSupabaseConfigured() || !supabase) {
@@ -200,11 +209,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     let mounted = true;
     const releaseTimer = setTimeout(() => {
+      releaseTimerRef.current = null;
       if (!mounted) return;
       console.warn('[auth] Déblocage forcé du chargement.');
       setLoadingSession(false);
       setLoadingProfile(false);
     }, AUTH_TIMEOUT_MS + 1000);
+    releaseTimerRef.current = releaseTimer;
 
     const loadProfile = async (userId: string | null) => {
       if (!mounted) return;
@@ -477,6 +488,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return () => {
       mounted = false;
       clearTimeout(releaseTimer);
+      releaseTimerRef.current = null;
       sub.subscription.unsubscribe();
       document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
