@@ -22,6 +22,10 @@ import {
 } from '../lib/permissions';
 import { hasLimonadeSupplier } from '../lib/limonade';
 import { SupplierConfig, ImportPeriod, ImportPeriodByMonth } from '../types';
+import { useTakeRateCloudPersistence } from '../hooks/useTakeRateCloudPersistence';
+import { loadTakeRateFrozenMonths } from '../utils/takeRateFrozenCloud';
+import { removeFrozenTakeRateMonth } from '../utils/takeRateSnapshot';
+import { reviewTakeRateProductionImport, type TakeRateProductionImportReview } from '../utils/takeRateProductionImportGuard';
 
 interface StatsPageProps {
   setView: (v: View) => void;
@@ -159,6 +163,17 @@ const StatsPage: React.FC<StatsPageProps> = ({
     period: ImportPeriod | null;
     periodMismatchWarning: string | null;
   } | null>(null);
+  // Import de caisse (Production) sur un mois déjà rempli, figé ou en écart avec le CA HT : rien n'est écrit avant « Oui ».
+  const [pendingProduction, setPendingProduction] = useState<{
+    content: string;
+    targetMonth: string;
+    period: ImportPeriod | null;
+    periodMismatchWarning: string | null;
+    review: TakeRateProductionImportReview;
+    monthFrozen: boolean;
+    frozenMonths: Record<string, unknown>;
+  } | null>(null);
+  const { persistFrozenMonths, registerCloudTimestamps } = useTakeRateCloudPersistence();
   const cellRefs = useRef<Record<CellKey, HTMLInputElement | null>>({});
 
   useEffect(() => {
@@ -203,6 +218,23 @@ const StatsPage: React.FC<StatsPageProps> = ({
     }
   };
 
+  const commitProductionImport = (
+    content: string,
+    targetMonth: string,
+    period: ImportPeriod | null,
+    periodMismatchWarning: string | null,
+  ) => {
+    setPrepImportsByMonth((prev) => ({ ...prev, [targetMonth]: content }));
+    if (period) {
+      setPrepImportPeriod((prev) => ({ ...prev, [targetMonth]: period }));
+    }
+    if (periodMismatchWarning) {
+      showToast(periodMismatchWarning, 'warning');
+    } else {
+      showToast(`✓ Production ${targetMonth.toUpperCase()} importée`, 'success');
+    }
+  };
+
   const handleFile = async (file: File) => {
     if (!modalState || !canImport) return;
 
@@ -234,14 +266,28 @@ const StatsPage: React.FC<StatsPageProps> = ({
           commitInventoryImport(content, targetMonth, period ?? null, periodMismatchWarning, false);
         }
       } else {
-        setPrepImportsByMonth((prev) => ({ ...prev, [targetMonth]: content }));
-        if (period) {
-          setPrepImportPeriod((prev) => ({ ...prev, [targetMonth]: period }));
-        }
-        if (periodMismatchWarning) {
-          showToast(periodMismatchWarning, 'warning');
+        // Les mois n'ont pas d'année : on vérifie le mois avant de remplacer ses ventes.
+        const frozenInfo = await loadTakeRateFrozenMonths().catch(() => null);
+        const monthFrozen = Boolean(frozenInfo?.frozenMonths?.[targetMonth]);
+        const review = reviewTakeRateProductionImport({
+          existingContent: prepImportsByMonth[targetMonth],
+          newContent: content,
+          salesHt: salesHtByMonth[targetMonth],
+          monthFrozen,
+        });
+        if (review.needsConfirmation) {
+          if (frozenInfo) registerCloudTimestamps(frozenInfo.updatedAtByKey);
+          setPendingProduction({
+            content,
+            targetMonth,
+            period: period ?? null,
+            periodMismatchWarning,
+            review,
+            monthFrozen,
+            frozenMonths: frozenInfo?.frozenMonths ?? {},
+          });
         } else {
-          showToast(`✓ Production ${targetMonth.toUpperCase()} importée`, 'success');
+          commitProductionImport(content, targetMonth, period ?? null, periodMismatchWarning);
         }
       }
       setModalState(null);
@@ -449,6 +495,60 @@ const StatsPage: React.FC<StatsPageProps> = ({
                   onClick={() => setPendingReplace(null)}
                 >
                   Non, garder l'inventaire actuel
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+      {pendingProduction && (() => {
+        const monthName = MONTHS_DISPLAY_CONFIG.find((m) => m.key === pendingProduction.targetMonth)?.label || pendingProduction.targetMonth;
+        const monthLabel = monthName.charAt(0).toUpperCase() + monthName.slice(1).toLowerCase();
+        const { review } = pendingProduction;
+        const money = (value: number) => `${new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 0 }).format(Math.round(value))} €`;
+        const describe = (totals: { sales: number; amountHt: number | null }) =>
+          `${new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 0 }).format(totals.sales)} ventes${totals.amountHt !== null ? ` · ${money(totals.amountHt)} HT` : ''}`;
+        return (
+          <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true" aria-labelledby="replace-production-title">
+            <div className="w-full max-w-md rounded-3xl border border-[#C89245]/60 bg-[#FFF7EA] p-6 shadow-2xl">
+              <h2 id="replace-production-title" className="text-xl font-black text-[#3A2116]">
+                {review.hasExistingSales ? `${monthLabel} contient déjà des ventes. Les remplacer ?` : `Importer ce fichier sur ${monthLabel} ?`}
+              </h2>
+              <ul className="mt-3 space-y-1 text-sm font-semibold text-[#6B4A32]">
+                {review.oldTotals ? <li>Fichier actuel : {describe(review.oldTotals)}</li> : null}
+                <li>Nouveau fichier : {describe(review.newTotals)}</li>
+              </ul>
+              {review.gapWarning ? (
+                <p role="alert" className="mt-3 rounded-xl border border-[#E5C27A] bg-[#FFF6DE] px-3 py-2 text-[12px] font-semibold text-[#7A5410]">
+                  Le nouveau fichier totalise {money(review.gapWarning.cashTotal)} HT, le CA HT saisi pour {monthLabel.toLowerCase()} est de {money(review.gapWarning.salesHt)} (écart {review.gapWarning.gapPercent > 0 ? '+' : ''}{review.gapWarning.gapPercent.toFixed(1).replace('.', ',')} %). Vérifiez que c'est bien le bon mois.
+                </p>
+              ) : null}
+              {pendingProduction.monthFrozen ? (
+                <p className="mt-3 text-[12px] font-semibold text-[#6B4A32]">
+                  Ce mois est figé dans le taux de prise : la confirmation le défige et il utilise alors la carte actuelle.
+                </p>
+              ) : null}
+              <div className="mt-5 flex flex-col gap-2 sm:flex-row">
+                <button
+                  type="button"
+                  className="min-h-[44px] flex-1 rounded-2xl bg-[#A85F2A] px-4 py-2 text-sm font-black text-white hover:bg-[#8F4E22]"
+                  onClick={() => {
+                    const pending = pendingProduction;
+                    setPendingProduction(null);
+                    if (pending.monthFrozen) {
+                      persistFrozenMonths(removeFrozenTakeRateMonth(pending.frozenMonths, pending.targetMonth));
+                    }
+                    commitProductionImport(pending.content, pending.targetMonth, pending.period, pending.periodMismatchWarning);
+                  }}
+                >
+                  {review.hasExistingSales ? 'Oui, remplacer' : 'Importer'}
+                </button>
+                <button
+                  type="button"
+                  className="min-h-[44px] flex-1 rounded-2xl border-2 border-[#C89245]/60 bg-white px-4 py-2 text-sm font-black text-[#3A2116] hover:bg-[#FFF1D6]"
+                  onClick={() => setPendingProduction(null)}
+                >
+                  Annuler
                 </button>
               </div>
             </div>
