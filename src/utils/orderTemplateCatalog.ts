@@ -46,6 +46,36 @@ export const buildTemplateRowsFromProducts = (
       || (Number(product.packaging || 0) > 1 ? `conditionnement x ${product.packaging}` : 'pièce'),
   }));
 
+// Remet des lignes dans la trame à leur place d'origine : chaque ligne suit, dans l'ordre du
+// catalogue du fournisseur, le produit qui la précède et qui figure déjà dans la trame ; sans
+// prédécesseur dans la trame, elle prend la tête de la trame. Les lignes déjà présentes ne bougent pas.
+export const insertRestoredTemplateRows = (
+  rows: OrderTemplateRow[],
+  restoredRows: OrderTemplateRow[],
+  products: ProductWithHistory[],
+  supplierId: string,
+): OrderTemplateRow[] => {
+  const catalogOrder = products
+    .filter(product => String(product.supplierId || '') === supplierId)
+    .map(product => product.id);
+  const restoredByProductId = new Map(
+    restoredRows.filter(row => row.productId).map(row => [row.productId as string, row]),
+  );
+  const result = [...rows];
+  const unplaced = restoredRows.filter(row => !row.productId || !catalogOrder.includes(row.productId));
+  catalogOrder.forEach((productId, index) => {
+    const restored = restoredByProductId.get(productId);
+    if (!restored || result.some(row => row.productId === productId)) return;
+    let insertAt = 0;
+    for (let previous = index - 1; previous >= 0; previous -= 1) {
+      const previousRowIndex = result.findIndex(row => row.productId === catalogOrder[previous]);
+      if (previousRowIndex >= 0) { insertAt = previousRowIndex + 1; break; }
+    }
+    result.splice(insertAt, 0, restored);
+  });
+  return [...result, ...unplaced];
+};
+
 // Lignes à afficher pour un fournisseur : sa trame enregistrée, sinon une trame
 // reconstruite depuis ses produits. Jamais le tableau de travail en cours, qui
 // peut appartenir à un autre fournisseur après un changement d'onglet ailleurs.

@@ -59,6 +59,7 @@ import {
   getLinkedTemplateProductUpdates,
   getOrderTemplateSupplierOptions,
   buildTemplateRowsFromProducts,
+  insertRestoredTemplateRows,
   linkTemplateRowsToExistingProducts,
   mergeTemplateProductChanges,
   synchronizeOrderTemplateProducts,
@@ -784,7 +785,7 @@ const OrderTemplatePage: React.FC<OrderTemplatePageProps> = ({
     if (!selectedSupplierId || catalogOnlyProducts.length === 0) return;
     userEditedTemplateRef.current = true;
     const restoredRows = buildTemplateRowsFromProducts(catalogOnlyProducts, selectedSupplierId);
-    setOrderTemplateRows((prev) => [...prev, ...restoredRows]);
+    setOrderTemplateRows((prev) => insertRestoredTemplateRows(prev, restoredRows, products, selectedSupplierId));
   };
 
   return (
