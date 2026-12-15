@@ -557,3 +557,179 @@ Contrôle sur les 58 liaisons enregistrées de Thillois PROD (copie en lecture s
 - Autres familles non reliées : accompagnements 7 533 ventes (frites 4 061), sauces 4 426, menus 1 205, plats enfant, desserts, glaces, parfums, sirops, plats signature : ces lignes n'existent pas dans les produits du classeur de marge (produits sans prix de revient), ce n'est pas un échec de rapprochement.
 - Plus vendus non reliés : Frites 4 061 ; Supp CHAUD 1 545 ; Sauce Poivre 725 ; Mayonnaise 725 ; Sauce Roquefort 570 ; Sauce Echalotes 516 ; Menu Enfant 505 ; Menu Coup De Coeur 464 ; Sauce Béarnaise 439 ; Sauce Steak Poivre 408 ; Bavette Aloyau 355 ; Haricots Verts 354 ; Sauce BBQ 339 ; Gratin Dauphinois 338 ; Pomme de terre au four 308 ; Bacon 301 ; Café Gourmand 299 ; Burger Montagnard 295 ; Crème Brûlée 283 ; Coca Cherry 275 ; Fuzetea Pêche 267 ; Coca Cola Sans Sucre 257 ; Haché Montagnard 254 ; Kids Cheeseburger 245 ; Onglet Irlandais 242. Liste complète des 381 : à produire sur demande (requête lecture seule).
 - Solution simple proposée (à valider, non codée) : (a) ignorer dans la comparaison les mots d'un produit qui ne figurent jamais dans la caisse (degré, « blonde », « blanc », appellation, producteur), en gardant marque + contenance pour les bières ; (b) pour les vins, relier « Verre X » / « Bouteille X » / « 25cl X » au vin dont le nom contient X, la contenance du produit (15 / 25 / 50 / 75 cl) désignant le verre, le pichet ou la bouteille ; (c) afficher à l'écran les ventes non reliées triées par quantité avec le produit probable proposé, sans réglage à saisir. Rien n'est écrit en base.
+
+## Taux de prise : marge de caisse, accents, rapprochement (lot du 15/12)
+
+Lot sur `codex-setup-staging-workflow` uniquement, rien sur `main`. Commits : `3ab87a8` (marge de caisse), `2c1b99f` (import et accents), `da19ae8` (rapprochement). Tests : `test-take-rate-cash-margin.mjs`, `test-import-keeps-accents.mjs`, `test-take-rate-link-rules.mjs` (règles 7 à 13).
+
+### 1. Marge à partir de la caisse
+- Colonnes vérifiées sur les 12 mois de Thillois PROD (lecture seule) : `NOMBRE` = `COMPTE_SEUL` + `COMPTE_MENU` partout (un écart de 1 en février), `MONTANT` à 0 pour toutes les lignes à `PRIX_PLU` 0.
+- `MONTANT` = CA HT du mois en janvier (114 955,51 contre 114 956), février (121 118,00 contre 121 118) et mars (105 170,76 contre 105 171).
+- Marge € HT = `MONTANT` − coût × ventes hors menu (`COMPTE_SEUL` des lignes à prix > 0 ; une ligne à 0 €, par exemple « Expresso » 363 ventes, est comptée dans un menu ou une formule). Les ventes en menu restent dans les ventes et le taux de prise, affichées « dont X en menu », sans marge.
+- Sans montant de caisse (mois figé, fichier sans colonnes de montant, libellé absent de la caisse) : calcul estimé conservé (prix TTC, TVA), affiché « estimée ». La saisie manuelle reste prioritaire ; coût absent = « À vérifier », exclu du total.
+- Décembre PROD, valeurs attendues retrouvées : Expresso 1 338,73 ; Mojito Original 271,33 ; Sex on the Beach 406,38 ; Vittel 1L 408,51.
+- Écart entre `MONTANT` du fichier et CA HT enregistré (`salesHtByMonth`), mois par mois : janvier, février, mars égaux ; avril −10,2 % ; mai −1,9 % ; juin +7,1 % ; juillet +2,8 % ; août −10,0 % ; septembre −0,9 % ; octobre +7,2 % ; novembre +30,8 % (117 928 contre 90 168) ; décembre +1,1 %. Le montant par couvert est de 23 à 28 € sur tous les mois sauf novembre (34,96 €) : le CA HT enregistré de novembre (26,7 € par couvert) est cohérent avec les couverts, le fichier de caisse de novembre est trop gros d'environ 31 %. Hypothèse : le fichier couvre plus que le mois (le fichier ne contient aucune colonne de période pour le vérifier) ; à contrôler à la source. L'écran signale maintenant tout écart de plus de 2 % entre le total de caisse et le CA HT du mois.
+
+### 2. Accents perdus
+- Dans `prepImportsByMonth` de Thillois PROD, aucune lettre accentuée et aucun caractère de remplacement sur les 12 mois : les lettres manquent dans le fichier de caisse lui-même. Notre import ne transforme pas le texte (lecture PapaParse puis réécriture, accents conservés : `test-import-keeps-accents.mjs`). Aucune correction d'import nécessaire ; à confirmer en ouvrant le fichier d'origine dans un éditeur de texte.
+- Le rapprochement en tient compte : les lettres accentuées d'un produit peuvent manquer dans la caisse (« Crème brûlée » = « Crme Brule »), un libellé de caisse coupé à 24 caractères est comparé sur son début (« Bouteille Bourgogne Blan »), féminin et pluriel proches (« blanc » / « blanche »).
+
+### 3. Rapprochement
+- Vins : « Verre X » = 15 cl, « Bouteille X » = 75 cl (famille Vin seulement), « 25cl X » et « 50cl X » portent leur contenance. Le libellé de caisse plus court que le produit se retrouve dans le produit avec la même contenance.
+- Contrôle par le prix : prix du classeur (TTC) / prix de caisse (HT) doit valoir environ 1,10 ou 1,20 (à 5 % près) ; sinon la liaison n'est jamais automatique.
+- Liaison automatique seulement pour une correspondance unique et sûre ; sinon proposition à confirmer (bouton « Relier »). Aucune liaison existante modifiée. Aucune liste de marques, de vins ou de producteurs dans le code (test).
+- Écran Taux de prise : panneau « propositions à confirmer » et « ventes non reliées » par quantité avec le produit probable ; les ventes à 0 € sont masquées par défaut.
+- Constat sur les données PROD : dans le classeur de marge, les lignes « Côtes-du-Rhône Belleruche 75 cl » (coût 1,16 / prix 7,50) et « 15 cl » (coût 5,80 / prix 34,50) semblent inversées ; à corriger dans le classeur (rien modifié).
+
+### 4. Contrôle avant / après (copie PROD, lecture seule ; décembre Thillois)
+
+```
+FAMILLE | produits | reliés AVANT (enregistré) | après ancien algo | après nouvel algo
+A partager | 7 | 2 | 2 | 2
+Apéritif | 15 | 8 | 8 | 8
+Bière | 18 | 1 | 1 | 3
+Burger | 15 | 4 | 6 | 5
+Bœuf | 13 | 2 | 2 | 2
+Cafèterie | 21 | 6 | 6 | 8
+Cocktail alcool | 12 | 5 | 5 | 5
+Cocktail sans alcool | 9 | 3 | 3 | 3
+Dessert | 20 | 6 | 7 | 11
+Digestif | 6 | 6 | 6 | 6
+Eau | 5 | 5 | 5 | 5
+Entrée | 5 | 0 | 0 | 1
+Poisson | 2 | 1 | 1 | 2
+Ribs et co | 5 | 2 | 2 | 2
+Salade | 2 | 2 | 2 | 2
+Soft | 22 | 5 | 5 | 5
+Tartines | 2 | 0 | 0 | 0
+Topping | 5 | 0 | 0 | 0
+Vin | 38 | 0 | 0 | 15
+TOTAL | 222 | 58 | 61 | 85
+```
+
+Marge de décembre :
+- MARGE DECEMBRE (liaisons enregistrées, ancien calcul estimé TTC/TVA): 36913.83 (58 produits reliés, 0 à vérifier exclus)
+- MARGE DECEMBRE (liaisons enregistrées, calcul de caisse): 27907.01 (0 à vérifier exclus)
+- MARGE DECEMBRE (liaisons enregistrées + nouvelles liaisons automatiques, caisse): 36472.04 (85 produits reliés, 0 à vérifier exclus)
+- MARGE DECEMBRE (idem, estimée sans caisse): 47294.86
+- Total MONTANT caisse décembre: 151943.03 ; CA HT enregistré: 150217
+
+Doublons et liaisons enregistrées à vérifier :
+    DOUBLONS: 3
+      « Sex on the Beach » est reliée à « Sex on the beach (18cl) » et « Thé »
+      « Vittel 1L » est reliée à « Vittel (50cl) » et « Vittel (1L) »
+      « San Pellegrino 1L » est reliée à « San pellegrino (50cl) » et « San pellegrino (1lL) »
+    LIAISONS ENREGISTREES A VERIFIER: 8
+      Sex on the beach (18cl) -> Sex on the Beach :: duplicate
+      Perrier (33cl) -> Perrier 1L :: capacity
+      Vittel (50cl) -> Vittel 1L :: capacity,duplicate
+      Vittel (1L) -> Vittel 1L :: duplicate
+      San pellegrino (50cl) -> San Pellegrino 1L :: capacity,duplicate
+      San pellegrino (1lL) -> San Pellegrino 1L :: duplicate
+      1664 (0.0°) -> 1664 25cl :: non-alcohol
+      Thé -> Sex on the Beach :: short-name,duplicate
+    
+
+Nouvelles liaisons automatiques (27) et propositions à confirmer (30), liste complète :
+```
+  1. Tartine de chèvre  =>  Tartine Chvre  [contains, score 210, prix match]
+  2. Burger chicken - Veggie  =>  Veggie Chicken Burger  [contains, score 235, prix match]
+  3. Pavé de saumon  =>  Pav de Saumon  [contains, score 210, prix match]
+  4. Crème brûlée  =>  Crme Brule  [contains, score 210, prix match]
+  5. Café douceur  =>  Caf Douceur  [contains, score 210, prix match]
+  6. Thé douceur  =>  Th Douceur  [contains, score 210, prix match]
+  7. Café gourmand  =>  Caf Gourmand  [contains, score 210, prix match]
+  8. Thé gourmand  =>  Th Gourmand  [contains, score 210, prix match]
+  9. Grimbergen blonde (6.7°) - 33 cl  =>  Grimbergen 33cl  [shortened, score 160, prix match]
+  10. Picon bière - 33 cl  =>  Picon Bire 33cl  [contains, score 235, prix match]
+  11. Café allongé  =>  Caf Allong  [contains, score 210, prix match]
+  12. Grand crème  =>  Grand Caf Crme  [contains, score 198, prix match]
+  13. BROUILLY AOP - Georges Duboeuf 75cl  =>  Bouteille Brouilly AOP  [shortened, score 164, prix match]
+  14. BOURGOGNE CÔTE CHALONNAISE AOP PINOT NOIR 75cl  =>  Bouteille Pinot Noir  [shortened, score 164, prix match]
+  15. LUSSAC-ST-EMILION AOP - Château Haut-Ségur 15cl  =>  Verre Lussac  [shortened, score 160, prix match]
+  16. LUSSAC-ST-EMILION AOP - Château Haut-Ségur 50cl  =>  50cl Lussac  [shortened, score 160, prix match]
+  17. LUSSAC-ST-EMILION AOP - Château Haut-Ségur 75cl  =>  Bouteille Lussac  [shortened, score 160, prix match]
+  18. HAUT-MÉDOC AOP « LES GRANGES » 75cl  =>  Bouteille Haut-Mdoc  [shortened, score 164, prix match]
+  19. MONBAZILLAC AOP - Château Vari 15cl  =>  Verre Monbazillac  [shortened, score 160, prix match]
+  20. MONBAZILLAC AOP - Château Vari 75cl  =>  Bouteille Monbazillac  [shortened, score 160, prix match]
+  21. CÔTES DE PROVENCE AOP - LES TEMPLIERS - Peyrassol 75cl  =>  Bouteille Provence  [shortened, score 160, prix match]
+  22. IGP Pays d'Oc Cabernet Sauvignon - (Rouge) 25cl  =>  25cl Cabernet  [shortened, score 160, prix match]
+  23. IGP Pays d'Oc Cabernet Sauvignon - (Rouge) 50cl  =>  50cl Cabernet  [shortened, score 160, prix match]
+  24. IGP Pays d'Oc Chardonnay - (Blanc) 25cl  =>  25cl Chardonnay  [shortened, score 160, prix match]
+  25. IGP Pays d'Oc Chardonnay - (Blanc) 50cl  =>  50cl Chardonnay  [shortened, score 160, prix match]
+  26. IGP du Gard Grenache & Syrah - (Rosé) 25cl  =>  25cl IGP du Gard  [shortened, score 164, prix match]
+  27. IGP du Gard Grenache & Syrah - (Rosé) 50cl  =>  50cl IGP du Gard  [shortened, score 164, prix match]
+
+PROPOSITIONS A CONFIRMER: 30
+  Burger l'original (price): Burger Original L [contains, 235, prix mismatch]
+  Mi-cuit au chocolat (price): Mi-Cuit Chocolat L [contains, 293, prix mismatch]
+  Diabolo fraise (20cl) (shared): Diabolo 20cl [shortened, 160, prix match]
+  Diabolo menthe (20cl) (shared): Diabolo 20cl [shortened, 160, prix match]
+  Diabolo grenadine (20cl) (shared): Diabolo 20cl [shortened, 160, prix match]
+  Diabolo framboise (20cl) (shared): Diabolo 20cl [shortened, 160, prix match]
+  Diabolo citron (20cl) (shared): Diabolo 20cl [shortened, 160, prix match]
+  Diabolo orgeat (20cl) (shared): Diabolo 20cl [shortened, 160, prix match]
+  Diabolo pêche (20cl) (shared): Diabolo 20cl [shortened, 160, prix match]
+  1664 blonde (5,5°) - 33 cl (shared): 1664 33cl [shortened, 160, prix match]
+  1664 blonde (5,5°) - 50 cl (price): 1664 50cl [shortened, 160, prix mismatch]
+  1664 blanc (5°) - 25cl (price): 1664 Blanche 25cl [shortened, 164, prix mismatch]
+  1664 blanc (5°) - 33cl (several): 1664 Blanche 33cl [shortened, 164, prix match] | 1664 33cl [shortened, 160, prix mismatch]
+  1664 blanc (5°) - 50cl (several): 1664 Blanche 50cl [shortened, 164, prix match] | 1664 50cl [shortened, 160, prix mismatch]
+  Grimbergen blonde (6.7°) - 25 cl (price): Grimbergen 25cl [shortened, 160, prix mismatch]
+  Grimbergen blonde (6.7°) - 50 cl (price): Grimbergen 50cl [shortened, 160, prix mismatch]
+  Monaco / panache - 25 cl (several): Monaco 25cl [shortened, 160, prix match] | Panache 25cl [shortened, 160, prix match]
+  Monaco / panache - 33 cl (several): Monaco 33cl [shortened, 160, prix match] | Panache 33cl [shortened, 160, prix match]
+  Monaco / panache - 50 cl (several): Monaco 50cl [shortened, 160, prix mismatch] | Panache 50cl [shortened, 160, prix mismatch]
+  Picon bière - 25 cl (price): Picon Bire 25cl [contains, 235, prix mismatch]
+  Picon bière - 50 cl (price): Picon Bire 50cl [contains, 235, prix mismatch]
+  Infusion (price): Th  Infusions [contains, 173, prix mismatch]
+  BROUILLY AOP - Georges Duboeuf 15cl (price): Verre Brouilly AOP [shortened, 164, prix mismatch]
+  CÔTES-DU-RHÔNE AOP « BELLERUCHE » – M. Chapoutier 75cl (price): Bouteille Rhne Belleruc [shortened, 164, prix mismatch]
+  CÔTES-DU-RHÔNE AOP « BELLERUCHE » – M. Chapoutier 15cl (price): Verre Rhne Belleruche [shortened, 164, prix mismatch]
+  IGP PAYS D'OC « LYS DE CASTELLUM » CHARDONNAY 15cl (price): Verre Castellum [shortened, 160, prix mismatch]
+  IGP CÔTES DE GASCOGNE – LES FUMÉES BLANCHES 15cl (price): Verre Gascogne [shortened, 160, prix mismatch]
+  IGP PAYS D'OC GRIS BLANC 15cl (price): Verre Gris Blanc [shortened, 164, prix mismatch]
+  IGP PAYS D'OC GRIS BLANC 75cl (price): Bouteille Gris Blanc [shortened, 164, prix mismatch]
+  CÔTES DE PROVENCE AOP - LES TEMPLIERS - Peyrassol 15cl (price): Verre Provence [shortened, 160, prix mismatch]
+
+VENTES NON RELIEES apres liaisons auto: 354 (dont 73 a 0 EUR masquees) ; payantes: 281, quantité 13627
+  505 | 4005 EUR | Menu Enfant
+  464 | 9135 EUR | Menu Coup De Coeur
+  355 | 5332 EUR | Bavette Aloyau
+  308 | 3 EUR | Pomme de terre au four
+  295 | 4675 EUR | Burger Montagnard
+  275 | 745 EUR | Coca Cherry
+  267 | 580 EUR | Fuzetea Pche
+  257 | 787 EUR | Coca Cola Sans Sucre
+  254 | 4823 EUR | Hach Montagnard
+  245 | 0 EUR | Kids Cheeseburger
+  242 | 5217 EUR | Onglet Irlandais
+  223 | 1763 EUR | Pomcake
+  221 | 4857 EUR | Fondue Steakhouse
+  210 | 0 EUR | Kids Nuggets x4
+  209 | 3948 EUR | Hach Original
+  208 | 614 EUR | Diabolo 20cl -> Diabolo fraise (20cl) ou Diabolo menthe (20cl) ou Diabolo grenadine (20cl) ou Diabolo framboise (20cl) ou Diabolo citron (20cl) ou Diabolo orgeat (20cl) ou Diabolo pêche (20cl)
+  195 | 0 EUR | Steak Marin Coeur
+  195 | 2 EUR | Supp Salade
+  187 | 11 EUR | Brochette de bonbons
+  186 | 2710 EUR | Burger Original
+  178 | 595 EUR | Exotique Rti
+  165 | 882 EUR | Mousse Chocolat
+  165 | 2607 EUR | Tartare
+  162 | 599 EUR | Ile Flottante
+  156 | 1224 EUR | Brioche
+  154 | 2202 EUR | Menu Djeuner
+  154 | 948 EUR | Mi-Cuit
+  150 | 1062 EUR | Grimbergen 50cl -> Grimbergen blonde (6.7°) - 50 cl
+  148 | 910 EUR | Coupe Martel
+  139 | 620 EUR | Grimbergen 25cl -> Grimbergen blonde (6.7°) - 25 cl
+  130 | 319 EUR | San Pellegrino 50cl
+  130 | 7 EUR | Sirop Grenadine
+  120 | 2982 EUR | Entrecte 300
+  119 | 374 EUR | Oeuf Poch
+  119 | 192 EUR | PM Ravioles Comt
+  110 | 830 EUR | Profiterole
+```
+
+### 5. Jeu d'essai TEST (Supabase TEST, Thillois, aucune écriture en PROD)
+`takeRateBaseRows` = copie exacte des 222 lignes du classeur de marge de Thillois PROD (libellés, familles, coûts, prix, 58 liaisons enregistrées dont les 8 douteuses et les 3 doublons) ; `prepImportsByMonth.dec` = copie de l'import de décembre (453 libellés, mêmes ventes et montants, colonnes utiles seulement : LIBELLE, PRIX_PLU, NOMBRE, COMPTE_SEUL, MONTANT, COMPTE_MENU ; somme de contrôle identique à la copie locale). Couverts et CA HT de décembre déjà identiques à PROD. Retour arrière : remettre `[]` et `{}` pour ces deux clés de Thillois TEST (valeurs d'origine avant les essais). À l'ouverture de l'écran Taux de prise sur TEST, le rapprochement automatique crée les nouvelles liaisons sur les lignes sans liaison (27 attendues).
