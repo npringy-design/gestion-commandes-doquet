@@ -113,6 +113,12 @@ try {
   assert.match(results, /à vérifier, exclue/);
   assert.match(mapping, /Prix TTC €/);
   assert.match(mapping, /computeTakeRateMargin\(row\)/);
+  // Mode expert : coût et prix à deux décimales (expresso 0,23 € et 2,20 €), totaux à l'euro.
+  assert.match(results, /label: 'CM HT', value: row\.costHt > 0 \? formatMoney\(row\.costHt\)/);
+  assert.match(results, /label: 'PV TTC', value: row\.sellPriceHt > 0 \? formatMoney\(row\.sellPriceHt\)/);
+  assert.match(results, /label: 'CA théo TTC', value: row\.caTheo > 0 \? formatCurrency\(row\.caTheo\)/);
+  assert.match(results, /value: formatCurrency\(totalMargin\)/);
+  assert.match(results, /minimumFractionDigits: 2, maximumFractionDigits: 2/);
   assert.doesNotMatch(results, /saveToSupabase|upsertOrderLineState/, 'la page de résultats n’écrit jamais en base');
 
   console.log('Taux de prise : marge HT (TVA 10 % / 20 %), alcools, à vérifier, saisie manuelle et écran protégés.');

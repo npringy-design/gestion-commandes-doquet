@@ -429,8 +429,8 @@ const TakeRateResultsPage: React.FC<TakeRateResultsPageProps> = ({ setView, prep
                       {expertMode ? (
                         <div className="flex gap-5 border-l border-[#E7C990] pl-5">
                           {[
-                            { label: 'CM HT', value: row.costHt > 0 ? formatCurrency(row.costHt) : '—' },
-                            { label: 'PV TTC', value: row.sellPriceHt > 0 ? formatCurrency(row.sellPriceHt) : '—' },
+                            { label: 'CM HT', value: row.costHt > 0 ? formatMoney(row.costHt) : '—' },
+                            { label: 'PV TTC', value: row.sellPriceHt > 0 ? formatMoney(row.sellPriceHt) : '—' },
                             { label: `Marge € HT (TVA ${Math.round(row.vatRate * 100)} %)`, value: row.needsReview ? '—' : formatMoney(row.marginEuro) },
                             { label: 'Marge %', value: row.needsReview ? '—' : formatPercent(row.marginPercent) },
                             { label: 'CA théo TTC', value: row.caTheo > 0 ? formatCurrency(row.caTheo) : '—' },
