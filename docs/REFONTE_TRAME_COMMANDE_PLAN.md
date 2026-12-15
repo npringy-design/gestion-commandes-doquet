@@ -1,0 +1,366 @@
+# Refonte de la page Trame commande : plan du lot 0
+
+Statut : plan proposé le 15/12/2026, **en attente de validation**. Aucun code n'est écrit. Le brief est dans
+[REFONTE_TRAME_COMMANDE_BRIEF.md](REFONTE_TRAME_COMMANDE_BRIEF.md).
+
+Les essais ci-dessous ont été faits en lecture seule sur les trames et produits de **TEST** (trois sites :
+`hippo_thillois`, `hippo_st_thibault`, `au_bureau_montevrain`), avec un script jetable hors du dépôt qui
+réutilise `cleanImportName`, `compareImportNames`, `getNameGrammage` et `parseAliases` de
+`src/utils/ratioImportNames.ts`. Le script n'est pas conservé : le lot 1 le remplace par du code testé.
+
+## 1. Ce qui existe aujourd'hui
+
+`src/pages/OrderTemplatePage.tsx` (1 277 lignes) fait tout : lecture du PDF, choix des colonnes, tableau
+modifiable, enregistrement automatique, « Créer les nouveaux produits », « Vider le tableau ».
+
+- Le fournisseur est celui de l'onglet ouvert (`ratioTab`). C'est la cause de l'ancien bug de trames
+  enregistrées sous le mauvais fournisseur (corrigé par `6bf697a`, données polluées jamais nettoyées en PROD
+  avant le 15/12/2026).
+- L'import remplace le tableau de travail ; les produits ne sont créés, mis à jour ou retirés qu'au clic sur
+  « Créer les nouveaux produits » (`synchronizeOrderTemplateProducts`, `analyzeTemplateChanges`,
+  `commitTemplateSave`, `TemplateSavePlanDialog`).
+- Le rapprochement actuel (`linkTemplateRowsToExistingProducts`) compare le nom de la ligne au nom du produit
+  et à ses alias, **seulement chez le fournisseur ouvert**.
+- Le rôle des colonnes mémorisé est rangé par fournisseur dans le navigateur
+  (`loadStoredColumnMapping(supplierId)`, stockage local, pas dans la base).
+- Commandes ne lit pas la trame. Vente ratio la lit (`RatiosPage.tsx:139`) pour le nom affiché et « hors trame ».
+
+## 2. Source des produits
+
+- Toute lecture et tout comptage utilisent la liste reconstruite par l'application (`products`, issue de
+  `reconstructGranularRatioProducts`) : ordre `ratioProductOrder`, ligne `ratioProduct:<id>` prioritaire,
+  sinon clé `products`, marqueurs de suppression respectés. Aucun nouveau code ne lit les clés `ratioProduct:`
+  seules, et la clé `products` n'est ni supprimée ni ignorée.
+- Chiffres PROD relus en lecture seule le 15/12/2026, avec cette méthode : Thillois 262 produits (242 avec clé
+  propre, 20 uniquement dans `products`), Montévrain 360 (347 + 13), Saint-Thibault 321 (317 + 4), donc 37 au
+  total. À Thillois : 46 produits `doquet` (C10) et 50 `vins`. Aucun identifiant de l'ordre n'est introuvable.
+- **Correctif de lecture : aucun n'est nécessaire.** Les lots 1 à 4 ne lisent que `products` (liste
+  reconstruite). Effet de bord connu et voulu : quand un de ces 37 produits est modifié par un enregistrement,
+  la persistance (`useAppStatePersistence.ts`, effet sur `products`) écrit sa ligne `ratioProduct:<id>`, donc il
+  prend sa propre clé ; quand il est retiré, elle écrit un marqueur `deleted: true`, qui l'empêche de revenir
+  depuis `products`.
+- **Donner leur propre clé aux 37 produits (non exécuté, opération à part, accord écrit requis).** Méthode
+  proposée :
+  1. export hors dépôt de la clé `products` et de `ratioProductOrder` des trois sites, avec md5 ;
+  2. essai à blanc (`select`) : liste des 37 identifiants et des clés `ratioProduct:<id>` à créer,
+     vérification qu'aucune n'existe déjà (ni valeur, ni marqueur) ;
+  3. par site, un seul `insert … on conflict do nothing` copiant chaque objet produit tel quel depuis
+     `products` (aucune transformation), gardé par le md5 de `products` et les identifiants attendus ;
+  4. contrôle : liste reconstruite identique avant et après (262, 360, 321 produits, même ordre), empreinte du
+     reste de `app_state` et de `order_line_states` inchangée ;
+  5. retour arrière : suppression de ces seules clés, gardée par leur md5.
+  La clé `products` n'est jamais réécrite. Cette copie est indépendante des lots 1 à 4 et peut se faire avant
+  ou après ; l'ordre conseillé est après le lot 4, une fois l'import validé.
+
+## 3. Règle de reconnaissance du fournisseur
+
+### 3.1 Ce que la règle compare
+
+Pour chaque fournisseur actif du site (configuration `supplierConfigs`, aucun nom en dur), on construit sa
+**connaissance** :
+
+- le nom et chaque alias (`searchName`, séparés par `||`) de ses produits de la liste reconstruite ;
+- les lignes de sa trame enregistrée (article, code source), **sauf** les lignes qui pointent vers un produit
+  d'un autre fournisseur ou vers un produit supprimé ou inconnu : ce sont justement les lignes polluées, elles
+  ne doivent jamais servir à reconnaître un fournisseur. Les lignes sans produit (importées, produits jamais
+  créés) comptent.
+
+### 3.2 Comparaison d'une ligne du PDF avec un fournisseur
+
+Quatre niveaux, du plus sûr au moins sûr :
+
+| Niveau | Condition |
+|---|---|
+| **Sûr** | même code source qu'une ligne de la trame, **ou** même texte après `cleanImportName` (casse, accents, ponctuation, espaces, `-p`, `(surg)`, codes d'opération) que le nom, un alias ou un article |
+| **Probable** | mêmes mots significatifs (ensemble égal, emballage et grammage exclus), **même contenance lue des deux côtés**, un seul candidat de ce niveau, et aucune autre ligne du PDF ne revendique le même produit |
+| **À confirmer** | mots du produit contenus dans ceux de la ligne (ou l'inverse) mais autre chose manque : contenance absente d'un côté, plusieurs candidats, mots en plus, produit revendiqué par deux lignes |
+| **Aucun** | rien de comparable, ou format différent |
+
+Garde-fous de format (le brief : « 25cl, 33cl, 1l, fût et bouteille sont des produits différents ») :
+
+- deux contenances lues des deux côtés et différentes (`getNameGrammage`, 33 cl ≠ 25 cl ≠ 100 cl) : jamais
+  rapprochés ;
+- « fût » présent d'un seul côté : jamais rapprochés ;
+- contenance lue d'un seul côté : plafonné à « à confirmer », jamais « probable » ;
+- deux lignes du PDF qui visent le même produit : les deux passent en « à confirmer ».
+
+Le niveau « probable » n'est pas utilisé pour déplacer un historique tout seul : il pré-remplit une proposition
+que l'utilisateur voit (écrans 2 et 2 bis).
+
+### 3.3 Décision
+
+Seules les lignes « sûr » et « probable » comptent. Pour chaque fournisseur : `couverture` = lignes reconnues
+÷ lignes du PDF.
+
+- **Reconnu** si le meilleur fournisseur a au moins **3 lignes** reconnues, une couverture d'au moins **60 %**,
+  et que le deuxième a au plus **la moitié** des lignes du premier.
+- Sinon **incertain** : on demande le fournisseur (liste classée avec les couvertures), sans en présélectionner.
+- « Ce n'est pas lui » retire ce fournisseur du résultat et affiche la liste.
+- **Alerte** (fournisseur choisi à la main, contenu d'un autre) : un autre fournisseur est reconnu selon la
+  règle ci-dessus **et** le fournisseur choisi couvre moins de **20 %** des lignes. Si aucun fournisseur n'est
+  reconnu, pas d'alerte (premier import d'un fournisseur). Rien n'est enregistré tant que l'utilisateur n'a pas
+  choisi entre : importer chez le bon fournisseur, choisir un autre PDF, ou changer le fournisseur de ces
+  produits.
+
+Les trois seuils (3 lignes, 60 %, moitié ; alerte 20 %) sont des constantes nommées, à valider. Les essais
+ci-dessous montrent un grand écart entre les cas francs (73 % à 100 %) et les cas faux (0 % à 3 %), et les
+cas dégradés tombent en « incertain » (52 %, 36 %), donc les seuils ne sont pas serrés.
+
+### 3.4 Essais sur TEST
+
+PDF simulé = les lignes (article et code) d'une trame réelle de TEST.
+
+| PDF essayé | Site comparé | Résultat |
+|---|---|---|
+| Trame C10 de Thillois (49 lignes) | Thillois | **Reconnu : C10**, 49 sûres (100 %) ; B.O.F 0 % |
+| Trame B.O.F de Thillois (25 lignes) | Thillois | **Reconnu : B.O.F**, 25 sûres (100 %) |
+| Les 8 premières lignes B.O.F | Thillois | **Reconnu : B.O.F**, 8 sûres (100 %) |
+| Même B.O.F, sans codes, en MAJUSCULES sans accents | Thillois | **Reconnu : B.O.F**, 25 sûres (100 %) |
+| Trame « domafrais » de Saint-Thibault (33 lignes, contenu B.O.F : « Beurre doux plaque 250 g », code 190004…) | Thillois | **Reconnu : B.O.F**, 24 lignes sûres par le code (73 %). C'est exactement le cas que l'écran d'alerte attrape : Saint-Thibault TEST range ce contenu sous l'identifiant `domafrais` (« Domafrais Viandes » dans la configuration des autres sites) |
+| Trame Pomona Episaveurs de Saint-Thibault (80 lignes) | Thillois | **Incertain**, 0 % partout : aucun fournisseur de Thillois ne la connaît, on demande |
+| Trame Surgelé de Saint-Thibault (56 lignes) | Thillois | **Incertain**, 0 % |
+| Trame C10 de Thillois (49 lignes) | Saint-Thibault | **Incertain**, 0 % : C10 n'y a aucun produit ni trame |
+| Trame Surgelé de Saint-Thibault (56 lignes) | Saint-Thibault | **Reconnu : Surgelé**, 56 sûres ; « Domafrais » 2 % (un code en commun) ignoré |
+| Trame Pomona Episaveurs (80 lignes, aucun produit) | Saint-Thibault | **Reconnu : Pomona Episaveurs**, 80 sûres, grâce aux lignes de trame sans produit |
+| B.O.F dégradé : 1 ligne sur 2 remplacée par un produit inconnu | Thillois | **Incertain** (B.O.F 52 %) |
+| B.O.F très dégradé : 2 lignes sur 3 inconnues | Thillois | **Incertain** (B.O.F 36 %) |
+| Trame « vins » **polluée** (simulation : 20 lignes de C10 rangées sous « vins ») + PDF C10 | Thillois | les 20 lignes polluées sont **ignorées** (connaissance utile de « vins » = 0), **reconnu : C10** |
+| PDF C10 (49 lignes) contre 21 produits saisis à la main, noms courts de `src/data.ts` | simulation | **Incertain** (4 lignes probables au mieux sur 49) : on demande le fournisseur |
+
+Le dernier cas montre le comportement voulu pour un fournisseur saisi à la main : la règle ne le devine pas,
+l'utilisateur le choisit (un seul choix), puis l'écran 2 bis traite les produits.
+
+### 3.5 Ce que la règle ne sait pas reconnaître
+
+- **Un fournisseur sans produit ni trame** (ex. « Richard Vins » à Thillois TEST, tous les fournisseurs vides
+  de Montévrain TEST sauf C10 et Surgelé) : rien à comparer, donc « incertain », on demande. Le nom du
+  fournisseur dans l'en-tête du PDF n'est pas utilisé (deux fournisseurs « Domafrais » partageraient le même mot).
+- **Un fournisseur saisi à la main avec des noms courts** : « incertain », voir ci-dessus.
+- **Un PDF qui ne couvre qu'une petite partie du catalogue** (moins de 60 % de lignes connues, ou moins de
+  3 lignes) : « incertain ».
+- **Une trame polluée entièrement faite de lignes sans produit** : ces lignes comptent, donc la règle
+  confirmerait le mauvais fournisseur si on réimporte le même PDF sous le mauvais nom. Exemple réel sur TEST :
+  Saint-Thibault, « Domafrais » (33 lignes B.O.F, aucune ligne rattachée à un produit). Mitigation :
+  ces trames sont classées « À réimporter » (voir §5), et si plusieurs fournisseurs se partagent le même
+  contenu, le deuxième dépasse la moitié du premier : « incertain ».
+- **Deux fournisseurs qui vendent les mêmes articles avec les mêmes codes** : égalité, « incertain ».
+- **Un PDF scanné lu par OCR** : si la lecture est trop fautive, les noms ne sont plus « sûrs » ; la
+  confirmation des colonnes reste obligatoire comme aujourd'hui.
+- **Un produit renommé par le fournisseur sans code source** : au mieux « à confirmer ».
+
+Point technique à prévoir au lot 1 : la reconnaissance a besoin des lignes, donc des rôles de colonnes, alors
+que le rôle mémorisé est aujourd'hui rangé par fournisseur. Le lot 1 essaie d'abord la suggestion automatique
+(en-têtes) ; si elle n'est pas sûre, il essaie le rôle mémorisé de chaque fournisseur dont les en-têtes
+correspondent ; si rien n'est sûr, il demande les rôles (comme aujourd'hui), puis mémorise pour le fournisseur
+retenu.
+
+## 4. Règle de rapprochement des produits (écrans 2 et 2 bis)
+
+Les niveaux « sûr / probable / à confirmer / aucun » du §3.2 s'appliquent aux produits du fournisseur retenu.
+Un produit relié garde son identifiant, donc historique, ratio, stock et liaison d'inventaire ; son nom
+affiché n'est pas réécrit (règle actuelle), la trame montre le nom du PDF. La correspondance est mémorisée par
+l'ajout du libellé du PDF aux alias du produit (`addAlias`, déjà utilisé par la reprise d'historique), donc les
+imports suivants retombent en « sûr ».
+
+### 4.1 Essais sur les noms courts
+
+Produits : les 21 produits saisis à la main de `src/data.ts` (« coca cola vc », « fût bière 1664 20l »…),
+fournisseur `doquet`. PDF : les 49 lignes de la trame C10 de Thillois TEST.
+
+| Cas | Sûr | Probable | À confirmer | Sans correspondance |
+|---|---|---|---|---|
+| Alias présents (`searchName`) | 0 | 4 | 12 | 33 |
+| Alias absents (noms courts seuls) | 0 | 0 | 8 | 41 |
+
+Exemples réels :
+
+- « Coca cola zero VC bouteille 33 cl COCA COLA » → probable « coca zero vc » (alias « Coca cola zero 33cl vc »),
+  les autres Coca restent dans la liste modifiable ;
+- « Perrier VC bouteille 33 cl NESTLE WATERS » → à confirmer « perrier 33cl » : même contenance, mais le nom
+  court n'a pas les mêmes mots, jamais « probable » ;
+- « Bière 1664 blanche fût 20 L » et « Bière blonde 1664 5°5 fût 20 L » visent toutes deux « fût bière 1664 20l » :
+  **conflit**, les deux passent en « à confirmer » ;
+- « Eau plate minerale vc bouteille 100 cl VITTEL » et « …50 cl VITTEL » → candidats « Vittel 100cl vc » et
+  « vittel 50cl vc » chacun avec sa contenance, jamais croisés.
+
+### 4.2 Pièges de format essayés (candidats C10 de Thillois TEST)
+
+| Ligne du PDF | Résultat |
+|---|---|
+| Bière 1664 blanche **bouteille 33 cl** | Aucun (le produit existant est un fût 20 L) |
+| Bière 1664 blanche **fût 30 L** | Aucun (existant : fût 20 L) |
+| Bière 1664 blanche fût 20 L | Sûr |
+| Coca cola VC bouteille **25 cl** | À confirmer, jamais présélectionné (les produits 33 cl sont écartés) |
+| Coca cola VC bouteille **100 cl** | Aucun |
+| Coca cola VC bouteille 33 cl | Sûr |
+| Coca cola **light** VC bouteille 33 cl | À confirmer « Coca cola VC bouteille 33 cl » (un mot en plus) |
+| Dioxyde de carbone CO2 **10 kg** | Aucun (existant : 5 kg) |
+
+Limite constatée : « Coca cola VC bouteille 25 cl » propose Fanta, Fuzetea et Sprite 25 cl parce que « COCA COLA »
+figure à la fin de leur libellé (marque). Ce candidat n'est jamais présélectionné : c'est une proposition à
+écarter dans la liste, pas une erreur silencieuse.
+
+### 4.3 Écran 2 bis : un seul tableau
+
+Colonnes : ligne du PDF, produit existant proposé (liste modifiable : tous les produits du fournisseur,
+« Nouveau produit », « Aucun »), niveau. Ordre : « à confirmer » d'abord, puis « probable », puis « nouveau ».
+Les « sûr » ne sont qu'un nombre. Les produits existants sans correspondance sont listés dessous avec
+« Garder » coché par défaut (premier import seulement). Une seule validation pour tout : les lignes
+« à confirmer » sont bloquantes tant qu'elles ne sont pas acceptées ou changées (un bouton « Accepter les
+propositions de cette section » évite de cliquer ligne par ligne). **À valider** : ce choix de bloquer les
+« à confirmer » et de ne pas bloquer les « probable ».
+
+Écran 2 (fournisseur déjà importé) : mêmes niveaux, mais le code source de chaque ligne et les alias déjà
+mémorisés rendent presque tout « sûr » ; la question « même produit ? » ne reste que pour un « à confirmer »
+face à un produit retiré (renommage sans code).
+
+## 5. États de l'écran 1
+
+Définition : « Pas de trame » = aucune trame enregistrée (la page affiche une reconstruction en lecture
+seule, sans écrire). « À réimporter » = trame enregistrée avec au moins une ligne vers un produit d'un autre
+fournisseur ou vers un produit supprimé ou inconnu. « À jour » = le reste. Le compte de produits est celui de
+la liste reconstruite.
+
+Résultat sur TEST :
+
+| Site | Fournisseur | Produits | État |
+|---|---|---|---|
+| Thillois | C10 | 49 | À jour (49 lignes, toutes rattachées) |
+| Thillois | B.O.F | 25 | À jour (25 lignes) |
+| Thillois | les six autres | 0 | À jour (trame vide enregistrée) |
+| Saint-Thibault | Surgelé | 56 | À jour (56 lignes) |
+| Saint-Thibault | Viandes, Domafrais, Pomona Episaveurs, Pomona Terre Azur | 0 | **À réimporter selon la définition élargie ci-dessous** (10, 33, 80 et 29 lignes, aucune rattachée à un produit) |
+| Montévrain | tous | 117 C10, 59 Surgelé, 0 ailleurs | Pas de trame |
+
+**À valider** : la définition du brief (« lignes vers un autre fournisseur ou vers des produits supprimés »)
+ne couvre pas les lignes **sans produit** (trame importée mais « Créer les nouveaux produits » jamais cliqué,
+cas des quatre trames de Saint-Thibault TEST). Proposition : les compter aussi dans « À réimporter », car avec
+la nouvelle page l'enregistrement crée trame et produits ensemble ; une trame sans produits est un état
+incomplet. Sans cet ajout, ces quatre trames s'afficheraient « À jour » avec 0 produit.
+
+Remarque : Saint-Thibault TEST n'a aucune clé `supplierConfigs`. Le lot 2 vérifie la liste affichée dans ce cas
+(configuration par défaut de l'application) et ne code aucun nom de fournisseur.
+
+## 6. Retour à la trame d'avant
+
+Pourquoi le marqueur ne suffit pas : `createRatioProductTombstone` ne garde que `{ deleted: true, productId }`
+(`ratioProductPersistenceModel.ts:23`). Un produit retiré perd donc, côté base, son nom, ses unités, son
+historique de ventes (`salesHistory`), ses `ratioSnapshots`, ses liaisons (`ratioImportLinks`, `ratioOrigins`),
+et sa ligne `order_line_states` (stock, livraison attendue, stock cible, colisage) est supprimée avec lui
+(`deleteOrderLineForProduct`). La clé `products` ne peut pas servir de secours : elle n'est jamais réécrite et
+ne contient pas les produits plus récents.
+
+Proposition : un **journal de l'import**, écrit avant toute modification, rangé dans une nouvelle clé
+`app_state` par site, `orderTemplateImportBackup`, une entrée par fournisseur, remplacée à chaque import (un seul
+niveau de retour) :
+
+- la trame d'avant (lignes, ou « jamais enregistrée ») ;
+- l'objet produit **complet** de chaque produit modifié ou retiré par l'import ;
+- les identifiants des produits créés par l'import ;
+- l'état `order_line_states` de chaque produit modifié ou retiré ;
+- la position de ces produits dans `ratioProductOrder`, la date et l'import concerné.
+
+« Revenir à la trame d'avant » : demande confirmation (en indiquant que les modifications faites depuis
+l'import sont perdues et combien de produits créés seront supprimés, avec un avertissement s'ils ont déjà reçu
+des données), puis restaure la trame, remet les produits retirés avec le même identifiant (leur ligne
+`ratioProduct:<id>` remplace le marqueur), remet les produits modifiés à leur objet d'avant, retire les produits
+créés (marqueur), rétablit stock et colisage, remet l'ordre. Le journal est ensuite vidé.
+
+Précisions :
+
+- Pas de migration Supabase : `app_state` est une table clé/valeur, aucune contrainte sur les clés dans
+  `supabase/migrations`. Mais une nouvelle clé doit être déclarée dans la liste des clés synchronisées
+  (`appStateSyncModel.ts`), la persistance (`useAppStatePersistence.ts`, `appStatePersistenceModel.ts`) et la
+  synchronisation cloud (`useCloudSync.ts`, `useAppState.ts`), avec leurs tests ; à tester sur Supabase TEST
+  avant toute promotion.
+- Ordre d'écriture à l'enregistrement : journal d'abord, puis produits, états de commande et trame. Si
+  l'enregistrement s'interrompt, le journal permet de revenir.
+- Taille : un produit pèse quelques ko (douze mois de ventes et instantanés) ; 50 produits touchés donnent
+  quelques centaines de ko, acceptable pour une ligne `jsonb`. À mesurer sur TEST au lot 3.
+- Limite : un seul retour par fournisseur (le dernier import) ; un nouvel import remplace le journal.
+
+## 7. Fichiers touchés, par lot
+
+**Lot 1 : reconnaissance et différences (aucun changement visible).**
+Nouveaux : `src/utils/orderTemplateSupplierRecognition.ts` (§3), `src/utils/orderTemplateProductMatching.ts`
+(§4), `src/utils/orderTemplateImportDiff.ts` (nouveaux, modifiés, retirés, inchangés),
+`src/utils/orderTemplateSupplierStatus.ts` (§5), et les tests `scripts/test-order-template-recognition.mjs`,
+`scripts/test-order-template-matching.mjs`, `scripts/test-order-template-diff.mjs`. Modifiés : `package.json`
+(scripts et `verify`). `ratioImportNames.ts` reste inchangé. La page n'est pas touchée.
+Les tests reprennent les cas du §3.4 et §4.2 avec des données écrites dans le test (pas de copie de la base).
+
+**Lot 2 : écrans 1 et 3.**
+`src/pages/OrderTemplatePage.tsx` devient un conteneur léger (moins de 500 lignes), avec de nouveaux composants
+`src/components/orderTemplate/TemplateSupplierList.tsx` (écran 1) et `TemplateSupplierEditor.tsx` (écran 3).
+Le bouton « Importer un PDF » de l'écran 1 utilise la reconnaissance du lot 1 puis le flux d'import actuel
+(colonnes, tableau, « Créer les nouveaux produits »), qui reste en place jusqu'au lot 3 pour que TEST reste
+utilisable entre deux lots. `AppRouter.tsx` : aucun changement de props attendu. Tests : mise à jour de
+`scripts/test-order-template-catalog.mjs` si une fonction déplacée.
+
+**Lot 3 : écrans 2 et 2 bis, enregistrement unique.**
+Nouveaux : `TemplateImportReview.tsx` (écran 2), `TemplateFirstImportMatching.tsx` (écran 2 bis),
+`TemplateSupplierAlert.tsx`, `src/utils/orderTemplateImportPlan.ts` (plan d'enregistrement unique : trame,
+produits créés, modifiés, retirés, gardés, alias à mémoriser), `src/utils/orderTemplateImportJournal.ts`
+(journal du §6, écriture seulement) ; plomberie de la clé `orderTemplateImportBackup` (fichiers du §6).
+Réutilisés : `mergeTemplateProductChanges`, `transferProductHistory`, `addAlias`, `insertRestoredTemplateRows`.
+
+**Lot 4 : retour, suppression de l'ancien code, documentation.**
+Ajout de la restauration du journal et du bouton « Revenir à la trame d'avant ». Suppression de « Vider le
+tableau », « Créer les nouveaux produits » et du code devenu inutile : `handleCreateProducts`, `clearAll`,
+`performClear`, `TemplateSavePlanDialog.tsx`, `TemplateChoiceDialog.tsx` (variante « clear »),
+`synchronizeOrderTemplateProducts`, `analyzeTemplateChanges` (si plus appelées), tests associés
+(`test-template-keep-removed.mjs`…) remplacés par ceux du nouveau flux. Documentation :
+`docs/TRAMES_COMMANDE_MODIFICATIONS_AUTOMATIQUES.md`, `docs/SUIVI_QUALITE_2026.md`,
+`TEST_ENVIRONMENT_CHANGELOG.md`. **À valider** : l'ancienne trame unique `orderTemplateRows` (migration unique
+déjà signalée) reste hors périmètre, sans suppression, sauf avis contraire.
+
+## 8. Risques
+
+**Commandes** (lit produits et `order_line_states`, pas la trame) :
+
+- créer ou retirer des produits change les lignes de commande : c'est le comportement actuel de « Créer les
+  nouveaux produits », mais il devient le résultat de **tout** enregistrement ; d'où l'écran 2 limité aux
+  nouveaux / modifiés / retirés et « Garder » sur chaque retrait ;
+- un produit relié garde son identifiant : stock, livraison attendue, stock cible et colisage restent ;
+- colisage : l'enregistrement reprend `updateOrderLineField(id, 'packaging', …)` comme aujourd'hui ;
+- écritures non transactionnelles (plusieurs clés et tables) : journal écrit en premier, plan construit
+  entièrement en mémoire avant la moindre écriture.
+
+**Vente ratio** (lit la trame pour le nom affiché et « hors trame », les produits pour les ratios) :
+
+- une trame cohérente fait disparaître « hors trame » pour les produits reliés ; les fournisseurs « Pas de
+  trame » gardent le comportement actuel ;
+- les produits retirés disparaissent de la page : d'où « Garder » ; les mois figés gardent leurs instantanés
+  (`ratioSnapshots`), ce que le journal copie pour le retour ;
+- l'ajout d'alias (mémorisation) agit sur le rapprochement automatique de l'import d'inventaire : un alias
+  ajouté à tort rapprocherait à tort ; l'écran 2 bis ne mémorise que ce que l'utilisateur a validé ;
+- les 37 produits sans clé `ratioProduct:` : lus normalement (liste reconstruite), voir §2.
+
+**Autres** : le rôle des colonnes mémorisé reste local au navigateur (inchangé, §3.5) ; un PDF scanné reste
+soumis à la confirmation obligatoire ; aucune règle métier de calcul n'est modifiée.
+
+## 9. Anomalies relevées, à garder sans correction pour l'instant
+
+- `hippo_thillois` : les produits « café » (clé propre et clé `products`) et « NOUVEAU PRODUIT » (clé
+  `products` seulement) ont le fournisseur `c10`, qui n'existe pas dans la configuration (le fournisseur
+  s'appelle `doquet`, nom affiché « C10 »). Relevé en PROD le 15/12/2026, aucun autre site concerné. Ces deux
+  produits n'apparaîtront dans la liste d'aucun fournisseur à l'écran 1 ; ils restent comptés dans le total du
+  site. À traiter à part.
+- Alias « oignon crispy » : un produit Pomona Episaveurs porte `searchName` « Crispy bacon tranche entière kg
+  Hippo (surg) -p » (`src/data.ts:496`), ce qui bloque le nom du crispy bacon. Le nouveau rapprochement le
+  verrait comme alias « sûr » ; à corriger avant le lot 3 si on veut éviter une fausse correspondance.
+- TEST : les trames de Saint-Thibault « Domafrais » (33 lignes) contiennent des articles B.O.F, sans produit
+  rattaché (§3.4 et §5). Illustration réelle du contenu rangé sous le mauvais fournisseur.
+
+## 10. Points à valider avant le lot 1
+
+1. La règle de reconnaissance du §3 et ses seuils : 3 lignes, 60 %, deuxième au plus moitié du premier, alerte
+   sous 20 %.
+2. Les niveaux « sûr / probable / à confirmer » et le plafonnement « contenance lue d'un seul côté » (§3.2).
+3. Les lignes **sans produit** comptées dans « À réimporter » (§5).
+4. Le blocage de l'enregistrement par les seules lignes « à confirmer » (§4.3).
+5. Le journal de retour dans une nouvelle clé `orderTemplateImportBackup` et son périmètre (§6), un seul niveau
+   de retour par fournisseur.
+6. L'ancienne trame unique `orderTemplateRows` laissée hors périmètre (§7, lot 4).
+7. Le moment de la copie des 37 produits (après le lot 4, accord écrit) et l'alias « oignon crispy » (avant le
+   lot 3 ?).
