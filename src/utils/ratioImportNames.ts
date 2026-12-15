@@ -290,7 +290,7 @@ export const readVolumesInLiters = (value: string | undefined): number[] => {
 export const normalizeUnitName = (value: string | undefined): string => stripAccents(String(value || ''))
   .replace(/[^a-z0-9]+/g, ' ')
   .trim()
-  .replace(/^(?:au|a la|a l|par)\s+/, '')
+  .replace(/^(?:au|a la|a l|par|a)\s+/, '')
   .trim();
 
 export type UnitKind = 'mass' | 'volume' | 'count';
