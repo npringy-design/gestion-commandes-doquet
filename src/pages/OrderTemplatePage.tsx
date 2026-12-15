@@ -53,6 +53,8 @@ import {
   toSafeImportErrorMessage,
   withImportTimeout,
 } from '../utils/importProcessing';
+import { stableStringify } from '../hooks/appStateSyncModel';
+import { declareReadOnlyAppStateValue } from '../utils/appStateWriteGuard';
 import {
   resolveTemplateRowsForSupplier,
   shouldMigrateLegacyTemplate,
@@ -131,6 +133,13 @@ interface PendingImport {
 
 const makeRowId = () => `row_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
 const TEMPLATE_AUTO_SAVE_DELAY_MS = 400;
+
+// Affiche des lignes relues (trame du fournisseur) sans les écrire en base.
+const declareTemplateRowsReadOnly = (rows: OrderTemplateRow[]): string => {
+  const signature = stableStringify(rows);
+  declareReadOnlyAppStateValue('orderTemplateRows', signature);
+  return signature;
+};
 
 const OrderTemplatePage: React.FC<OrderTemplatePageProps> = ({
   setView,
@@ -249,7 +258,9 @@ const OrderTemplatePage: React.FC<OrderTemplatePageProps> = ({
       setOrderTemplateRows(linkedRows);
       setOrderTemplatesBySupplier(prev => ({ ...prev, [selectedSupplierId]: linkedRows }));
     } else {
-      setOrderTemplateRows(resolveTemplateRowsForSupplier(orderTemplatesBySupplier, products, selectedSupplierId));
+      const resolvedRows = resolveTemplateRowsForSupplier(orderTemplatesBySupplier, products, selectedSupplierId);
+      baselineSignatureRef.current = declareTemplateRowsReadOnly(resolvedRows);
+      setOrderTemplateRows(resolvedRows);
     }
     userEditedTemplateRef.current = false;
     setHydratedSupplierId(selectedSupplierId);
@@ -263,6 +274,15 @@ const OrderTemplatePage: React.FC<OrderTemplatePageProps> = ({
   // alors enregistrée que parce qu'il l'a voulue (sinon, une page ouverte sur un fournisseur
   // sans produit n'écrirait pas « trame vide » à la place d'une trame jamais créée).
   const userEditedTemplateRef = useRef(false);
+  // Signature des lignes au moment où elles ont été relues : tant que le tableau n'a pas changé de
+  // contenu et que l'utilisateur n'a rien vidé ni supprimé, ouvrir la trame n'écrit rien en base.
+  const baselineSignatureRef = useRef<string | null>(null);
+  const isTemplateDirty = () => (
+    userEditedTemplateRef.current
+    || (baselineSignatureRef.current !== null && stableStringify(orderTemplateRowsRef.current) !== baselineSignatureRef.current)
+  );
+  const orderTemplateRowsRef = useRef(orderTemplateRows);
+  orderTemplateRowsRef.current = orderTemplateRows;
   const latestDraftRef = useRef<{ supplierId: SupplierId | ''; rows: OrderTemplateRow[]; canSave: boolean }>({
     supplierId: '',
     rows: [],
@@ -276,6 +296,7 @@ const OrderTemplatePage: React.FC<OrderTemplatePageProps> = ({
   useEffect(() => () => {
     const { supplierId, rows, canSave } = latestDraftRef.current;
     if (!canSave || !supplierId) return;
+    if (!userEditedTemplateRef.current && (baselineSignatureRef.current === null || stableStringify(rows) === baselineSignatureRef.current)) return;
     setOrderTemplatesBySupplier(prev => {
       if (prev[supplierId] === rows) return prev;
       if (rows.length === 0 && !Array.isArray(prev[supplierId]) && !userEditedTemplateRef.current) return prev;
@@ -288,6 +309,8 @@ const OrderTemplatePage: React.FC<OrderTemplatePageProps> = ({
   // par la page Commandes évoluent ensemble, sans bouton de validation.
   useEffect(() => {
     if (!canImport || !supabaseLoaded || !selectedSupplierId || hydratedSupplierId !== selectedSupplierId) return;
+    // Rien n'a changé depuis l'ouverture : aucune écriture (ni trame, ni produit, ni colisage).
+    if (!userEditedTemplateRef.current && (baselineSignatureRef.current === null || stableStringify(orderTemplateRows) === baselineSignatureRef.current)) return;
 
     const timeoutId = window.setTimeout(() => {
       setOrderTemplatesBySupplier(prev => {
@@ -334,14 +357,16 @@ const OrderTemplatePage: React.FC<OrderTemplatePageProps> = ({
   const openSupplierTemplate = useCallback((supplierId: SupplierId) => {
     if (supplierId === selectedSupplierId) return;
 
-    if (selectedSupplierId && (orderTemplateRows.length > 0 || userEditedTemplateRef.current)) {
+    if (selectedSupplierId && isTemplateDirty()) {
       const linkedCurrentRows = linkTemplateRowsToExistingProducts(orderTemplateRows, products, selectedSupplierId);
       setOrderTemplatesBySupplier(prev => ({ ...prev, [selectedSupplierId]: linkedCurrentRows }));
     }
 
     userEditedTemplateRef.current = false;
     setRatioTab(supplierId);
-    setOrderTemplateRows(resolveTemplateRowsForSupplier(orderTemplatesBySupplier, products, supplierId));
+    const resolvedRows = resolveTemplateRowsForSupplier(orderTemplatesBySupplier, products, supplierId);
+    baselineSignatureRef.current = declareTemplateRowsReadOnly(resolvedRows);
+    setOrderTemplateRows(resolvedRows);
     setHydratedSupplierId(supplierId);
     setImportQualityReport(null);
     setFlaggedRowIds(new Set());

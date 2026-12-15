@@ -23,6 +23,7 @@ import type {
 } from '../utils/ratioFreezeModel';
 import { nowIso, removeState } from './appStateHelpers';
 import { stableStringify } from './appStateSyncModel';
+import { consumeReadOnlyAppStateValue } from '../utils/appStateWriteGuard';
 import {
   APP_STATE_SAVE_DEBOUNCE_MS_BY_KEY,
   CLOUD_ONLY_APP_STATE_KEYS,
@@ -131,6 +132,10 @@ export const useAppStatePersistence = ({
 
   const persistAppState = useCallback((key: string, value: unknown, debounceMs?: number) => {
     const signature = stableStringify(value);
+    if (consumeReadOnlyAppStateValue(key, signature)) {
+      lastPersistedSignatureByKey.current[key] = signature;
+      return;
+    }
     const decision = getAppStatePersistenceDecision({
       key,
       signature,
