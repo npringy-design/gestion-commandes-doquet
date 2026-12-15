@@ -355,31 +355,9 @@ const TakeRatePage: React.FC<TakeRatePageProps> = ({ setView, prepImportsByMonth
     updateRowsAndBase((prev) => removeTakeRateImportLink(prev, rowId, importLabel));
   };
 
-  const toggleFreezeSelectedMonth = () => {
-    if (isMonthFrozen) {
-      setFrozenMonths((prev) => {
-        const next = removeFrozenTakeRateMonth<TakeRateMonthSnapshot>(prev, selectedMonth);
-        persistFrozenMonths(next);
-        return next;
-      });
-      return;
-    }
-
-    const snapshot: TakeRateMonthSnapshot = createTakeRateMonthSnapshot({
-      rows,
-      marginCatalog,
-      marginFileName,
-      salesByImport: buildTakeRateSalesObject(importRows),
-      covers: covers[selectedMonth],
-    });
-    setFrozenMonths((prev) => {
-      const next = setFrozenTakeRateMonth(prev, selectedMonth, snapshot);
-      persistFrozenMonths(next);
-      return next;
-    });
-  };
-
   const handleDeleteMarginImport = () => {
+    const productCount = marginCatalog.length || rows.length;
+    if (!window.confirm(`Supprimer l’import marge${marginFileName ? ` « ${marginFileName} »` : ''} et les ${productCount} produit(s) du taux de prise ? Il faudra réimporter le fichier pour les retrouver.`)) return;
     setBaseRows([]);
     baseRowsRef.current = [];
     setRows([]);
@@ -525,6 +503,9 @@ const TakeRatePage: React.FC<TakeRatePageProps> = ({ setView, prepImportsByMonth
                 >
                   Supprimer import marge
                 </button>
+                {importMessage && (
+                  <p role="status" className="basis-full text-right text-[11px] font-black text-[#7A4B25]">{importMessage}</p>
+                )}
             </div>
           </div>
           </div>
