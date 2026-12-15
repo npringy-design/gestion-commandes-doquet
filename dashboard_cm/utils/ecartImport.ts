@@ -1,5 +1,3 @@
-import * as XLSX from 'xlsx';
-
 export type ProductType = 'LIQUIDE' | 'SOLIDE';
 export type TypeSource = 'SECTEUR' | 'FOURNISSEUR' | 'HEURISTIQUE' | 'INCONNU';
 
@@ -387,26 +385,5 @@ export function parseEcartCsvText(text: string): EcartRow[] {
   const first = lines[0];
   const sep = first.includes(';') ? ';' : (first.includes('	') ? '	' : ',');
   const rows = lines.map(l => parseCsvLine(l, sep));
-  return fromRows(rows);
-}
-
-export async function parseEcartFile(file: File): Promise<EcartRow[]> {
-  const ext = file.name.split('.').pop()?.toLowerCase();
-
-  // CSV/TXT
-  if (ext === 'csv' || ext === 'txt') {
-    const text = await file.text();
-    const lines = text.split(/\r?\n/).filter(Boolean);
-    const sep = lines[0]?.includes(';') ? ';' : ',';
-    const rows = lines.map(l => l.split(sep));
-    return fromRows(rows);
-  }
-
-  // XLS/XLSX
-  const buf = await file.arrayBuffer();
-  const wb = XLSX.read(buf, { type: 'array' });
-  const first = wb.SheetNames[0];
-  const ws = wb.Sheets[first];
-  const rows = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true }) as any[][];
   return fromRows(rows);
 }

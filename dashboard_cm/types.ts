@@ -20,17 +20,6 @@ export interface EcartItem {
   type?: ProductType;
 }
 
-export interface ItemTrend {
-  month: string;
-  value: number;
-}
-
-export interface DashboardStats {
-  covers: number;
-  margin: number;
-  foodCostPercentage: number;
-}
-
 
 export type MonthKey = string;
 export type PeriodKey = MonthKey | 'Annuel';
