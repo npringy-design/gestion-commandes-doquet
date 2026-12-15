@@ -59,6 +59,9 @@ const SupplierIcon: React.FC<{ view: string }> = ({ view }) => {
   return <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 11-4 0 2 2 0 014 0z"/></svg>;
 };
 
+// Largeur de la colonne « Qté réelle » (collée à droite) ; « À Cmd. » se colle juste à sa gauche.
+const REAL_ORDER_COLUMN_WIDTH = 88;
+
 const SupplierOrderPage: React.FC<SupplierOrderPageProps> = ({ state }) => {
   const {
     view, setView,
@@ -654,12 +657,14 @@ const SupplierOrderPage: React.FC<SupplierOrderPageProps> = ({ state }) => {
                   <th className="hidden lg:table-cell p-2 bg-[#FDBA74] text-white font-black uppercase text-[10px] tracking-widest text-center whitespace-nowrap">Colis.</th>
                 </>)}
 
-                <th className="hidden lg:table-cell px-4 bg-slate-900 text-white font-black uppercase text-xs tracking-widest text-center whitespace-nowrap">
+                {/* « À Cmd. » collée à droite, juste à gauche de « Qté réelle » : toujours visible sans défiler */}
+                <th className="hidden lg:table-cell px-4 bg-slate-900 text-white font-black uppercase text-xs tracking-widest text-center whitespace-nowrap"
+                    style={{ position: 'sticky', right: REAL_ORDER_COLUMN_WIDTH, zIndex: 20, minWidth: '80px' }}>
                   À Cmd.
                 </th>
 
                 <th className="hidden lg:table-cell p-2 bg-slate-700 text-white font-black uppercase text-[10px] tracking-widest text-center whitespace-nowrap"
-                    style={{ position: 'sticky', right: 0, zIndex: 20, minWidth: '80px' }}>
+                    style={{ position: 'sticky', right: 0, zIndex: 20, width: REAL_ORDER_COLUMN_WIDTH, minWidth: REAL_ORDER_COLUMN_WIDTH }}>
                   Qté<br/>Réelle
                 </th>
               </tr>
@@ -836,7 +841,8 @@ const SupplierOrderPage: React.FC<SupplierOrderPageProps> = ({ state }) => {
                       </>)}
 
                       {/* À Commander */}
-                      <td className="p-2 text-center border-l-2 border-slate-200 bg-white">
+                      <td className="p-2 text-center border-l-2 border-slate-200 bg-white"
+                          style={{ position: 'sticky', right: REAL_ORDER_COLUMN_WIDTH, zIndex: 10, minWidth: '80px' }}>
                         <div className={`inline-flex items-center justify-center w-14 h-10 rounded-xl font-black text-lg shadow-sm transition-all
                           ${toOrder > 0
                             ? calculationMode === 'margin'
@@ -849,7 +855,7 @@ const SupplierOrderPage: React.FC<SupplierOrderPageProps> = ({ state }) => {
 
                       {/* Qté Réelle — sticky droite */}
                       <td className="p-2 text-center bg-slate-50 border-l-2 border-slate-200"
-                          style={{ position: 'sticky', right: 0, zIndex: 10 }}>
+                          style={{ position: 'sticky', right: 0, zIndex: 10, width: REAL_ORDER_COLUMN_WIDTH, minWidth: REAL_ORDER_COLUMN_WIDTH }}>
                         <input type="number"
                           value={orderLineStates[p.id]?.realOrder ?? ''}
                           onChange={e => updateOrderLineField(p.id, 'realOrder', e.target.value === '' ? '' : Number(e.target.value))}
