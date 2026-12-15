@@ -1,6 +1,6 @@
 # Refonte de la page Trame commande : plan du lot 0
 
-Statut : plan proposé le 15/12/2026, **en attente de validation**. Aucun code n'est écrit. Le brief est dans
+Statut : plan proposé le 15/12/2026, **validé le 15/12/2026 avec corrections** (voir §11). Le lot 1 est réalisé (§12). Le brief est dans
 [REFONTE_TRAME_COMMANDE_BRIEF.md](REFONTE_TRAME_COMMANDE_BRIEF.md).
 
 Les essais ci-dessous ont été faits en lecture seule sur les trames et produits de **TEST** (trois sites :
@@ -71,21 +71,37 @@ Quatre niveaux, du plus sûr au moins sûr :
 
 | Niveau | Condition |
 |---|---|
-| **Sûr** | même code source qu'une ligne de la trame, **ou** même texte après `cleanImportName` (casse, accents, ponctuation, espaces, `-p`, `(surg)`, codes d'opération) que le nom, un alias ou un article |
+| **Sûr** | même code source qu'une ligne de la trame, **ou** même texte après `cleanImportName` (casse, accents, ponctuation, espaces, `-p`, `(surg)`, codes d'opération) que le nom, un alias ou un article de trame d'un seul produit |
 | **Probable** | mêmes mots significatifs (ensemble égal, emballage et grammage exclus), **même contenance lue des deux côtés**, un seul candidat de ce niveau, et aucune autre ligne du PDF ne revendique le même produit |
-| **À confirmer** | mots du produit contenus dans ceux de la ligne (ou l'inverse) mais autre chose manque : contenance absente d'un côté, plusieurs candidats, mots en plus, produit revendiqué par deux lignes |
+| **À confirmer** | une proposition existe mais un doute subsiste : contenance absente d'un côté, mots en plus, plusieurs candidats, produit revendiqué par deux lignes, nom et alias de contenances différentes ; ou aucun rapprochement alors que des produits existants ne sont pas encore reliés (premier import, §4) |
 | **Aucun** | rien de comparable, ou format différent |
 
-Garde-fous de format (le brief : « 25cl, 33cl, 1l, fût et bouteille sont des produits différents ») :
+Garde-fous de format (le brief : « 25cl, 33cl, 1l, fût et bouteille sont des produits différents »), corrigés
+le 15/12/2026 :
 
-- deux contenances lues des deux côtés et différentes (`getNameGrammage`, 33 cl ≠ 25 cl ≠ 100 cl) : jamais
-  rapprochés ;
-- « fût » présent d'un seul côté : jamais rapprochés ;
-- contenance lue d'un seul côté : plafonné à « à confirmer », jamais « probable » ;
-- deux lignes du PDF qui visent le même produit : les deux passent en « à confirmer ».
+- un candidat n'est écarté que si **les deux formats sont lus et différents** : deux contenances différentes
+  (33 cl contre 25 cl, 20 L contre 30 L), ou fût contre bouteille ;
+- « fût » présent d'un seul côté (l'autre n'a ni fût ni bouteille) : le candidat reste, en **« à confirmer »**,
+  jamais « aucun » ;
+- contenance lue d'un seul côté : « à confirmer », jamais « probable » ;
+- un « L » seul après un mot de bouteille (« PET L ») se lit comme **un litre** ;
+- si le nom du produit et son alias donnent des contenances différentes, **le nom du produit prime** : la
+  ligne est comparée à la contenance du nom et reste « à confirmer » ;
+- deux lignes du PDF qui visent le même produit : la revendication la plus forte (ligne sûre, sinon score
+  strictement le plus haut) garde sa proposition, les autres passent en « à confirmer » sans présélection ;
+  à égalité, aucune ne garde de présélection.
 
-Le niveau « probable » n'est pas utilisé pour déplacer un historique tout seul : il pré-remplit une proposition
-que l'utilisateur voit (écrans 2 et 2 bis).
+Ordre des propositions d'une ligne (correction C) : d'abord les candidats dont **tous les mots significatifs
+sont retrouvés dans la ligne** (mots collés du PDF recollés : « fuze tea » / « fuzetea »), **contenance
+identique en premier** ; puis `getNameSimilarity` avec le vocabulaire du PDF ; puis un mot rare du PDF en
+commun ; en dernier, au premier import, les plus proches par ressemblance sans contrainte de contenance.
+Égalité parfaite entre les deux meilleurs : **aucune présélection**. **Seul un candidat du premier groupe
+(tous les mots retrouvés) est présélectionné** ; les candidats de ressemblance sont listés et jamais
+présélectionnés (écart par rapport au texte de validation, voir §12 : sans cela, « Bière blonde Brooklyn
+IPA » aurait été présélectionnée vers une autre bière blonde).
+
+Le niveau « probable » n'est pas utilisé pour déplacer un historique tout seul : il pré-remplit une
+proposition que l'utilisateur voit (écrans 2 et 2 bis).
 
 ### 3.3 Décision
 
@@ -158,32 +174,24 @@ retenu.
 
 Les niveaux « sûr / probable / à confirmer / aucun » du §3.2 s'appliquent aux produits du fournisseur retenu.
 Un produit relié garde son identifiant, donc historique, ratio, stock et liaison d'inventaire ; son nom
-affiché n'est pas réécrit (règle actuelle), la trame montre le nom du PDF. La correspondance est mémorisée par
-l'ajout du libellé du PDF aux alias du produit (`addAlias`, déjà utilisé par la reprise d'historique), donc les
-imports suivants retombent en « sûr ».
+affiché n'est pas réécrit (règle actuelle), la trame montre le nom du PDF.
+
+**Mémorisation (correction D).** Le libellé du PDF n'est **jamais** ajouté à `searchName`, qui sert au
+rapprochement de l'import d'inventaire. La correspondance est mémorisée par la **ligne de la trame**
+enregistrée : `productId`, code source et article du PDF. Au réimport, le même code source ou le même article
+donne « sûr » (testé). Limites, acceptées : un PDF sans code dont l'article est ensuite renommé par le
+fournisseur retombe en « à confirmer » ; si l'utilisateur modifie l'article de la ligne à l'écran 3, la
+mémoire du texte change (le code source, lui, reste). Si ces limites se révèlent gênantes à l'usage, une
+solution de repli (table de correspondances dédiée dans une clé propre) sera proposée avant de coder.
 
 ### 4.1 Essais sur les noms courts
 
-Produits : les 21 produits saisis à la main de `src/data.ts` (« coca cola vc », « fût bière 1664 20l »…),
-fournisseur `doquet`. PDF : les 49 lignes de la trame C10 de Thillois TEST.
+Premier essai du lot 0 (21 produits saisis à la main de `src/data.ts` contre 49 lignes C10 de TEST) : 0 sûr,
+0 à 4 probables, 8 à 12 à confirmer, 33 à 41 sans correspondance. Il est remplacé par l'essai du lot 1 (§12),
+fait avec les 46 produits C10 réels de PROD (lecture seule) et les règles corrigées ; ses lignes détaillées ne
+sont volontairement pas enregistrées dans le dépôt.
 
-| Cas | Sûr | Probable | À confirmer | Sans correspondance |
-|---|---|---|---|---|
-| Alias présents (`searchName`) | 0 | 4 | 12 | 33 |
-| Alias absents (noms courts seuls) | 0 | 0 | 8 | 41 |
-
-Exemples réels :
-
-- « Coca cola zero VC bouteille 33 cl COCA COLA » → probable « coca zero vc » (alias « Coca cola zero 33cl vc »),
-  les autres Coca restent dans la liste modifiable ;
-- « Perrier VC bouteille 33 cl NESTLE WATERS » → à confirmer « perrier 33cl » : même contenance, mais le nom
-  court n'a pas les mêmes mots, jamais « probable » ;
-- « Bière 1664 blanche fût 20 L » et « Bière blonde 1664 5°5 fût 20 L » visent toutes deux « fût bière 1664 20l » :
-  **conflit**, les deux passent en « à confirmer » ;
-- « Eau plate minerale vc bouteille 100 cl VITTEL » et « …50 cl VITTEL » → candidats « Vittel 100cl vc » et
-  « vittel 50cl vc » chacun avec sa contenance, jamais croisés.
-
-### 4.2 Pièges de format essayés (candidats C10 de Thillois TEST)
+### 4.2 Pièges de format essayés (premier jeu du lot 0, règles d'avant correction)
 
 | Ligne du PDF | Résultat |
 |---|---|
@@ -207,17 +215,21 @@ Colonnes : ligne du PDF, produit existant proposé (liste modifiable : tous les 
 Les « sûr » ne sont qu'un nombre. Les produits existants sans correspondance sont listés dessous avec
 « Garder » coché par défaut (premier import seulement). Une seule validation pour tout : les lignes
 « à confirmer » sont bloquantes tant qu'elles ne sont pas acceptées ou changées (un bouton « Accepter les
-propositions de cette section » évite de cliquer ligne par ligne). **À valider** : ce choix de bloquer les
-« à confirmer » et de ne pas bloquer les « probable ».
+propositions » évite de cliquer ligne par ligne). **Validé** : « à confirmer » bloque l'enregistrement, « probable »
+ne bloque pas ; « Accepter les propositions » n'accepte que les lignes qui ont une proposition présélectionnée
+(testé : `acceptPreselectedProposals`). **Correction A** : au premier import, une ligne sans correspondance
+n'est jamais créée en silence tant qu'il reste des produits existants non reliés ; elle est « à confirmer »
+avec les plus proches candidats (jamais présélectionnés) et le choix « Nouveau produit », les produits non
+reliés restant visibles à côté. Au réimport (écran 2), une ligne sans correspondance reste un nouveau produit.
 
-Écran 2 (fournisseur déjà importé) : mêmes niveaux, mais le code source de chaque ligne et les alias déjà
-mémorisés rendent presque tout « sûr » ; la question « même produit ? » ne reste que pour un « à confirmer »
+Écran 2 (fournisseur déjà importé) : mêmes niveaux, mais le code source et l'article de chaque ligne de
+trame déjà enregistrée rendent presque tout « sûr » ; la question « même produit ? » ne reste que pour un « à confirmer »
 face à un produit retiré (renommage sans code).
 
 ## 5. États de l'écran 1
 
-Définition : « Pas de trame » = aucune trame enregistrée (la page affiche une reconstruction en lecture
-seule, sans écrire). « À réimporter » = trame enregistrée avec au moins une ligne vers un produit d'un autre
+Définition : « Pas de trame » = aucune trame enregistrée **ou trame enregistrée vide** (correction E ; la page
+affiche alors une reconstruction en lecture seule, sans écrire). « À réimporter » = trame enregistrée avec au moins une ligne vers un produit d'un autre
 fournisseur ou vers un produit supprimé ou inconnu. « À jour » = le reste. Le compte de produits est celui de
 la liste reconstruite.
 
@@ -227,12 +239,13 @@ Résultat sur TEST :
 |---|---|---|---|
 | Thillois | C10 | 49 | À jour (49 lignes, toutes rattachées) |
 | Thillois | B.O.F | 25 | À jour (25 lignes) |
-| Thillois | les six autres | 0 | À jour (trame vide enregistrée) |
+| Thillois | les six autres | 0 | Pas de trame (trame vide enregistrée) |
 | Saint-Thibault | Surgelé | 56 | À jour (56 lignes) |
-| Saint-Thibault | Viandes, Domafrais, Pomona Episaveurs, Pomona Terre Azur | 0 | **À réimporter selon la définition élargie ci-dessous** (10, 33, 80 et 29 lignes, aucune rattachée à un produit) |
+| Saint-Thibault | Viandes, Domafrais, Pomona Episaveurs, Pomona Terre Azur | 0 | **À réimporter** (10, 33, 80 et 29 lignes, aucune rattachée à un produit) |
+| Saint-Thibault | C10 | 0 | Pas de trame (trame vide enregistrée) |
 | Montévrain | tous | 117 C10, 59 Surgelé, 0 ailleurs | Pas de trame |
 
-**À valider** : la définition du brief (« lignes vers un autre fournisseur ou vers des produits supprimés »)
+**Validé** : la définition du brief (« lignes vers un autre fournisseur ou vers des produits supprimés »)
 ne couvre pas les lignes **sans produit** (trame importée mais « Créer les nouveaux produits » jamais cliqué,
 cas des quatre trames de Saint-Thibault TEST). Proposition : les compter aussi dans « À réimporter », car avec
 la nouvelle page l'enregistrement crée trame et produits ensemble ; une trame sans produits est un état
@@ -282,10 +295,10 @@ Précisions :
 ## 7. Fichiers touchés, par lot
 
 **Lot 1 : reconnaissance et différences (aucun changement visible).**
-Nouveaux : `src/utils/orderTemplateSupplierRecognition.ts` (§3), `src/utils/orderTemplateProductMatching.ts`
+Réalisé (§12). Nouveaux : `src/utils/orderTemplateSupplierRecognition.ts` (§3), `src/utils/orderTemplateProductMatching.ts`
 (§4), `src/utils/orderTemplateImportDiff.ts` (nouveaux, modifiés, retirés, inchangés),
-`src/utils/orderTemplateSupplierStatus.ts` (§5), et les tests `scripts/test-order-template-recognition.mjs`,
-`scripts/test-order-template-matching.mjs`, `scripts/test-order-template-diff.mjs`. Modifiés : `package.json`
+`src/utils/orderTemplateSupplierStatus.ts` (§5), `scripts/helpers/load-order-template-modules.mjs`, et les tests `scripts/test-order-template-recognition.mjs`,
+`scripts/test-order-template-matching.mjs`, `scripts/test-order-template-diff.mjs`. Modifié : `package.json`
 (scripts et `verify`). `ratioImportNames.ts` reste inchangé. La page n'est pas touchée.
 Les tests reprennent les cas du §3.4 et §4.2 avec des données écrites dans le test (pas de copie de la base).
 
@@ -302,7 +315,8 @@ Nouveaux : `TemplateImportReview.tsx` (écran 2), `TemplateFirstImportMatching.t
 `TemplateSupplierAlert.tsx`, `src/utils/orderTemplateImportPlan.ts` (plan d'enregistrement unique : trame,
 produits créés, modifiés, retirés, gardés, alias à mémoriser), `src/utils/orderTemplateImportJournal.ts`
 (journal du §6, écriture seulement) ; plomberie de la clé `orderTemplateImportBackup` (fichiers du §6).
-Réutilisés : `mergeTemplateProductChanges`, `transferProductHistory`, `addAlias`, `insertRestoredTemplateRows`.
+Réutilisés : `mergeTemplateProductChanges`, `transferProductHistory`, `insertRestoredTemplateRows`. **Début du lot 3 : correction de
+l'alias « oignon crispy » dans `src/data.ts`** (validé), avant tout rapprochement.
 
 **Lot 4 : retour, suppression de l'ancien code, documentation.**
 Ajout de la restauration du journal et du bouton « Revenir à la trame d'avant ». Suppression de « Vider le
@@ -311,8 +325,8 @@ tableau », « Créer les nouveaux produits » et du code devenu inutile : `hand
 `synchronizeOrderTemplateProducts`, `analyzeTemplateChanges` (si plus appelées), tests associés
 (`test-template-keep-removed.mjs`…) remplacés par ceux du nouveau flux. Documentation :
 `docs/TRAMES_COMMANDE_MODIFICATIONS_AUTOMATIQUES.md`, `docs/SUIVI_QUALITE_2026.md`,
-`TEST_ENVIRONMENT_CHANGELOG.md`. **À valider** : l'ancienne trame unique `orderTemplateRows` (migration unique
-déjà signalée) reste hors périmètre, sans suppression, sauf avis contraire.
+`TEST_ENVIRONMENT_CHANGELOG.md`. **Validé** : l'ancienne trame unique `orderTemplateRows` (migration unique
+déjà signalée) reste hors périmètre, sans suppression.
 
 ## 8. Risques
 
@@ -332,8 +346,8 @@ déjà signalée) reste hors périmètre, sans suppression, sauf avis contraire.
   trame » gardent le comportement actuel ;
 - les produits retirés disparaissent de la page : d'où « Garder » ; les mois figés gardent leurs instantanés
   (`ratioSnapshots`), ce que le journal copie pour le retour ;
-- l'ajout d'alias (mémorisation) agit sur le rapprochement automatique de l'import d'inventaire : un alias
-  ajouté à tort rapprocherait à tort ; l'écran 2 bis ne mémorise que ce que l'utilisateur a validé ;
+- la mémorisation passe par la ligne de trame, pas par `searchName` : le rapprochement automatique de
+  l'import d'inventaire n'est pas touché ;
 - les 37 produits sans clé `ratioProduct:` : lus normalement (liste reconstruite), voir §2.
 
 **Autres** : le rôle des colonnes mémorisé reste local au navigateur (inchangé, §3.5) ; un PDF scanné reste
@@ -347,20 +361,53 @@ soumis à la confirmation obligatoire ; aucune règle métier de calcul n'est mo
   produits n'apparaîtront dans la liste d'aucun fournisseur à l'écran 1 ; ils restent comptés dans le total du
   site. À traiter à part.
 - Alias « oignon crispy » : un produit Pomona Episaveurs porte `searchName` « Crispy bacon tranche entière kg
-  Hippo (surg) -p » (`src/data.ts:496`), ce qui bloque le nom du crispy bacon. Le nouveau rapprochement le
-  verrait comme alias « sûr » ; à corriger avant le lot 3 si on veut éviter une fausse correspondance.
+  Hippo (surg) -p » (`src/data.ts:496`), ce qui bloque le nom du crispy bacon. Le rapprochement le verrait
+  comme alias « sûr » ; **correction validée au début du lot 3**.
 - TEST : les trames de Saint-Thibault « Domafrais » (33 lignes) contiennent des articles B.O.F, sans produit
   rattaché (§3.4 et §5). Illustration réelle du contenu rangé sous le mauvais fournisseur.
 
-## 10. Points à valider avant le lot 1
+## 10. Points soumis à validation (réponse du 15/12/2026)
 
-1. La règle de reconnaissance du §3 et ses seuils : 3 lignes, 60 %, deuxième au plus moitié du premier, alerte
-   sous 20 %.
-2. Les niveaux « sûr / probable / à confirmer » et le plafonnement « contenance lue d'un seul côté » (§3.2).
-3. Les lignes **sans produit** comptées dans « À réimporter » (§5).
-4. Le blocage de l'enregistrement par les seules lignes « à confirmer » (§4.3).
-5. Le journal de retour dans une nouvelle clé `orderTemplateImportBackup` et son périmètre (§6), un seul niveau
-   de retour par fournisseur.
-6. L'ancienne trame unique `orderTemplateRows` laissée hors périmètre (§7, lot 4).
-7. Le moment de la copie des 37 produits (après le lot 4, accord écrit) et l'alias « oignon crispy » (avant le
-   lot 3 ?).
+1. Règle de reconnaissance et seuils (3 lignes, 60 %, moitié, alerte sous 20 %) : **validé**.
+2. Niveaux « sûr / probable / à confirmer » : **validé avec les corrections B et C** (§3.2).
+3. Lignes sans produit comptées dans « À réimporter » : **validé**.
+4. « À confirmer » bloque l'enregistrement, « probable » ne bloque pas ; « Accepter les propositions »
+   n'accepte que les lignes ayant une proposition présélectionnée : **validé**.
+5. Journal de retour dans la clé `orderTemplateImportBackup` (§6) : **validé**.
+6. Ancienne trame unique `orderTemplateRows` hors périmètre : **validé**.
+7. Copie des 37 produits **après le lot 4**, avec accord écrit ; alias « oignon crispy » corrigé dans
+   `src/data.ts` **au début du lot 3** : **validé**.
+
+## 11. Corrections de validation intégrées
+
+- **A** pas de doublon au premier import (§4.3, mode `first` du code) ;
+- **B** formats : écart seulement si les deux formats sont lus et différents ; « fût » absent d'un côté :
+  « à confirmer » ; le nom du produit prime sur l'alias (§3.2) ;
+- **C** ordre des propositions : tous les mots retrouvés et même contenance d'abord, puis
+  `getNameSimilarity` avec le vocabulaire du PDF ; égalité : aucune présélection (§3.2) ;
+- **D** mémorisation par la ligne de trame et non par `searchName` (§4) ;
+- **E** trame enregistrée vide : « Pas de trame » (§5).
+
+## 12. Lot 1 : réalisé
+
+Code (aucun changement visible, la page n'est pas touchée) : `orderTemplateProductMatching.ts`,
+`orderTemplateSupplierRecognition.ts`, `orderTemplateImportDiff.ts`, `orderTemplateSupplierStatus.ts` ;
+tests `test:order-template-matching`, `test:order-template-recognition`, `test:order-template-diff`
+(exemples fictifs), ajoutés à `npm run verify`.
+
+Essai du §4.1 refait avec les 46 produits C10 de hippo_thillois en PROD (liste reconstruite, `select`
+seulement) contre les 49 lignes C10 de TEST, en mode premier import : **4 sûres, 9 probables, 36 à confirmer**
+(29 avec proposition présélectionnée, 7 sans, dont 3 sans aucun candidat), 0 « aucun », 33 produits restés
+non reliés. Cas à réussir : « Sirop framboise » vers « sirop de framboise », « Boisson cranberry » vers « jus
+de cranberry 1l » et « Nectar ananas PET L » vers « Jus d'ananas 1l » sont proposés (à confirmer,
+présélectionnés) ; « Biere grimbergen blonde fût 20 L » et « Bière blonde 1664 5°5 fût 20 L » sont à confirmer
+avec leur bon candidat présélectionné. Le tableau complet a été remis au propriétaire dans la conversation et
+n'est pas enregistré dans le dépôt.
+
+Écarts et points ouverts du lot 1 :
+
+- présélection limitée aux candidats dont tous les mots sont retrouvés (§3.2) ; à valider ;
+- « PET L » lu comme un litre (§3.2) ; à valider ;
+- « Bière 1664 blanche fût 20 L » reste sans présélection : deux produits la revendiquent avec des atouts
+  opposés (contenance identique contre mots identiques), l'ordre validé (C) place la contenance en premier ;
+- le rôle des colonnes mémorisé par fournisseur reste à brancher au lot 2 (§3.5, dernier paragraphe).

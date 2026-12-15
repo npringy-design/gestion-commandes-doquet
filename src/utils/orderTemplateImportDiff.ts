@@ -1,0 +1,130 @@
+// =============================================================
+// utils/orderTemplateImportDiff.ts
+// Différences entre un PDF de trame et le fournisseur retenu : nouveaux, modifiés, retirés,
+// inchangés (simple nombre). Module pur : rien n'est enregistré ici.
+// =============================================================
+
+import type { ImportedTemplateLine, LineMatch } from './orderTemplateProductMatching';
+
+export type LineLink = { kind: 'product'; productId: string } | { kind: 'new' };
+
+export interface DiffProduct {
+  id: string;
+  name: string;
+  storageUnit?: string;
+  packagingUnit?: string;
+}
+
+export interface ResolvedLinks {
+  // undefined : question restée sans réponse.
+  links: Array<LineLink | undefined>;
+  unresolvedLineIndexes: number[];
+}
+
+const NEW_LINK: LineLink = { kind: 'new' };
+
+// Liens des lignes du PDF avec les produits. « Sûr » et « probable » : le produit proposé.
+// « Aucun » : nouveau produit. « À confirmer » : la décision de l'utilisateur, sinon question ouverte.
+// Une ligne vide n'est jamais traitée.
+export const resolveLineLinks = (
+  matches: LineMatch[],
+  decisions: Record<number, LineLink | undefined> = {},
+): ResolvedLinks => {
+  const links: Array<LineLink | undefined> = matches.map(match => {
+    const decision = decisions[match.lineIndex];
+    if (match.level === 'sure' || match.level === 'probable') {
+      if (decision) return decision;
+      return match.preselectedProductId ? { kind: 'product', productId: match.preselectedProductId } : NEW_LINK;
+    }
+    if (match.level === 'none') return decision ?? NEW_LINK;
+    return decision;
+  });
+  const unresolvedLineIndexes = matches
+    .filter((match, index) => match.level === 'toConfirm' && links[index] === undefined)
+    .map(match => match.lineIndex);
+  return { links, unresolvedLineIndexes };
+};
+
+// « Accepter les propositions » : seulement les lignes à confirmer qui ont une proposition présélectionnée.
+export const acceptPreselectedProposals = (
+  matches: LineMatch[],
+  decisions: Record<number, LineLink | undefined>,
+): Record<number, LineLink | undefined> => {
+  const next = { ...decisions };
+  matches.forEach(match => {
+    if (match.level !== 'toConfirm' || next[match.lineIndex] !== undefined) return;
+    if (match.preselectedProductId) next[match.lineIndex] = { kind: 'product', productId: match.preselectedProductId };
+  });
+  return next;
+};
+
+export interface ModifiedLine {
+  lineIndex: number;
+  productId: string;
+  changes: Array<'storageUnit' | 'packagingUnit'>;
+}
+
+export interface RemovedProduct {
+  productId: string;
+  // « Garder » : coché par défaut au premier import (keepByDefault), sinon décidé par l'utilisateur.
+  kept: boolean;
+}
+
+export interface TemplateImportDiff {
+  added: number[];
+  modified: ModifiedLine[];
+  removed: RemovedProduct[];
+  unchangedCount: number;
+  unresolvedLineIndexes: number[];
+  // Deux lignes du PDF reliées au même produit (un seul est conservé à l'enregistrement).
+  duplicateProductIds: string[];
+}
+
+const same = (left: string | undefined, right: string | undefined): boolean => (left ?? '').trim() === (right ?? '').trim();
+
+export const diffTemplateImport = (input: {
+  lines: ImportedTemplateLine[];
+  links: Array<LineLink | undefined>;
+  products: DiffProduct[];
+  // « Garder » choisi par produit retiré ; absent : keepByDefault (vrai au premier import).
+  keepDecisions?: Record<string, boolean>;
+  keepByDefault?: boolean;
+}): TemplateImportDiff => {
+  const productsById = new Map(input.products.map(product => [product.id, product]));
+  const added: number[] = [];
+  const modified: ModifiedLine[] = [];
+  const unresolvedLineIndexes: number[] = [];
+  const linkedCount = new Map<string, number>();
+  let unchangedCount = 0;
+
+  input.lines.forEach((line, lineIndex) => {
+    if (line.article.trim() === '') return;
+    const link = input.links[lineIndex];
+    if (link === undefined) { unresolvedLineIndexes.push(lineIndex); return; }
+    if (link.kind === 'new') { added.push(lineIndex); return; }
+    const product = productsById.get(link.productId);
+    if (!product) { added.push(lineIndex); return; }
+    linkedCount.set(link.productId, (linkedCount.get(link.productId) ?? 0) + 1);
+    const changes: ModifiedLine['changes'] = [];
+    if (line.storageUnit !== undefined && !same(line.storageUnit, product.storageUnit)) changes.push('storageUnit');
+    if (line.packagingUnit !== undefined && !same(line.packagingUnit, product.packagingUnit)) changes.push('packagingUnit');
+    if (changes.length > 0) modified.push({ lineIndex, productId: link.productId, changes });
+    else unchangedCount += 1;
+  });
+
+  const removed = input.products
+    .filter(product => !linkedCount.has(product.id))
+    .map((product): RemovedProduct => ({
+      productId: product.id,
+      kept: input.keepDecisions?.[product.id] ?? input.keepByDefault === true,
+    }));
+
+  return {
+    added,
+    modified,
+    removed,
+    unchangedCount,
+    unresolvedLineIndexes,
+    duplicateProductIds: Array.from(linkedCount.entries()).filter(([, count]) => count > 1).map(([id]) => id),
+  };
+};
