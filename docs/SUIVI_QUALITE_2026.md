@@ -486,3 +486,29 @@ Le tableau a une largeur minimale de 840 à 920 px dans un conteneur à défilem
 3. **Trame commande** : ouvre une trame et ressors sans rien modifier ; vérifie dans Supabase (`app_state`, colonne `updated_at` des clés de trame) qu'aucune date n'a changé.
 4. **Taux de prise** : ouvre la page et vérifie que le texte « Paramètres » est correct ; ne clique pas sur « Supprimer import marge » sauf si c'est voulu (une confirmation s'affiche).
 5. **Absence d'écriture inattendue** : pendant 10 minutes sans rien saisir, `updated_at` maximal de `app_state` et `order_line_states` ne doit pas avancer (comparer à la valeur relevée juste avant la promotion).
+
+## Régression du stock en colisage corrigée (commit 9253ab7) et retouches
+
+### Stock compté deux fois : cause et correction
+
+- **Cause** (introduite par `186cbdc`) : l'enregistrement pendant la frappe convertissait les pièces en colis dans le stock, puis la sortie de la case recalculait le total à partir du stock déjà enregistré en y ajoutant le brouillon. Beurre (colis de 1) : 58 devenait 116 ; Crème anglaise (colis de 6) : 8 devenait 14.
+- **Correction** : à l'entrée dans une case, Col. et Pcs. du produit sont figées dans un brouillon ; le total = Col. × conditionnement + Pcs., calculé **uniquement** depuis ce brouillon. Enregistrer une ou dix fois donne donc le même total, une synchronisation reçue pendant la frappe ne le change pas, et la conversion pièces vers colis ne s'affiche qu'à la sortie de la case. L'enregistrement pendant la frappe (600 ms), à la sortie, au masquage et au rechargement reste actif. Le calcul de commande n'est pas modifié.
+- **Tests** (`test-stock-draft`) : séquence complète frappe, pause de plus de 600 ms, enregistrement, sortie par Entrée, Tab, clic, masquage et rechargement ; colis de 1 (58 = 58), colis de 6 (8 = 8 ; 2 colis puis 8 pièces = 20), frappe lente 5 puis 8 = 58, retour dans la case sans changement, enregistrement répété dix fois, synchronisation reçue pendant la frappe, tout effacé = vide, 0 tapé = 0. Rejoué dans le navigateur, sur PC (Entrée, Tab, retour dans la case) et en affichage téléphone.
+
+### Message d'erreur de sauvegarde affiché alors que l'envoi réussit
+
+Tous les cas qui affichent une alerte (toast rouge et/ou pastille) :
+
+1. **Envoi échoué** (réponse non 2xx, réseau coupé, délai dépassé) : « Sauvegarde non confirmée… » ; la valeur est gardée en local et renvoyée (toutes les 30 s, au retour de connexion, à l'ouverture). Légitime.
+2. **Stockage local indisponible** : « Sauvegarde impossible… » / « ne peut pas être sécurisée localement ». Légitime.
+3. **Conflit** (clé de l'état de l'application seulement : une modification plus récente existe sur le serveur) : « Une modification plus récente existe déjà… ». La valeur locale est abandonnée, volontairement ; pastille rouge si la file est vide. Ne concerne pas les lignes de commande (stock) à l'envoi direct.
+4. **Nouvel essai de la file** (ancien envoi resté en attente) : mêmes messages 1 et 3 ; un ancien élément dont le serveur a déjà une version plus récente est écarté avec le message de conflit.
+5. **Reconnexion temps réel** : ne montre pas d'alerte elle-même ; elle relance l'essai de la file (cas 4).
+6. **Masquage ou fermeture de page (fausse alerte, prouvée)** : `flushReliablePendingSaves` appelait l'alerte « non confirmée » **avant** l'envoi, donc même quand l'envoi réussissait ensuite (valeur bien reçue, message affiché quand même). Se produit à chaque masquage de l'onglet (changement d'onglet, fenêtre réduite ou recouverte), fermeture et départ de la page. Preuve : le test `test-flush-no-false-alarm` échouait avant correction (une alerte reçue, envoi confirmé). **Corrigé** : écriture locale d'abord (filet conservé), alerte uniquement si l'envoi échoue vraiment (commit `fix(sauvegarde)`).
+- **Non prouvé, non modifié** : une course possible entre le nouvel essai de la file (30 s) et une saisie continue (la file lue avant la confirmation d'un envoi, puis écartée comme « conflit » alors que le serveur a la valeur). Elle n'est pas démontrée par un test ; à surveiller sur TEST. Si le message reparaît sans masquage de page, relever l'heure, l'écran et le texte exact du message pour la trancher.
+
+### Filet d'affichage : espace entre « À Cmd. » et « Qté réelle »
+
+La colonne « Qté réelle » peut être plus large que les 88 px prévus ; « À Cmd. » était collée à 88 px, ce qui laissait un interstice où les cases qui défilent restaient visibles. Le décalage est maintenant la largeur **réelle** mesurée de « Qté réelle » (suivie au redimensionnement) moins 1 px de recouvrement. Vérifié à 1024 px dans le navigateur, largeur normale (88 px) et forcée (140 px) : aucun interstice.
+
+> **Promotion suspendue** (régression du stock en colisage sur TEST, corrigée ci-dessus) : la préparation de la promotion plus haut reste valable mais rien n'est promu tant que la correction n'est pas contrôlée sur TEST ; recompter l'écart avec `main` à ce moment-là.
