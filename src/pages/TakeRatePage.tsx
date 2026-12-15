@@ -122,6 +122,11 @@ const TakeRatePage: React.FC<TakeRatePageProps> = ({ setView, prepImportsByMonth
   const [importSearchByRow, setImportSearchByRow] = useState<Record<string, string>>({});
   const [pendingImportsByRow, setPendingImportsByRow] = useState<Record<string, string[]>>({});
   const [importMessage, setImportMessage] = useState('');
+  const [importMessageIsError, setImportMessageIsError] = useState(false);
+  const showImportMessage = (message: string, isError = false) => {
+    setImportMessage(message);
+    setImportMessageIsError(isError && message !== '');
+  };
   const [isImportingMargin, setIsImportingMargin] = useState(false);
   const [familyFilter, setFamilyFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState<'all' | RowStatus>('all');
@@ -367,7 +372,7 @@ const TakeRatePage: React.FC<TakeRatePageProps> = ({ setView, prepImportsByMonth
 
     persistBaseRows([]);
     persistMarginBase([], '');
-    setImportMessage('Base marge supprimée.');
+    showImportMessage('Base marge supprimée.');
     if (fileInputRef.current) fileInputRef.current.value = '';
   };
 
@@ -380,7 +385,7 @@ const TakeRatePage: React.FC<TakeRatePageProps> = ({ setView, prepImportsByMonth
     importAbortControllerRef.current = controller;
 
     setIsImportingMargin(true);
-    setImportMessage('');
+    showImportMessage('');
 
     try {
       await validateImportFile(file, 'margin-workbook');
@@ -395,13 +400,13 @@ const TakeRatePage: React.FC<TakeRatePageProps> = ({ setView, prepImportsByMonth
       setRows(generatedBase);
       persistBaseRows(generatedBase);
       persistMarginBase(catalog, file.name);
-      setImportMessage(`${catalog.length} produits marge générés • ${sectionCount} sections détectées.`);
+      showImportMessage(`${catalog.length} produits marge générés • ${sectionCount} sections détectées.`);
     } catch (error) {
       if (importAbortControllerRef.current === controller) {
-        setImportMessage(toSafeImportErrorMessage(
+        showImportMessage(toSafeImportErrorMessage(
           error,
           'Import marge impossible. Vérifie que le fichier Excel n’est pas corrompu.',
-        ));
+        ), true);
       }
     } finally {
       if (importAbortControllerRef.current === controller) {
@@ -475,11 +480,11 @@ const TakeRatePage: React.FC<TakeRatePageProps> = ({ setView, prepImportsByMonth
           <div className="border-b border-[#8B431C] bg-[#2F1D14] px-4 py-3 shadow-[0_14px_28px_rgba(66,42,24,0.20)] sm:px-5">
               <div className="flex min-w-0 shrink-0 flex-wrap items-center gap-3">
                 <AppNavTile onClick={() => setView('home')} eyebrow="Retour" icon="home" size="sm" tone="cream">Accueil</AppNavTile>
-                <AppNavTile onClick={() => setView('stats')} eyebrow="Retour" icon="settings" size="sm" tone="cream">Parametres</AppNavTile>
+                <AppNavTile onClick={() => setView('stats')} eyebrow="Retour" icon="settings" size="sm" tone="cream">Paramètres</AppNavTile>
                 <div className="hidden h-12 w-px bg-[#EBC28A]/45 xl:block" />
                 <div className="min-w-0">
                   <h2 className="text-3xl font-black leading-none text-[#FFF7EA]">Taux de prise</h2>
-                <p className="mt-1 text-[10px] font-black uppercase tracking-[0.22em] text-[#F7C05B]">Parametrage</p>
+                <p className="mt-1 text-[10px] font-black uppercase tracking-[0.22em] text-[#F7C05B]">Paramétrage</p>
                 </div>
                 <input ref={fileInputRef} type="file" accept=".xlsx,.xls" className="hidden" onChange={handleImportMarginFile} />
                 <div className="ml-auto flex flex-wrap gap-2">
@@ -504,7 +509,12 @@ const TakeRatePage: React.FC<TakeRatePageProps> = ({ setView, prepImportsByMonth
                   Supprimer import marge
                 </button>
                 {importMessage && (
-                  <p role="status" className="basis-full text-right text-[11px] font-black text-[#7A4B25]">{importMessage}</p>
+                  <p
+                    role={importMessageIsError ? 'alert' : 'status'}
+                    className={`basis-full rounded-xl px-3 py-1.5 text-right text-[11px] font-black ${importMessageIsError ? 'bg-[#FDE7E2] text-[#8A2414]' : 'bg-[#FFF7EA] text-[#2F1D14]'}`}
+                  >
+                    {importMessage}
+                  </p>
                 )}
             </div>
           </div>
