@@ -312,3 +312,5 @@ Ne jamais mettre la `SUPABASE_SERVICE_ROLE_KEY` dans une variable commencant par
 - Lot 4, passage avant promotion : colonne A Cmd. collee a droite 880d7f6, test du parcours du magret d6c9774 ; sourceCode : aucun usage dans le code, rien ajoute ; procedure de promotion (ecarts, export CSV, retour arriere, controles) dans `docs/SUIVI_QUALITE_2026.md`. `npm run verify` vert avant chaque commit. Rien promu sur `main`.
 
 - Regression stock en colisage corrigee (9253ab7 : total calcule depuis le brouillon fige a l entree, plus jamais compte deux fois), fausse alerte de sauvegarde au masquage de page supprimee, espace entre A Cmd. et Qte reelle supprime. Voir `docs/SUIVI_QUALITE_2026.md`. Rien promu sur `main`.
+
+- Promotion vers main faite : a280bdb (avance rapide depuis 237d977), deploiement PROD dpl_GHMbbiWVXjoYdiYf7GY5XFg2Udj9 READY, sauvegarde PROD controlee (app_state 1 365, order_line_states 1 283), controles PROD de l utilisateur bons. Retour arriere : dpl_6bf79iUQFDDMrGuRBdsFCM7WnW9U.
