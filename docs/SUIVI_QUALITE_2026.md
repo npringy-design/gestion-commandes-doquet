@@ -451,7 +451,7 @@ Collée à droite, à côté de « Qté réelle » (largeur fixe de 88 px pour c
 
 Le tableau a une largeur minimale de 840 à 920 px dans un conteneur à défilement horizontal, avec une colonne produit collée à gauche et « Qté réelle » collée à droite ; « À Cmd. » est entre les deux, donc masquée tant qu'on ne défile pas. Solution simple proposée : coller aussi « À Cmd. » à droite, à côté de « Qté réelle » (un décalage de 80 px), sans toucher au reste de la mise en page. Alternatives : réduire les marges de la page entre 1024 et 1280 px, ou resserrer les colonnes secondaires.
 
-## Préparation de la promotion de la branche de test vers main (rien promu)
+## Préparation de la promotion de la branche de test vers main (promu sur `main` avec a280bdb)
 
 ### Ce qui sépare main de la branche
 
@@ -535,7 +535,7 @@ La colonne « Qté réelle » peut être plus large que les 88 px prévus ; « �
 
 ## Taux de prise : rapprochement des ventes et diagnostic des produits sans ventes
 
-Lot sur `codex-setup-staging-workflow` uniquement, rien sur `main`. Commits : `129b384` (mode expert), `26ca2bd` (rapprochement).
+Lot développé sur `codex-setup-staging-workflow`, promu sur `main` le 15/12/2026 avec 8e1dd25. Commits : `129b384` (mode expert), `26ca2bd` (rapprochement).
 
 ### Mode expert
 « CM HT » et « PV TTC » affichent deux décimales ; les totaux restent à l'euro. Contrôlé par `scripts/test-take-rate-vat-margin.mjs`.
@@ -560,7 +560,7 @@ Contrôle sur les 58 liaisons enregistrées de Thillois PROD (copie en lecture s
 
 ## Taux de prise : marge de caisse, accents, rapprochement (lot du 15/12)
 
-Lot sur `codex-setup-staging-workflow` uniquement, rien sur `main`. Commits : `3ab87a8` (marge de caisse), `2c1b99f` (import et accents), `da19ae8` (rapprochement). Tests : `test-take-rate-cash-margin.mjs`, `test-import-keeps-accents.mjs`, `test-take-rate-link-rules.mjs` (règles 7 à 13).
+Lot développé sur `codex-setup-staging-workflow`, promu sur `main` le 15/12/2026 avec 8e1dd25. Commits : `3ab87a8` (marge de caisse), `2c1b99f` (import et accents), `da19ae8` (rapprochement). Tests : `test-take-rate-cash-margin.mjs`, `test-import-keeps-accents.mjs`, `test-take-rate-link-rules.mjs` (règles 7 à 13).
 
 ### 1. Marge à partir de la caisse
 - Colonnes vérifiées sur les 12 mois de Thillois PROD (lecture seule) : `NOMBRE` = `COMPTE_SEUL` + `COMPTE_MENU` partout (un écart de 1 en février), `MONTANT` à 0 pour toutes les lignes à `PRIX_PLU` 0.
@@ -736,7 +736,7 @@ VENTES NON RELIEES apres liaisons auto: 354 (dont 73 a 0 EUR masquees) ; payante
 
 ## Taux de prise : dernières retouches (version enfant, remplacement en un clic, affichage)
 
-Lot sur `codex-setup-staging-workflow` uniquement, rien sur `main`. Le rapprochement n'est plus affiné : les écarts restants viennent de données anciennes (ventes de décembre 2025, classeur PE 2026). Tests : `test-take-rate-link-rules.mjs` (règles 14 à 17) et `test-take-rate-cash-margin.mjs`.
+Lot développé sur `codex-setup-staging-workflow`, promu sur `main` le 15/12/2026 avec 8e1dd25. Le rapprochement n'est plus affiné : les écarts restants viennent de données anciennes (ventes de décembre 2025, classeur PE 2026). Tests : `test-take-rate-link-rules.mjs` (règles 14 à 17) et `test-take-rate-cash-margin.mjs`.
 
 ### 1. Version enfant
 - Un produit sans mention enfant (« kids », « kid », « enfant ») ne se relie jamais automatiquement à un libellé enfant, et inversement (aucune proposition non plus). Une liaison enregistrée de ce type passe en « À vérifier » avec le motif « Version enfant et version adulte mélangées » (cas « Mousse au chocolat » reliée à « Mousse au Chocolat Kids »). Aucune liaison n'est modifiée automatiquement.
@@ -762,7 +762,7 @@ Lot sur `codex-setup-staging-workflow` uniquement, rien sur `main`. Le rapproche
 
 ## Taux de prise : protection du réimport (15/12)
 
-Lot sur `codex-setup-staging-workflow` uniquement, rien sur `main`. Tests : `test-take-rate-freeze-cash.mjs`, `test-take-rate-margin-import.mjs`, `test-take-rate-production-import.mjs`.
+Lot développé sur `codex-setup-staging-workflow`, promu sur `main` le 15/12/2026 avec 8e1dd25. Tests : `test-take-rate-freeze-cash.mjs`, `test-take-rate-margin-import.mjs`, `test-take-rate-production-import.mjs`.
 
 ### 1. Mois figés
 - Figer un mois enregistre aussi les montants de caisse par libellé (MONTANT HT, ventes hors menu, ventes) en plus des ventes. Un mois figé garde donc sa marge de caisse et son « dont X en menu » (résultats identiques au mois ouvert, testé).
