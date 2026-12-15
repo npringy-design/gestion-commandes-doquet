@@ -314,3 +314,5 @@ Ne jamais mettre la `SUPABASE_SERVICE_ROLE_KEY` dans une variable commencant par
 - Regression stock en colisage corrigee (9253ab7 : total calcule depuis le brouillon fige a l entree, plus jamais compte deux fois), fausse alerte de sauvegarde au masquage de page supprimee, espace entre A Cmd. et Qte reelle supprime. Voir `docs/SUIVI_QUALITE_2026.md`. Rien promu sur `main`.
 
 - Promotion vers main faite : a280bdb (avance rapide depuis 237d977), deploiement PROD dpl_GHMbbiWVXjoYdiYf7GY5XFg2Udj9 READY, sauvegarde PROD controlee (app_state 1 365, order_line_states 1 283), controles PROD de l utilisateur bons. Retour arriere : dpl_6bf79iUQFDDMrGuRBdsFCM7WnW9U.
+
+- Taux de prise : marge en euros HT = TTC / (1+TVA) - cout (TVA 20 % alcools, 10 % le reste), aucune correction de donnees, A verifier exclu du total, PV TTC. Jeu d essai TEST ajoute (Thillois, decembre). Voir `docs/SUIVI_QUALITE_2026.md`. Rien sur `main`.

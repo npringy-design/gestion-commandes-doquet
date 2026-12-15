@@ -512,3 +512,23 @@ Tous les cas qui affichent une alerte (toast rouge et/ou pastille) :
 La colonne « Qté réelle » peut être plus large que les 88 px prévus ; « À Cmd. » était collée à 88 px, ce qui laissait un interstice où les cases qui défilent restaient visibles. Le décalage est maintenant la largeur **réelle** mesurée de « Qté réelle » (suivie au redimensionnement) moins 1 px de recouvrement. Vérifié à 1024 px dans le navigateur, largeur normale (88 px) et forcée (140 px) : aucun interstice.
 
 > **Promotion faite le 2026-12-15** : `main` avancé par avance rapide de `237d977` à **`a280bdb`** (17 h 22, Paris), déploiement de production `dpl_GHMbbiWVXjoYdiYf7GY5XFg2Udj9` READY. Aucune migration, aucune écriture de données. Sauvegarde PROD faite et contrôlée avant : `app_state` 1 365 lignes, `order_line_states` 1 283 lignes. **Contrôles PROD faits par l'utilisateur : bons.** Retour arrière resté disponible : `dpl_6bf79iUQFDDMrGuRBdsFCM7WnW9U` (commit `237d977`). Lot 4 et compléments terminés et promus.
+
+## Taux de prise : marge en euros HT (TVA 10 % / 20 %)
+
+### Cause et décision
+- **Cause** : l'ancien parseur du classeur de marge (avant le 2 mai 2026) rangeait le pourcentage de la colonne « Marge % » dans `marginEuro`. Les 222 lignes de Thillois en PROD (`takeRateBaseRows`, toutes `marginSource: auto`) ont `marginPercent` vide et un pourcentage dans `marginEuro` ; le code actuel ne le fait plus. Le prix du classeur est un prix **TTC** (le champ garde le nom `sellPriceHt`).
+- **Constat PROD** : seul Thillois est touché (TEST vide, St-Thibault sans données, un seul mois figé sans ligne à Montevrain). Marge de décembre affichée : **469 429 €**.
+- **Nouveau calcul** (source unique `computeTakeRateMargin`, `src/utils/takeRateResultsModel.ts`) : marge € HT = prix TTC ÷ (1 + TVA) − coût ; marge % = marge ÷ prix HT. Le pourcentage du classeur n'est plus utilisé (il compte 10 % de TVA sur les alcools). TVA : 20 % boissons alcoolisées, 10 % le reste.
+- **Alcools** : reconnus par la famille (vin, bière, alcool, digestif, apéritif, spiritueux, liqueur, champagne, cidre) et par des mots génériques de boissons dans le libellé (whisky, vodka, gin, rhum, cognac, armagnac, calvados, champagne, kir, spritz, sangria, pastis, « irish coffee »…), jamais par marque, sans réglage à l'écran. Marqueurs « sans alcool » prioritaires : « sans alcool », « virgin », « 0.0° » / « 0° », et « soda / jus / limonade / sirop » (suppléments rangés dans une famille d'alcools).
+- **Lignes importées (`auto`)** : `marginEuro` et `marginPercent` enregistrés sont **ignorés**, tout est recalculé : **aucune correction de données, aucune migration, aucune écriture en PROD** ; les 222 lignes suffisent telles quelles. Marge en euros saisie à la main (`manual`) : prioritaire ; pourcentage saisi seul : appliqué au prix HT.
+- **À vérifier** : prix ou coût absent, ou marge supérieure au prix HT : « À vérifier » à l'écran, ligne exclue du total (le nombre de lignes vendues exclues est affiché sous « Marge générée »).
+- **Mois figés** : aucune donnée de mois figé n'est modifiée ; l'affichage recalcule toutefois les lignes `auto` d'un mois figé avec la même formule (aucun mois figé de PROD n'a de lignes).
+- **Écran** : « PV HT » devient « PV TTC », « CA théo » devient « CA théo TTC », « Marge € HT » dans la page de liaison (qui montre la marge recalculée des lignes importées).
+
+### Contrôle sur une copie de la PROD (lecture seule), Thillois, décembre
+- 58 lignes liées à des ventes. **Avant : 469 429 €. Après : 36 914 €** (dont 2 569 € à 20 %, 34 344 € à 10 %). Expresso 1,77 ; double expresso 3,24 ; mojito 6,16 ; Picon bière 33 cl 4,29 ; Beaujolais 75 cl 16,14.
+- Le total ne couvre que les produits liés à des ventes (58 sur 222).
+
+### Jeu d'essai TEST (écrit en TEST uniquement, avec accord)
+- Thillois TEST : `takeRateBaseRows` (valeur avant : liste vide) reçoit 4 lignes `auto` au format PROD (pourcentage dans `marginEuro`) : Expresso, Mojito original, Beaujolais 75 cl, 1664 (0.0°) ; `prepImportsByMonth` (valeur avant : objet vide) reçoit un CSV de décembre : 100, 20, 10 et 30 ventes. Attendu : 177 + 123,20 + 161,40 + 130,20 = 591,80 €. Retour arrière : remettre `[]` et `{}`.
+- À signaler : « Supplément voldka » (famille Topping, faute de frappe dans le classeur) reste à 10 % ; « Irish coffee » passe à 20 % par mot-clé.
