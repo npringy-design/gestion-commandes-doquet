@@ -4,6 +4,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import ts from 'typescript';
+import { readOrderTemplateSources } from './helpers/order-template-sources.mjs';
 
 const root = process.cwd();
 const tempDir = mkdtempSync(join(root, '.template-restore-'));
@@ -37,7 +38,7 @@ try {
   const orphan = { id: 'x', productId: 'inconnu', article: 'Inconnu', storageUnit: '', packagingUnit: 'pièce' };
   assert.equal(order(catalog.insertRestoredTemplateRows([rowOf(0)], [orphan], products, 's')), 'p0,inconnu');
 
-  const page = readFileSync(join(root, 'src', 'pages', 'OrderTemplatePage.tsx'), 'utf8');
+  const page = readOrderTemplateSources(root);
   assert.match(page, /insertRestoredTemplateRows\(prev, restoredRows, products, selectedSupplierId\)/);
   assert.doesNotMatch(page, /\[\.\.\.prev, \.\.\.restoredRows\]/);
   console.log('Trame : une ligne remise reprend sa place d’origine.');

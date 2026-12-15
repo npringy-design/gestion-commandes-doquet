@@ -4,10 +4,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import ts from 'typescript';
+import { readOrderTemplateSources } from './helpers/order-template-sources.mjs';
 
 const sourcePath = join(process.cwd(), 'src', 'utils', 'orderTemplateCatalog.ts');
 const source = readFileSync(sourcePath, 'utf8');
-const pageSource = readFileSync(join(process.cwd(), 'src', 'pages', 'OrderTemplatePage.tsx'), 'utf8');
+const pageSource = readOrderTemplateSources();
 const tempDir = mkdtempSync(join(tmpdir(), 'gestion-order-template-catalog-'));
 
 try {

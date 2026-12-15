@@ -5,6 +5,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import ts from 'typescript';
+import { readOrderTemplateSources } from './helpers/order-template-sources.mjs';
 
 const root = process.cwd();
 const tempDir = mkdtempSync(join(root, '.ratio-table-'));
@@ -199,7 +200,7 @@ try {
   assert.doesNotMatch(table, /w-\[(?:170|70)px\]/, 'plus de colonnes à largeur fixe qui débordent');
 
   // Fenêtres de choix de la trame : l'option sûre est mise en avant, l'option définitive est secondaire (rouge contour).
-  const templatePage = read('src', 'pages', 'OrderTemplatePage.tsx');
+  const templatePage = readOrderTemplateSources(root);
   const choiceDialog = read('src', 'components', 'TemplateChoiceDialog.tsx');
   assert.match(choiceDialog, /primary: [^\n]*bg-\[#2F1D14\]/);
   assert.match(choiceDialog, /dangerOutline: [^\n]*border-\[#B5412D\] bg-white/);

@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import ts from 'typescript';
+import { readOrderTemplateSources } from './helpers/order-template-sources.mjs';
 
 const root = process.cwd();
 const sourcePath = join(root, 'src', 'utils', 'columnMapping.ts');
@@ -88,9 +89,9 @@ try {
   assert.match(rasterScan, /mapColumnsToReferenceColumns\(structure\.columnEdges, reference\.columns\)/);
   assert.doesNotMatch(rasterScan, /COLUMN_MATCH_TOLERANCE/, 'Plus de tolérance fixe de position entre pages');
   assert.match(rasterScan, /unmatchedPages/, 'Les pages aux colonnes non reconnues sont renvoyées');
-  const pageSource = readFileSync(join(root, 'src', 'pages', 'OrderTemplatePage.tsx'), 'utf8');
+  const pageSource = readOrderTemplateSources(root);
   assert.match(pageSource, /colonnes non reconnues, lignes à vérifier/, 'Le rapport signale les pages aux colonnes non reconnues');
-  assert.match(pageSource, /routeImport\(pending, roles, result\.unmatchedPages\)/);
+  assert.match(pageSource, /onRolesReady\(pending, roles, result\.unmatchedPages\)/);
 
   console.log('Association des colonnes OK : largeurs variables entre pages, recouvrement, références vides et pages non reconnues protégés.');
 } finally {

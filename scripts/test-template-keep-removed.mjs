@@ -5,6 +5,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import ts from 'typescript';
+import { readOrderTemplateSources } from './helpers/order-template-sources.mjs';
 
 const root = process.cwd();
 const read = (...parts) => readFileSync(join(root, ...parts), 'utf8').replace(/\r\n/g, '\n');
@@ -43,7 +44,7 @@ try {
   assert.match(dialog, /useState<Set<string>>\(\(\) => new Set\(\)\);\n\s+\/\/ Une suppression demande toujours un clic/, 'aucune suppression par défaut');
   assert.match(dialog, /\.filter\(removed => !reused\.has\(removed\.id\) && !deletedIds\.has\(removed\.id\)\)/, 'seuls les produits non supprimés explicitement sont gardés');
   assert.doesNotMatch(dialog, /Produits supprimés définitivement \(\$\{deletedCount\}\)|supprimés du catalogue avec leur historique/, 'ancienne annonce de suppression automatique retirée');
-  const page = read('src', 'pages', 'OrderTemplatePage.tsx');
+  const page = readOrderTemplateSources(root);
   assert.match(page, /keepRemovedProductsInTemplate\(plannedResult, keptProductIds, products, selectedSupplierId\)/);
   assert.match(page, /commitTemplateSave\(plan\.result, transfers, keptProductIds\)/);
   console.log('Trame : produit absent gardé par défaut, suppression explicite.');

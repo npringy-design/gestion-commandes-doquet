@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import ts from 'typescript';
+import { readOrderTemplateSources } from './helpers/order-template-sources.mjs';
 
 const root = process.cwd();
 const processingPath = join(root, 'src', 'utils', 'importProcessing.ts');
@@ -127,7 +128,7 @@ try {
   const csvSource = readFileSync(join(root, 'src', 'utils', 'csvHelpers.ts'), 'utf8');
   const workerSource = readFileSync(join(root, 'src', 'workers', 'spreadsheetImport.worker.ts'), 'utf8');
   const takeRateSource = readFileSync(join(root, 'src', 'pages', 'TakeRatePage.tsx'), 'utf8');
-  const pdfSource = readFileSync(join(root, 'src', 'pages', 'OrderTemplatePage.tsx'), 'utf8');
+  const pdfSource = readOrderTemplateSources(root);
 
   assert.match(csvSource, /worker:\s*true/, 'PapaParse doit traiter le CSV hors du thread principal');
   assert.match(csvSource, /readSpreadsheetAsCsv\(file\)/, 'Les classeurs mensuels doivent passer par le Worker');

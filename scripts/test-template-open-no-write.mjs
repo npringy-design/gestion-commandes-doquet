@@ -5,6 +5,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import ts from 'typescript';
+import { readOrderTemplateSources } from './helpers/order-template-sources.mjs';
 
 const root = process.cwd();
 const read = (...parts) => readFileSync(join(root, ...parts), 'utf8').replace(/\r\n/g, '\n');
@@ -26,7 +27,7 @@ try {
   const consumeAt = persistence.indexOf('consumeReadOnlyAppStateValue(key, signature)');
   assert.ok(consumeAt > 0 && consumeAt < persistence.indexOf('scheduleReliableAppStateSave('), 'la garde précède toute écriture');
 
-  const page = read('src', 'pages', 'OrderTemplatePage.tsx');
+  const page = readOrderTemplateSources(root);
   assert.equal((page.match(/declareTemplateRowsReadOnly\(resolvedRows\)/g) || []).length, 2, 'ouverture et changement d’onglet déclarent les lignes relues');
   assert.match(page, /Rien n'a changé depuis l'ouverture/);
   assert.match(page, /if \(selectedSupplierId && isTemplateDirty\(\)\)/, 'le changement d’onglet n’écrit que si la trame a changé');

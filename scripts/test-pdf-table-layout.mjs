@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import ts from 'typescript';
+import { readOrderTemplateSources } from './helpers/order-template-sources.mjs';
 
 const root = process.cwd();
 const tempDir = mkdtempSync(join(tmpdir(), 'gestion-pdf-table-layout-'));
@@ -483,7 +484,7 @@ try {
   assert.deepEqual(at(0, 60, 270), { x: 60, y: 100 });
 
   // Intégration dans la page : confirmation, mémorisation, surlignage, scan
-  const pageSource = readFileSync(join(root, 'src', 'pages', 'OrderTemplatePage.tsx'), 'utf8');
+  const pageSource = readOrderTemplateSources(root);
   assert.match(pageSource, /await validateImportFile\(file, 'order-template-pdf'\)/);
   assert.match(pageSource, /new AbortController\(\)/);
   assert.match(pageSource, /withImportTimeout\(/);

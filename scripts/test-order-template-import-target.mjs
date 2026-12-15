@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { loadOrderTemplateModules } from './helpers/load-order-template-modules.mjs';
+import { readOrderTemplateSources } from './helpers/order-template-sources.mjs';
 
 const { modules, tempDir } = await loadOrderTemplateModules([
   'ratioImportNames',
@@ -79,7 +80,7 @@ try {
 
   // 7. La page : fournisseur transmis explicitement, plus d'onglet partagé, un seul bouton d'import.
   {
-    const page = readFileSync(join(process.cwd(), 'src', 'pages', 'OrderTemplatePage.tsx'), 'utf8');
+    const page = readOrderTemplateSources();
     assert.doesNotMatch(page, /ratioTab|setRatioTab/, 'La page ne lit ni ne change l’onglet fournisseur partagé');
     assert.match(page, /const importWithRoles = useCallback\(\(\s*pending: PendingImport,\s*roles: ColumnRole\[\],\s*supplierId: SupplierId \| ''/);
     assert.match(page, /resolveImportTarget\(/);
@@ -98,7 +99,7 @@ try {
     assert.equal(matchesSearch('Crème fraîche', 'CRÈME   FRAICHE'), true);
     assert.equal(matchesSearch('Crème fraîche', 'beurre'), false);
     assert.equal(matchesSearch('Crème fraîche', '  '), true);
-    const page = readFileSync(join(process.cwd(), 'src', 'pages', 'OrderTemplatePage.tsx'), 'utf8');
+    const page = readOrderTemplateSources();
     const grow = readFileSync(join(process.cwd(), 'src', 'components', 'orderTemplate', 'AutoGrowTextarea.tsx'), 'utf8');
     assert.match(grow, /overflow-hidden/);
     assert.match(grow, /scrollHeight/);

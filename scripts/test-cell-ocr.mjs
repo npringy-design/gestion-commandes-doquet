@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import ts from 'typescript';
+import { readOrderTemplateSources } from './helpers/order-template-sources.mjs';
 
 const root = process.cwd();
 const tempDir = mkdtempSync(join(tmpdir(), 'gestion-cell-ocr-'));
@@ -134,7 +135,7 @@ try {
     'La voie cellule par cellule n’utilise pas la grille issue des traits du PDF ni les anciens correctifs d’unités');
   assert.doesNotMatch(rasterScan, /fetch\(|openai/i, 'Aucun appel externe');
 
-  const pageSource = readFileSync(join(root, 'src', 'pages', 'OrderTemplatePage.tsx'), 'utf8');
+  const pageSource = readOrderTemplateSources(root);
   assert.match(pageSource, /createRasterScanSession\(/);
   assert.match(pageSource, /session\.readFirstPage\(\)/, 'La page 1 est lue avant la confirmation des colonnes');
   assert.match(pageSource, /session\.completeFirstPage\(/);

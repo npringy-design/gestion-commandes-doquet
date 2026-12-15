@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import ts from 'typescript';
+import { readOrderTemplateSources } from './helpers/order-template-sources.mjs';
 
 const root = process.cwd();
 const modelPath = join(root, 'src', 'utils', 'importFileValidation.ts');
@@ -108,7 +109,7 @@ try {
 
   const statsSource = readFileSync(join(root, 'src', 'pages', 'StatsPage.tsx'), 'utf8');
   const takeRateSource = readFileSync(join(root, 'src', 'pages', 'TakeRatePage.tsx'), 'utf8');
-  const orderTemplateSource = readFileSync(join(root, 'src', 'pages', 'OrderTemplatePage.tsx'), 'utf8');
+  const orderTemplateSource = readOrderTemplateSources(root);
 
   assert.match(statsSource, /await validateImportFile\(file, 'tabular'\)[\s\S]*?readFileAsCSV\(file\)/);
   assert.match(takeRateSource, /await validateImportFile\(file, 'margin-workbook'\)[\s\S]*?buildMarginCatalogInWorker\(file, controller\.signal\)/);
