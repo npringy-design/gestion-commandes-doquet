@@ -60,7 +60,7 @@ try {
   assert.equal(computed[0].takeRate, 12);
   assert.equal(computed[0].marginTotal, 81.6);
   assert.ok(Math.abs(computed[0].caTheo - 106.8) < 1e-9);
-  assert.equal(computed[1].marginEuro, 8.9, 'La marge doit être calculée depuis le pourcentage si le montant manque');
+  assert.equal(computed[1].marginEuro, 8.09, 'Sans montant, le pourcentage saisi s’applique au prix HT (17,80 TTC ÷ 1,10 × 50 %)');
   assert.deepEqual(computed.map(row => row.rank), [1, 2]);
 
   const sortedByMargin = model.buildTakeRateResultRows({

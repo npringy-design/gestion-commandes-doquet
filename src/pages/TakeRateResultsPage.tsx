@@ -8,7 +8,9 @@ import { resolveTakeRateMonthCovers } from '../utils/takeRateSnapshot';
 import {
   buildTakeRateResultRows,
   getMaxTakeRate,
-  parseTakeRateNumber as parseNumber,
+  countTakeRateRowsExcludedFromMargin,
+  takeRateMarginReviewLabel,
+  type TakeRateMarginReviewReason,
   type TakeRateSortKey,
 } from '../utils/takeRateResultsModel';
 import { buildTakeRateSalesMap } from '../utils/takeRateSalesParser';
@@ -44,6 +46,17 @@ const formatCurrency = (value: number) =>
     minimumFractionDigits: 0,
     maximumFractionDigits: 0,
   }).format(Math.round(value))} €`;
+
+const formatMoney = (value: number) =>
+  `${new Intl.NumberFormat('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value)} €`;
+
+// Marge totale d'une ligne : « À vérifier » (avec le motif en infobulle) quand le calcul est impossible.
+const renderMarginTotal = (row: { needsReview: boolean; reviewReason: TakeRateMarginReviewReason | null; marginTotal: number }) =>
+  row.needsReview ? (
+    <span className="font-black text-[#B45309]" title={row.reviewReason ? takeRateMarginReviewLabel(row.reviewReason) : undefined}>
+      À vérifier
+    </span>
+  ) : row.marginTotal > 0 ? formatCurrency(row.marginTotal) : '—';
 
 const FAMILY_PALETTE: Record<string, { bar: string; badgeBg: string; badgeText: string }> = {
   'Boeuf': { bar: '#D08A24', badgeBg: '#FBF0D8', badgeText: '#6F4B10' },
@@ -135,10 +148,12 @@ const TakeRateResultsPage: React.FC<TakeRateResultsPageProps> = ({ setView, prep
     label: String(row.label ?? ''),
     family: String(row.family ?? ''),
     linkedImports: Array.isArray(row.linkedImports) ? row.linkedImports.map(String) : [],
-    costHt: parseNumber((row as any).costHt),
-    sellPriceHt: parseNumber((row as any).sellPriceHt),
-    marginEuro: parseNumber((row as any).marginEuro),
-    marginPercent: parseNumber((row as any).marginPercent),
+    // Valeurs brutes : le modèle distingue « absent » de « 0 » (marge « à vérifier ») et recalcule la marge HT.
+    costHt: String(row.costHt ?? ''),
+    sellPriceHt: String(row.sellPriceHt ?? ''),
+    marginEuro: String(row.marginEuro ?? ''),
+    marginPercent: String(row.marginPercent ?? ''),
+    marginSource: row.marginSource === 'manual' || row.marginSource === 'auto' ? row.marginSource : '',
   });
 
   useEffect(() => {
@@ -189,6 +204,7 @@ const TakeRateResultsPage: React.FC<TakeRateResultsPageProps> = ({ setView, prep
 
   const totalSales = computedRows.reduce((sum, row) => sum + row.sales, 0);
   const totalMargin = computedRows.reduce((sum, row) => sum + row.marginTotal, 0);
+  const excludedMarginRows = countTakeRateRowsExcludedFromMargin(computedRows);
   const maxTakeRate = getMaxTakeRate(computedRows) || 1;
   return (
     <div className="min-h-screen bg-[#F8DEA3] text-[#2E1B12]" style={pageBackgroundStyle}>
@@ -233,11 +249,20 @@ const TakeRateResultsPage: React.FC<TakeRateResultsPageProps> = ({ setView, prep
           {[
             { label: 'Couverts du mois', value: formatInt(monthCovers) },
             { label: 'Ventes suivies', value: formatInt(totalSales) },
-            { label: 'Marge générée', value: formatCurrency(totalMargin) },
+            {
+              label: 'Marge générée (HT)',
+              value: formatCurrency(totalMargin),
+              note: excludedMarginRows > 0
+                ? `${excludedMarginRows} ligne${excludedMarginRows > 1 ? 's' : ''} vendue${excludedMarginRows > 1 ? 's' : ''} à vérifier, exclue${excludedMarginRows > 1 ? 's' : ''} du total`
+                : '',
+            },
           ].map((item) => (
             <div key={item.label} className="rounded-[22px] border border-[#E7C990] bg-[#FFF0CC] px-5 py-4">
               <p className="text-[10px] font-black uppercase tracking-[0.14em] text-[#A97718]">{item.label}</p>
               <p className="mt-3 text-[22px] font-black text-[#1D120D]">{item.value}</p>
+              {'note' in item && item.note ? (
+                <p className="mt-1 text-[11px] font-bold text-[#B45309]">{item.note}</p>
+              ) : null}
             </div>
           ))}
         </div>
@@ -271,7 +296,7 @@ const TakeRateResultsPage: React.FC<TakeRateResultsPageProps> = ({ setView, prep
                     <p className="mt-3 text-[30px] font-black leading-none text-[#1D120D]">{formatPercent(row.takeRate)}</p>
                     <div className="mt-4 flex items-center justify-between gap-3 text-[12px] text-[#8A6418]">
                       <span>{formatInt(row.sales)} ventes</span>
-                      <span className="font-semibold">{row.marginTotal > 0 ? formatCurrency(row.marginTotal) : '—'}</span>
+                      <span className="font-semibold">{renderMarginTotal(row)}</span>
                     </div>
                   </div>
                 );
@@ -397,7 +422,7 @@ const TakeRateResultsPage: React.FC<TakeRateResultsPageProps> = ({ setView, prep
                       <div className="w-[84px] text-right">
                         <p className="text-[11px] uppercase tracking-[0.05em] text-[#B38A3A]">Marge</p>
                         <p className="mt-1 text-[14px] font-semibold text-[#8A6418]">
-                          {row.marginTotal > 0 ? formatCurrency(row.marginTotal) : '—'}
+                          {renderMarginTotal(row)}
                         </p>
                       </div>
 
@@ -405,9 +430,10 @@ const TakeRateResultsPage: React.FC<TakeRateResultsPageProps> = ({ setView, prep
                         <div className="flex gap-5 border-l border-[#E7C990] pl-5">
                           {[
                             { label: 'CM HT', value: row.costHt > 0 ? formatCurrency(row.costHt) : '—' },
-                            { label: 'PV HT', value: row.sellPriceHt > 0 ? formatCurrency(row.sellPriceHt) : '—' },
-                            { label: 'Marge %', value: row.marginPercent !== 0 ? formatPercent(row.marginPercent) : '—' },
-                            { label: 'CA théo', value: row.caTheo > 0 ? formatCurrency(row.caTheo) : '—' },
+                            { label: 'PV TTC', value: row.sellPriceHt > 0 ? formatCurrency(row.sellPriceHt) : '—' },
+                            { label: `Marge € HT (TVA ${Math.round(row.vatRate * 100)} %)`, value: row.needsReview ? '—' : formatMoney(row.marginEuro) },
+                            { label: 'Marge %', value: row.needsReview ? '—' : formatPercent(row.marginPercent) },
+                            { label: 'CA théo TTC', value: row.caTheo > 0 ? formatCurrency(row.caTheo) : '—' },
                           ].map((entry) => (
                             <div key={entry.label} className="w-[74px] text-right">
                               <p className="text-[10px] uppercase tracking-[0.06em] text-[#B38A3A]">{entry.label}</p>

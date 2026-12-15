@@ -16,7 +16,7 @@ import {
   resolveTakeRateMonthCovers,
   setFrozenTakeRateMonth,
 } from '../utils/takeRateSnapshot';
-import { normalizeTakeRateKey as normalize } from '../utils/takeRateResultsModel';
+import { computeTakeRateMargin, normalizeTakeRateKey as normalize } from '../utils/takeRateResultsModel';
 import { buildTakeRateImportRows, buildTakeRateSalesObject } from '../utils/takeRateSalesParser';
 import {
   applyAutomaticTakeRateLinks,
@@ -689,7 +689,7 @@ const TakeRatePage: React.FC<TakeRatePageProps> = ({ setView, prepImportsByMonth
                   <th className="border-b border-[#EBC28A] px-3 py-4 text-left text-[12px] font-black uppercase tracking-[0.07em]">Famille</th>
                   <th className="border-b border-[#EBC28A] px-3 py-4 text-left text-[12px] font-black uppercase tracking-[0.07em]">CR €</th>
                   <th className="border-b border-[#EBC28A] px-3 py-4 text-left text-[12px] font-black uppercase tracking-[0.07em]">Prix TTC €</th>
-                  <th className="border-b border-[#EBC28A] px-3 py-4 text-left text-[12px] font-black uppercase tracking-[0.07em]">Marge €</th>
+                  <th className="border-b border-[#EBC28A] px-3 py-4 text-left text-[12px] font-black uppercase tracking-[0.07em]">Marge € HT</th>
                   <th className="border-b border-[#EBC28A] px-3 py-4 text-left text-[12px] font-black uppercase tracking-[0.07em]">Marge %</th>
                   <th className="border-b border-[#EBC28A] px-3 py-4 text-left text-[12px] font-black uppercase tracking-[0.07em]">Recherche import</th>
                   <th className="border-b border-[#EBC28A] px-3 py-4 text-left text-[12px] font-black uppercase tracking-[0.07em]">Ventes</th>
@@ -707,6 +707,14 @@ const TakeRatePage: React.FC<TakeRatePageProps> = ({ setView, prepImportsByMonth
                 ) : (
                   filteredRows.map((row, rowIndex) => {
                     const status = getTakeRateMappingStatus(row, importSalesByName);
+                    // Ligne importée (« auto ») : marge HT recalculée (TVA 10 % / 20 %), jamais le pourcentage du classeur.
+                    const computedMargin = row.marginSource === 'auto' ? computeTakeRateMargin(row) : null;
+                    const marginEuroValue = computedMargin
+                      ? (computedMargin.needsReview ? '' : computedMargin.marginEuro.toFixed(2).replace('.', ','))
+                      : (row.marginEuro ?? '');
+                    const marginPercentValue = computedMargin
+                      ? (computedMargin.needsReview ? '' : computedMargin.marginPercent.toFixed(1).replace('.', ','))
+                      : (row.marginPercent ?? '');
                     const meta = statusMeta[status];
                     const rowSales = getRowSales(row);
                     const takeRate = monthCovers > 0 ? (rowSales / monthCovers) * 100 : 0;
@@ -788,7 +796,7 @@ const TakeRatePage: React.FC<TakeRatePageProps> = ({ setView, prepImportsByMonth
                         <td className="border-b border-[#E8D8C8] px-3 py-3 align-top">
                           <input
                             type="text"
-                            value={row.marginEuro ?? ''}
+                            value={marginEuroValue}
                             onChange={(e) => updateRow(row.id, { marginEuro: e.target.value })}
                             disabled={isMonthFrozen}
                             placeholder="0,00"
@@ -799,7 +807,7 @@ const TakeRatePage: React.FC<TakeRatePageProps> = ({ setView, prepImportsByMonth
                         <td className="border-b border-[#E8D8C8] px-3 py-3 align-top">
                           <input
                             type="text"
-                            value={row.marginPercent ?? ''}
+                            value={marginPercentValue}
                             onChange={(e) => updateRow(row.id, { marginPercent: e.target.value })}
                             disabled={isMonthFrozen}
                             placeholder="0,0"
