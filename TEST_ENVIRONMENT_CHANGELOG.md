@@ -316,3 +316,5 @@ Ne jamais mettre la `SUPABASE_SERVICE_ROLE_KEY` dans une variable commencant par
 - Promotion vers main faite : a280bdb (avance rapide depuis 237d977), deploiement PROD dpl_GHMbbiWVXjoYdiYf7GY5XFg2Udj9 READY, sauvegarde PROD controlee (app_state 1 365, order_line_states 1 283), controles PROD de l utilisateur bons. Retour arriere : dpl_6bf79iUQFDDMrGuRBdsFCM7WnW9U.
 
 - Taux de prise : marge en euros HT = TTC / (1+TVA) - cout (TVA 20 % alcools, 10 % le reste), aucune correction de donnees, A verifier exclu du total, PV TTC. Jeu d essai TEST ajoute (Thillois, decembre). Voir `docs/SUIVI_QUALITE_2026.md`. Rien sur `main`.
+
+- Taux de prise : mode expert avec CM HT et PV TTC a deux decimales (129b384) ; rapprochement automatique avec regles generiques (mot court, contenances, sans alcool, une vente pour un seul produit), doublons signales a l ecran, liaisons douteuses en A verifier sans rien modifier (26ca2bd). Diagnostic des produits sans ventes dans `docs/SUIVI_QUALITE_2026.md`. Rien sur `main`.

@@ -532,3 +532,28 @@ La colonne « Qté réelle » peut être plus large que les 88 px prévus ; « �
 ### Jeu d'essai TEST (écrit en TEST uniquement, avec accord)
 - Thillois TEST : `takeRateBaseRows` (valeur avant : liste vide) reçoit 4 lignes `auto` au format PROD (pourcentage dans `marginEuro`) : Expresso, Mojito original, Beaujolais 75 cl, 1664 (0.0°) ; `prepImportsByMonth` (valeur avant : objet vide) reçoit un CSV de décembre : 100, 20, 10 et 30 ventes. Attendu : 177 + 123,20 + 161,40 + 130,20 = 591,80 €. Retour arrière : remettre `[]` et `{}`.
 - À signaler : « Supplément voldka » (famille Topping, faute de frappe dans le classeur) reste à 10 % ; « Irish coffee » passe à 20 % par mot-clé.
+
+## Taux de prise : rapprochement des ventes et diagnostic des produits sans ventes
+
+Lot sur `codex-setup-staging-workflow` uniquement, rien sur `main`. Commits : `129b384` (mode expert), `26ca2bd` (rapprochement).
+
+### Mode expert
+« CM HT » et « PV TTC » affichent deux décimales ; les totaux restent à l'euro. Contrôlé par `scripts/test-take-rate-vat-margin.mjs`.
+
+### Règles génériques du rapprochement automatique (`takeRateMappingModel.ts`)
+1. Un mot court (4 lettres ou moins, hors contenance) ne se relie qu'à un libellé identique, jamais à un morceau d'un autre nom (« Thé » / « Sex on the Beach »).
+2. Deux contenances différentes ne se relient jamais automatiquement (cl, ml, L, g, kg ; « 37,5cl », « 1lL » = 1 litre).
+3. Une version sans alcool (0.0°, 00, sans alcool, virgin) ne se relie jamais à la version avec alcool.
+4. Une même vente ne compte pas pour deux produits : l'auto-lien ignore une vente déjà reliée ; les doublons sont signalés à l'écran (page Taux de prise et page Résultats) avec les produits concernés.
+5. Aucune liaison enregistrée n'est modifiée. Les liaisons douteuses passent en « À vérifier » avec leur motif.
+Tests : `scripts/test-take-rate-link-rules.mjs` (un bloc par règle), `scripts/test-take-rate-mapping.mjs` inchangé et vert.
+
+Contrôle sur les 58 liaisons enregistrées de Thillois PROD (copie en lecture seule) : 8 lignes passent en « À vérifier » (1664 0.0° ; Thé ; Sex on the beach ; Perrier 33 cl reliée à « Perrier 1L » ; San Pellegrino 1L et 50 cl ; Vittel 1L et 50 cl). Trois ventes sont comptées deux fois : « Sex on the Beach » (Thé et Sex on the beach), « San Pellegrino 1L », « Vittel 1L ». Les 50 autres liaisons restent OK. Cause des liaisons Vittel / San Pellegrino / 1664 : l'algorithme actuel ne peut pas les produire, elles viennent d'anciennes versions ou d'une saisie manuelle.
+
+### Diagnostic : produits sans ventes (PROD Thillois, décembre, lecture seule, rien codé)
+- Import de décembre : 453 libellés, 437 avec ventes, 33 542 ventes ; 56 libellés reliés ; **381 libellés non reliés = 28 189 ventes (84 %)**.
+- Les ventes existent bien dans l'import pour les 38 vins (43 libellés, 969 ventes) et les 17 bières (26 libellés, 1 347 ventes dont 153 reliées).
+- Pourquoi le rapprochement échoue : le produit porte le nom de la fiche fournisseur (« BROUILLY AOP - Georges Duboeuf 75cl », « IGP Pays d'Oc Cabernet Sauvignon - (Rouge) 25cl ») ; la caisse vend sous le nom court de l'ardoise (« Verre Brouilly AOP », « Bouteille Brouilly AOP », « 25cl Cabernet », « Bouteille Martel »). Il manque donc des mots communs, et la contenance (75 cl) correspond à « Bouteille », « 12 » ou « BT » en caisse. Même constat pour les bières : produit « 1664 blonde (5,5°) - 33 cl », caisse « 1664 33cl » ; « Grimbergen blonde (6.7°) - 25 cl », caisse « Grimbergen 25cl » ; « Picon bière - 33 cl », caisse « Picon Bière 33cl » ; « Monaco / panache - 25 cl », caisse « Monaco 25cl » (et « Panache 25cl »). Ces bières ont pourtant des mots et une contenance communs ; elles échouent car le jeton « blonde », « blanc » ou le degré (« 5,5° ») du produit est absent du libellé de caisse (règle « tous les mots du produit »).
+- Autres familles non reliées : accompagnements 7 533 ventes (frites 4 061), sauces 4 426, menus 1 205, plats enfant, desserts, glaces, parfums, sirops, plats signature : ces lignes n'existent pas dans les produits du classeur de marge (produits sans prix de revient), ce n'est pas un échec de rapprochement.
+- Plus vendus non reliés : Frites 4 061 ; Supp CHAUD 1 545 ; Sauce Poivre 725 ; Mayonnaise 725 ; Sauce Roquefort 570 ; Sauce Echalotes 516 ; Menu Enfant 505 ; Menu Coup De Coeur 464 ; Sauce Béarnaise 439 ; Sauce Steak Poivre 408 ; Bavette Aloyau 355 ; Haricots Verts 354 ; Sauce BBQ 339 ; Gratin Dauphinois 338 ; Pomme de terre au four 308 ; Bacon 301 ; Café Gourmand 299 ; Burger Montagnard 295 ; Crème Brûlée 283 ; Coca Cherry 275 ; Fuzetea Pêche 267 ; Coca Cola Sans Sucre 257 ; Haché Montagnard 254 ; Kids Cheeseburger 245 ; Onglet Irlandais 242. Liste complète des 381 : à produire sur demande (requête lecture seule).
+- Solution simple proposée (à valider, non codée) : (a) ignorer dans la comparaison les mots d'un produit qui ne figurent jamais dans la caisse (degré, « blonde », « blanc », appellation, producteur), en gardant marque + contenance pour les bières ; (b) pour les vins, relier « Verre X » / « Bouteille X » / « 25cl X » au vin dont le nom contient X, la contenance du produit (15 / 25 / 50 / 75 cl) désignant le verre, le pichet ou la bouteille ; (c) afficher à l'écran les ventes non reliées triées par quantité avec le produit probable proposé, sans réglage à saisir. Rien n'est écrit en base.
