@@ -39,6 +39,11 @@ try {
   assert.deepEqual(m.collectStockDraftWrites({ 'a:cases': '2' }, products), [], 'valeur inchangée : aucune écriture');
   assert.deepEqual(m.collectStockDraftWrites({ 'b:cases': '' }, products), [], 'case vide sur stock vide : rien');
   assert.deepEqual(m.collectStockDraftWrites({ 'a:cases': '', 'a:pieces': '' }, products), [{ productId: 'a', value: '' }]);
+  // Effacer une case alors que l'autre affiche un 0 non tapé : le stock redevient vide ; un 0 tapé reste 0.
+  assert.deepEqual(m.collectStockDraftWrites({ 'a:cases': '' }, [{ id: 'a', stock: 10, packaging: 5 }]), [{ productId: 'a', value: '' }]);
+  assert.deepEqual(m.collectStockDraftWrites({ 'a:cases': '' }, [{ id: 'a', stock: 13, packaging: 5 }]), [{ productId: 'a', value: '3' }], 'Pcs. non nul : conservé');
+  assert.deepEqual(m.collectStockDraftWrites({ 'a:cases': '', 'a:pieces': '0' }, [{ id: 'a', stock: 10, packaging: 5 }]), [{ productId: 'a', value: '0' }], '0 tapé : reste 0');
+  assert.deepEqual(m.collectStockDraftWrites({ 'a:cases': '0' }, [{ id: 'a', stock: 10, packaging: 5 }]), [{ productId: 'a', value: '0' }], '0 tapé en Col. : reste 0');
   // Une synchronisation reçue change le stock : le calcul repart de la valeur reçue, la frappe reste dans le brouillon.
   assert.deepEqual(
     m.collectStockDraftWrites({ 'a:cases': '4' }, [{ id: 'a', stock: 13, packaging: 5 }]),

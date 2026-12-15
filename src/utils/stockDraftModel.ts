@@ -47,8 +47,18 @@ export const collectStockDraftWrites = (
     if (!(casesKey in drafts) && !(piecesKey in drafts)) return;
     const split = splitStock(product.stock, product.packaging);
     const emptyStock = product.stock === undefined || product.stock === '';
-    const rawCases = casesKey in drafts ? drafts[casesKey] : (emptyStock ? '' : String(split.stockCases));
-    const rawPieces = piecesKey in drafts ? drafts[piecesKey] : (emptyStock ? '' : String(split.stockPieces));
+    // Case non touchée : sa valeur actuelle. Si l'autre case vient d'être effacée, un 0 qui n'a pas
+    // été tapé (simple reste de la division) compte comme vide : effacer Col. et Pcs. vide le stock,
+    // alors qu'un 0 tapé reste un 0.
+    const derived = (field: StockDraftField): string => {
+      if (emptyStock) return '';
+      const own = field === 'cases' ? split.stockCases : split.stockPieces;
+      const otherKey = field === 'cases' ? piecesKey : casesKey;
+      const otherCleared = otherKey in drafts && drafts[otherKey] === '';
+      return own === 0 && otherCleared ? '' : String(own);
+    };
+    const rawCases = casesKey in drafts ? drafts[casesKey] : derived('cases');
+    const rawPieces = piecesKey in drafts ? drafts[piecesKey] : derived('pieces');
     const value = computeStockFromSplit(product.packaging, rawCases, rawPieces);
     const current = product.stock === undefined || product.stock === '' ? '' : String(product.stock);
     if (value !== current) writes.push({ productId: product.id, value });
