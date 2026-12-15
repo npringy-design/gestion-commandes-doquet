@@ -260,14 +260,29 @@ export const removeAlias = (searchName: string | undefined, alias: string): stri
     .join(ALIAS_SEPARATOR);
 };
 
+const toKg = (amount: string, unit: string): number => {
+  const value = parseFloat(amount.replace(',', '.'));
+  if (!Number.isFinite(value) || value <= 0) return 0;
+  return Math.round((unit === 'kg' ? value : value / 1000) * 10000) / 10000;
+};
+
 // Poids en kg lus dans un libellé (« seau 2.75 Kg », « pièce 150 G » → 0,15).
+// Fourchette (« 250/350g », « 400/500g ») : jamais lue comme une seule borne. Le seul poids retenu est
+// celui annoncé après « pièce » (« env. 250/350g pièce 275 g » → 0,275) ; sans lui, aucun poids n'est lu.
 export const readWeightsInKg = (value: string | undefined): number[] => {
   const text = stripAccents(String(value || ''));
+  if (/\d+(?:[.,]\d+)?\s*\/\s*\d+(?:[.,]\d+)?\s*(?:kg|gr|g)(?![a-z0-9])/.test(text)) {
+    const announced = new Set<number>();
+    for (const match of text.matchAll(/pieces?\s+(?:de\s+)?(\d+(?:[.,]\d+)?)\s*(kg|gr|g)(?![a-z0-9])/g)) {
+      const kg = toKg(match[1], match[2]);
+      if (kg > 0) announced.add(kg);
+    }
+    return announced.size === 1 ? Array.from(announced) : [];
+  }
   const weights: number[] = [];
   for (const match of text.matchAll(/(\d+(?:[.,]\d+)?)\s*(kg|gr|g)(?![a-z0-9])/g)) {
-    const amount = parseFloat(match[1].replace(',', '.'));
-    if (!Number.isFinite(amount) || amount <= 0) continue;
-    weights.push(Math.round((match[2] === 'kg' ? amount : amount / 1000) * 10000) / 10000);
+    const kg = toKg(match[1], match[2]);
+    if (kg > 0) weights.push(kg);
   }
   return weights;
 };
