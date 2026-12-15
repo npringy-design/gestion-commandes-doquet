@@ -386,8 +386,6 @@ const AppRouter: React.FC<AppRouterProps> = ({
         setProducts={state.setProducts}
         updateOrderLineField={state.updateOrderLineField}
         supplierConfigs={state.supplierConfigs}
-        ratioTab={state.ratioTab}
-        setRatioTab={state.setRatioTab}
         openNewRatioProducts={state.openNewRatioProducts}
         supabaseLoaded={state.supabaseLoaded}
       />,

@@ -34,7 +34,6 @@ import {
 import {
   COLUMN_ROLES,
   COLUMN_ROLE_LABELS,
-  applyStoredMapping,
   buildStoredMapping,
   getNonEmptyColumnIndexes,
   getPreviewRows,
@@ -75,6 +74,10 @@ import {
 } from '../utils/templateHistoryTransfer';
 import TemplateSavePlanDialog from '../components/TemplateSavePlanDialog';
 import TemplateChoiceDialog from '../components/TemplateChoiceDialog';
+import { resolveImportTarget, collectStoredRoleSets } from '../utils/orderTemplateImportTarget';
+import { recognizeTemplateSupplier, type SupplierScore } from '../utils/orderTemplateSupplierRecognition';
+import type { ImportedTemplateLine } from '../utils/orderTemplateProductMatching';
+import { getTemplateSupplierStatus, sortTemplateSupplierStatuses, type TemplateSupplierState } from '../utils/orderTemplateSupplierStatus';
 
 GlobalWorkerOptions.workerSrc = pdfWorkerSrc;
 
@@ -88,8 +91,6 @@ interface OrderTemplatePageProps {
   setProducts: React.Dispatch<React.SetStateAction<ProductWithHistory[]>>;
   updateOrderLineField: (productId: string, field: OrderLineField, value: number | '') => void;
   supplierConfigs: Record<string, SupplierConfig>;
-  ratioTab: SupplierId;
-  setRatioTab: React.Dispatch<React.SetStateAction<SupplierId>>;
   openNewRatioProducts: (supplierId: string, productIds: string[]) => void;
   supabaseLoaded: boolean;
 }
@@ -132,6 +133,33 @@ interface PendingImport {
   previewRows: string[][];
 }
 
+// PDF lu, colonnes arrêtées, fournisseur pas encore décidé : l'import attend sa confirmation.
+interface ImportTargetPrompt {
+  pending: PendingImport;
+  roles: ColumnRole[];
+  unmatchedPages: number[];
+  lines: ImportedTemplateLine[];
+  // Fournisseurs écartés par « Ce n'est pas lui ».
+  rejected: string[];
+  // recognized : fournisseur reconnu, à confirmer ; ask : reconnaissance incertaine, on demande.
+  mode: 'recognized' | 'ask';
+  supplierId?: string;
+  ranking: SupplierScore[];
+  alert?: { chosenSupplierId: string; recognizedSupplierId: string };
+}
+
+const TEMPLATE_STATE_LABELS: Record<TemplateSupplierState, string> = {
+  toReimport: 'À réimporter',
+  noTemplate: 'Pas de trame',
+  upToDate: 'À jour',
+};
+
+const TEMPLATE_STATE_CLASSES: Record<TemplateSupplierState, string> = {
+  toReimport: 'bg-[#F6C79B] text-[#7A3A0C]',
+  noTemplate: 'bg-[#EFE2CC] text-[#6A5238]',
+  upToDate: 'bg-[#DDEBCF] text-[#3F5A2D]',
+};
+
 const makeRowId = () => `row_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
 const TEMPLATE_AUTO_SAVE_DELAY_MS = 400;
 
@@ -152,8 +180,6 @@ const OrderTemplatePage: React.FC<OrderTemplatePageProps> = ({
   setProducts,
   updateOrderLineField,
   supplierConfigs,
-  ratioTab,
-  setRatioTab,
   openNewRatioProducts,
   supabaseLoaded,
 }) => {
@@ -185,7 +211,17 @@ const OrderTemplatePage: React.FC<OrderTemplatePageProps> = ({
     () => getOrderTemplateSupplierOptions(supplierConfigs),
     [supplierConfigs]
   );
-  const selectedSupplierId: SupplierId | '' = supplierOptions.some((config) => config.id === ratioTab) ? ratioTab : '';
+  // Trame ouverte (écran « Trame d'un fournisseur »). Propre à cette page : elle ne dépend pas de
+  // l'onglet fournisseur partagé avec Calcul vente ratio.
+  const [openedSupplierId, setOpenedSupplierId] = useState<SupplierId | ''>('');
+  const selectedSupplierId: SupplierId | '' = supplierOptions.some((config) => config.id === openedSupplierId) ? openedSupplierId : '';
+  const [targetPrompt, setTargetPrompt] = useState<ImportTargetPrompt | null>(null);
+  const [searchText, setSearchText] = useState('');
+  const [isDragging, setIsDragging] = useState(false);
+  const supplierStatuses = useMemo(() => sortTemplateSupplierStatuses(supplierOptions.map(config => (
+    getTemplateSupplierStatus({ supplierId: config.id, products, templatesBySupplier: orderTemplatesBySupplier })
+  ))), [orderTemplatesBySupplier, products, supplierOptions]);
+  const supplierNameOf = (supplierId: string): string => supplierConfigs[supplierId]?.name || supplierId;
 
   const isProcessing = step === 'reading' || step === 'ocr';
   // Fournisseur auquel appartient le tableau de travail affiché. Tant qu'il ne
@@ -212,9 +248,7 @@ const OrderTemplatePage: React.FC<OrderTemplatePageProps> = ({
   }, [orderTemplateRows, products, selectedSupplierId]);
   const catalogOnlyProductCount = catalogOnlyProducts.length;
   const [choicePrompt, setChoicePrompt] = useState<
-    | { kind: 'clear' }
-    | { kind: 'row'; rowId: string; productId: string; productName: string }
-    | null
+    { kind: 'row'; rowId: string; productId: string; productName: string } | null
   >(null);
 
   const hasRowsToCreate = !!selectedSupplierId && orderTemplateRows.some(row => {
@@ -355,26 +389,38 @@ const OrderTemplatePage: React.FC<OrderTemplatePageProps> = ({
     updateOrderLineField,
   ]);
 
-  const openSupplierTemplate = useCallback((supplierId: SupplierId) => {
-    if (supplierId === selectedSupplierId) return;
+  // Ouvre la trame d'un fournisseur. Ouvrir n'écrit rien : la signature de départ est déclarée en lecture
+  // seule, et seule une modification (ou un import) déclenche l'enregistrement automatique.
+  const enterSupplier = useCallback((supplierId: SupplierId, importedRows?: OrderTemplateRow[]) => {
+    userEditedTemplateRef.current = false;
+    const resolvedRows = resolveTemplateRowsForSupplier(orderTemplatesBySupplier, products, supplierId);
+    baselineSignatureRef.current = declareTemplateRowsReadOnly(resolvedRows);
+    setOrderTemplateRows(importedRows ?? resolvedRows);
+    setOpenedSupplierId(supplierId);
+    setHydratedSupplierId(supplierId);
+    setSearchText('');
+  }, [orderTemplatesBySupplier, products, setOrderTemplateRows]);
 
+  const openSupplierTemplate = useCallback((supplierId: SupplierId) => {
+    setImportQualityReport(null);
+    setFlaggedRowIds(new Set());
+    setFlaggedRowReasons({});
+    enterSupplier(supplierId);
+  }, [enterSupplier]);
+
+  const closeSupplierTemplate = useCallback(() => {
     if (selectedSupplierId && isTemplateDirty()) {
       const linkedCurrentRows = linkTemplateRowsToExistingProducts(orderTemplateRows, products, selectedSupplierId);
       setOrderTemplatesBySupplier(prev => ({ ...prev, [selectedSupplierId]: linkedCurrentRows }));
     }
-
     userEditedTemplateRef.current = false;
-    setRatioTab(supplierId);
-    const resolvedRows = resolveTemplateRowsForSupplier(orderTemplatesBySupplier, products, supplierId);
-    baselineSignatureRef.current = declareTemplateRowsReadOnly(resolvedRows);
-    setOrderTemplateRows(resolvedRows);
-    setHydratedSupplierId(supplierId);
+    baselineSignatureRef.current = null;
+    setOpenedSupplierId('');
+    setHydratedSupplierId('');
     setImportQualityReport(null);
     setFlaggedRowIds(new Set());
     setFlaggedRowReasons({});
-    setPendingImport(null);
-    disposeRasterSession();
-  }, [disposeRasterSession, orderTemplateRows, orderTemplatesBySupplier, products, selectedSupplierId, setOrderTemplateRows, setOrderTemplatesBySupplier, setRatioTab]);
+  }, [orderTemplateRows, products, selectedSupplierId, setOrderTemplatesBySupplier]);
 
   // Applique l'enregistrement de la trame. Les reprises d'historique confirmées
   // sont appliquées avant la suppression de l'ancien produit.
@@ -465,9 +511,11 @@ const OrderTemplatePage: React.FC<OrderTemplatePageProps> = ({
   }, [canImport, commitTemplateSave, orderTemplateRows, products, selectedSupplierId, showToast]);
 
   // Importe les lignes d'une lecture avec les rôles de colonnes retenus.
+  // Le fournisseur est toujours transmis explicitement : jamais lu dans l'onglet partagé.
   const importWithRoles = useCallback((
     pending: PendingImport,
     roles: ColumnRole[],
+    supplierId: SupplierId | '',
     unmatchedPages: number[] = [],
   ): boolean => {
     const extracted = extractTemplateRows(pending.layouts, roles, pending.headerTexts);
@@ -494,16 +542,15 @@ const OrderTemplatePage: React.FC<OrderTemplatePageProps> = ({
       return false;
     }
 
-    setOrderTemplateRows(importedRows);
+    if (!supplierId) return false;
+    enterSupplier(supplierId, importedRows);
     setFlaggedRowIds(new Set(
       extracted.rows.flatMap((row, index) => (row.reasons.length > 0 ? [importedRows[index].id] : [])),
     ));
     setFlaggedRowReasons(Object.fromEntries(
       extracted.rows.flatMap((row, index) => (row.reasons.length > 0 ? [[importedRows[index].id, row.reasons]] : [])),
     ));
-    if (selectedSupplierId) {
-      saveStoredColumnMapping(selectedSupplierId, buildStoredMapping(pending.headerTexts, roles));
-    }
+    saveStoredColumnMapping(supplierId, buildStoredMapping(pending.headerTexts, roles));
 
     if (unmatchedPages.length > 0) {
       showToast(
@@ -521,7 +568,96 @@ const OrderTemplatePage: React.FC<OrderTemplatePageProps> = ({
       showToast(`✓ ${importedRows.length} ligne(s) importée(s)`, 'success');
     }
     return true;
-  }, [selectedSupplierId, setOrderTemplateRows, showToast]);
+  }, [enterSupplier, showToast]);
+
+  // Lignes lues avec ces rôles, pour reconnaître le fournisseur.
+  const readLines = useCallback((pending: PendingImport, roles: ColumnRole[]): ImportedTemplateLine[] => (
+    extractTemplateRows(pending.layouts, roles, pending.headerTexts).rows.map(row => ({
+      article: row.article,
+      code: row.code || undefined,
+      storageUnit: row.storageUnit,
+      packagingUnit: row.packagingUnit,
+    }))
+  ), []);
+
+  const recognitionInput = useCallback((lines: ImportedTemplateLine[], rejected: string[] = []) => ({
+    lines,
+    supplierIds: templateSupplierIds,
+    products,
+    templatesBySupplier: orderTemplatesBySupplier,
+    rejectedSupplierIds: rejected,
+  }), [orderTemplatesBySupplier, products, templateSupplierIds]);
+
+  // Colonnes arrêtées : on reconnaît le fournisseur, puis on le fait confirmer ou choisir.
+  const routeImport = useCallback((pending: PendingImport, roles: ColumnRole[], unmatchedPages: number[] = []) => {
+    const lines = readLines(pending, roles);
+    if (lines.length === 0) {
+      importWithRoles(pending, roles, '', unmatchedPages);
+      return;
+    }
+    const decision = resolveImportTarget(recognitionInput(lines));
+    setTargetPrompt({
+      pending,
+      roles,
+      unmatchedPages,
+      lines,
+      rejected: [],
+      mode: decision.kind === 'recognized' ? 'recognized' : 'ask',
+      supplierId: decision.kind === 'recognized' ? decision.supplierId : undefined,
+      ranking: decision.kind === 'recognized' || decision.kind === 'ask' ? decision.ranking : [],
+    });
+  }, [importWithRoles, readLines, recognitionInput]);
+
+  const finishImport = (prompt: ImportTargetPrompt, supplierId: SupplierId) => {
+    setTargetPrompt(null);
+    setPendingImport(null);
+    importWithRoles(prompt.pending, prompt.roles, supplierId, prompt.unmatchedPages);
+    setStep('done');
+  };
+
+  // « Ce n'est pas lui » : on écarte ce fournisseur et on cherche le suivant, sinon on demande.
+  const rejectRecognizedSupplier = () => {
+    if (!targetPrompt?.supplierId) return;
+    const rejected = [...targetPrompt.rejected, targetPrompt.supplierId];
+    const decision = resolveImportTarget(recognitionInput(targetPrompt.lines, rejected));
+    setTargetPrompt({
+      ...targetPrompt,
+      rejected,
+      mode: decision.kind === 'recognized' ? 'recognized' : 'ask',
+      supplierId: decision.kind === 'recognized' ? decision.supplierId : undefined,
+      ranking: decision.kind === 'recognized' || decision.kind === 'ask' ? decision.ranking : [],
+      alert: undefined,
+    });
+  };
+
+  // Fournisseur choisi à la main : bloqué si le contenu est celui d'un autre fournisseur.
+  const chooseImportSupplier = (supplierId: SupplierId) => {
+    if (!targetPrompt) return;
+    const decision = resolveImportTarget({ ...recognitionInput(targetPrompt.lines), chosenSupplierId: supplierId });
+    if (decision.kind === 'alert') {
+      setTargetPrompt({
+        ...targetPrompt,
+        alert: { chosenSupplierId: supplierId, recognizedSupplierId: decision.recognizedSupplierId },
+      });
+      return;
+    }
+    finishImport(targetPrompt, supplierId);
+  };
+
+  const cancelImport = () => {
+    setTargetPrompt(null);
+    setPendingImport(null);
+    disposeRasterSession();
+    setStep('idle');
+  };
+
+  // Retour au choix des colonnes depuis la confirmation du fournisseur.
+  const editColumnsBeforeImport = () => {
+    if (!targetPrompt) return;
+    setPendingImport({ ...targetPrompt.pending, roles: targetPrompt.roles, imported: false, editing: true, allSure: false });
+    setTargetPrompt(null);
+    setStep('confirming');
+  };
 
   const handleFile = useCallback(async (file: File) => {
     if (!canImport || isProcessing) return;
@@ -620,9 +756,27 @@ const OrderTemplatePage: React.FC<OrderTemplatePageProps> = ({
 
       const reference = layouts[0];
       const suggestion = suggestColumnRoles(reference);
-      const storedRoles = selectedSupplierId
-        ? applyStoredMapping(loadStoredColumnMapping(selectedSupplierId), suggestion.headerTexts, suggestion.roles)
-        : null;
+      // Le fournisseur n'est pas encore connu : suggestion des en-têtes d'abord ; si elle n'est pas sûre,
+      // rôles mémorisés des fournisseurs dont les en-têtes correspondent ; sinon on demande les colonnes.
+      const storedBySupplier = Object.fromEntries(
+        templateSupplierIds.map(supplierId => [supplierId, loadStoredColumnMapping(supplierId)]),
+      );
+      const storedRoleSets = scanned || suggestion.overall === 'sure'
+        ? []
+        : collectStoredRoleSets(storedBySupplier, suggestion.headerTexts, suggestion.roles)
+          .filter(set => set.includes('article'));
+      let storedRoles: ColumnRole[] | null = null;
+      if (storedRoleSets.length > 0) {
+        storedRoles = storedRoleSets[0];
+        const probe: PendingImport = {
+          layouts, mode: reference.source, scanned: false, raster: false, suggestion, roles: [], headerTexts: suggestion.headerTexts,
+          allSure: true, imported: false, editing: false, visibleColumns: [], previewRows: [],
+        };
+        const recognizedSet = storedRoleSets.find(set => (
+          recognizeTemplateSupplier(recognitionInput(readLines(probe, set))).verdict === 'recognized'
+        ));
+        if (recognizedSet) storedRoles = recognizedSet;
+      }
       const roles = storedRoles ?? suggestion.roles;
       const pending: PendingImport = {
         layouts,
@@ -643,8 +797,7 @@ const OrderTemplatePage: React.FC<OrderTemplatePageProps> = ({
 
       if (!scanned && pending.allSure) {
         // Colonnes sûres : import direct, le résumé reste modifiable.
-        const imported = importWithRoles(pending, roles);
-        setPendingImport({ ...pending, imported });
+        routeImport(pending, roles);
         setStep('done');
       } else {
         setPendingImport(pending);
@@ -670,7 +823,7 @@ const OrderTemplatePage: React.FC<OrderTemplatePageProps> = ({
         setAnalysisProgress(0);
       }
     }
-  }, [canImport, disposeRasterSession, importWithRoles, isProcessing, reportRasterProgress, selectedSupplierId, showToast]);
+  }, [canImport, disposeRasterSession, isProcessing, readLines, recognitionInput, reportRasterProgress, routeImport, showToast, templateSupplierIds]);
 
   // Un rôle ne peut désigner qu'une colonne : le choisir ailleurs libère l'ancienne.
   const changeColumnRole = (columnIndex: number, role: ColumnRole) => {
@@ -712,8 +865,8 @@ const OrderTemplatePage: React.FC<OrderTemplatePageProps> = ({
             'warning',
           );
         }
-        const imported = importWithRoles(pending, roles, result.unmatchedPages);
-        setPendingImport({ ...pending, imported, editing: !imported });
+        setPendingImport(pending);
+        routeImport(pending, roles, result.unmatchedPages);
         setStep('done');
       } catch (err) {
         showToast(toSafeImportErrorMessage(err, 'La lecture des pages suivantes a échoué.'), 'error');
@@ -727,8 +880,7 @@ const OrderTemplatePage: React.FC<OrderTemplatePageProps> = ({
       return;
     }
 
-    const imported = importWithRoles(pendingImport, pendingImport.roles);
-    setPendingImport({ ...pendingImport, imported, editing: !imported });
+    routeImport(pendingImport, pendingImport.roles);
     setStep('done');
   };
 
@@ -782,32 +934,6 @@ const OrderTemplatePage: React.FC<OrderTemplatePageProps> = ({
     setOrderTemplateRows((prev) => [...prev, { id: makeRowId(), article: '', storageUnit: '', packagingUnit: '' }]);
   };
 
-  const performClear = (alsoCatalog: boolean) => {
-    const removals = selectedSupplierId
-      ? products.filter((product) => product.supplierId === selectedSupplierId)
-      : [];
-    userEditedTemplateRef.current = true;
-    if (alsoCatalog) removeCatalogProducts(removals);
-    setOrderTemplateRows([]);
-    disposeRasterSession();
-    setImportQualityReport(null);
-    setFlaggedRowIds(new Set());
-    setFlaggedRowReasons({});
-    setPendingImport(null);
-  };
-
-  const clearAll = () => {
-    if (orderTemplateRows.length === 0) return;
-    const hasCatalogProducts = !!selectedSupplierId
-      && products.some((product) => product.supplierId === selectedSupplierId);
-    if (hasCatalogProducts) {
-      setChoicePrompt({ kind: 'clear' });
-      return;
-    }
-    if (!window.confirm('Vider entièrement la trame de commande ?')) return;
-    performClear(false);
-  };
-
   // Remet dans la trame les produits de Calcul vente ratio qui n'y figurent plus.
   const restoreCatalogProductsInTemplate = () => {
     if (!selectedSupplierId || catalogOnlyProducts.length === 0) return;
@@ -816,141 +942,100 @@ const OrderTemplatePage: React.FC<OrderTemplatePageProps> = ({
     setOrderTemplateRows((prev) => insertRestoredTemplateRows(prev, restoredRows, products, selectedSupplierId));
   };
 
+  const onDropFile = (event: React.DragEvent<HTMLElement>) => {
+    event.preventDefault();
+    setIsDragging(false);
+    const file = event.dataTransfer.files?.[0];
+    if (file && canImport && !isProcessing) void handleFile(file);
+  };
+
+  const toReviewCount = supplierStatuses.filter(status => status.state !== 'upToDate').length;
+  const normalizedSearch = searchText.trim().toLowerCase();
+  const visibleRows = normalizedSearch
+    ? orderTemplateRows.filter(row => row.article.toLowerCase().includes(normalizedSearch))
+    : orderTemplateRows;
+  const showImportPanels = !selectedSupplierId;
+
+  const cardClass = 'mb-6 rounded-[24px] border border-[#D8AE77] bg-[#FFF7EA] p-6 shadow-[0_14px_30px_rgba(80,38,18,0.12)]';
+  const primaryButtonClass = (enabled: boolean) => `rounded-lg px-4 py-2 text-sm font-semibold transition ${
+    enabled
+      ? 'bg-[#C86F24] text-white shadow-[0_4px_0_#8B431C] hover:bg-[#B85F1D]'
+      : 'cursor-not-allowed bg-[#F4E8D8] text-[#9A806A]'
+  }`;
+  const secondaryButtonClass = 'rounded-lg border-2 border-[#E2C39B] bg-[#FFFDF8] px-4 py-2 text-sm font-black text-[#6A432D] transition hover:bg-white disabled:cursor-not-allowed disabled:opacity-50';
+
   return (
     <div className="min-h-screen bg-[radial-gradient(circle_at_20%_0%,rgba(245,166,58,0.28),transparent_30%),linear-gradient(180deg,#FFF7EA_0%,#F3DDC0_46%,#C97933_100%)] text-[#2F1D14]">
-      <div className="mx-auto max-w-7xl">
+      <div className="mx-auto max-w-[1080px]">
         <main className="p-4 md:p-6">
-          {/* En-tête */}
-          <div className="mb-6 flex flex-col gap-4 rounded-[24px] border border-[#C89245]/55 bg-[linear-gradient(135deg,#3A2116_0%,#69331F_58%,#A85F2A_100%)] p-4 shadow-[0_18px_42px_rgba(54,24,12,0.18)] xl:flex-row xl:items-center xl:justify-between">
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-              <h1 className="text-3xl font-black tracking-tight text-[#FFF7EA]">Trame commande</h1>
-              <AppNavTile
-                type="button"
-                onClick={() => setView('stats')}
-                eyebrow="Retour"
-                icon="back"
-                tone="dark"
-                size="md"
-              >
+          {/* Bandeau */}
+          <div className="mb-6 flex flex-col gap-4 rounded-[24px] border border-[#C89245]/55 bg-[linear-gradient(135deg,#3A2116_0%,#69331F_58%,#A85F2A_100%)] p-4 shadow-[0_18px_42px_rgba(54,24,12,0.18)] sm:flex-row sm:items-center">
+            <h1 className="text-3xl font-black tracking-tight text-[#FFF7EA]">
+              {selectedSupplierId ? supplierNameOf(selectedSupplierId) : 'Trames de commande'}
+            </h1>
+            {selectedSupplierId ? (
+              <AppNavTile type="button" onClick={closeSupplierTemplate} eyebrow="Retour" icon="back" tone="dark" size="md">
+                Trames
+              </AppNavTile>
+            ) : (
+              <AppNavTile type="button" onClick={() => setView('stats')} eyebrow="Retour" icon="back" tone="dark" size="md">
                 Paramètres
               </AppNavTile>
-              <AppNavTile
-                type="button"
-                onClick={() => setView('home')}
-                eyebrow="Retour"
-                icon="home"
-                tone="dark"
-                size="md"
-              >
-                Accueil
-              </AppNavTile>
-            </div>
+            )}
           </div>
 
-          {/* Import PDF */}
-          <section className="mb-6 rounded-[24px] border border-[#D8AE77] bg-[#FFF7EA] p-6 shadow-[0_14px_30px_rgba(80,38,18,0.12)]">
-            <div className="mb-4 flex items-center justify-between">
-              <h2 className="text-lg font-black text-[#2F1D14]">Import du bon de préparation (PDF)</h2>
-              <span
-                className={`rounded-full px-3 py-1 text-xs font-semibold ${
-                  orderTemplateRows.length > 0 ? 'bg-[#E8F0DE] text-[#4D613C]' : 'bg-[#F6DEB1] text-[#7B4B2A]'
-                }`}
+          {showImportPanels && (
+            <>
+              {/* Écran 1 : un seul bouton d'import */}
+              <section
+                className={`${cardClass} ${isDragging ? 'ring-2 ring-[#C86F24]' : ''}`}
+                onDragOver={(event) => { event.preventDefault(); if (canImport) setIsDragging(true); }}
+                onDragLeave={() => setIsDragging(false)}
+                onDrop={onDropFile}
               >
-                {orderTemplateRows.length > 0 ? `${orderTemplateRows.length} ligne(s)` : 'Aucune ligne'}
-              </span>
-            </div>
+                <h2 className="text-lg font-black text-[#2F1D14]">Nouvelle trame reçue ?</h2>
+                <p className="mt-1 text-sm text-[#6A432D]">
+                  Choisis le PDF ou dépose-le ici. Le fournisseur est reconnu tout seul.
+                </p>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="application/pdf"
+                  onChange={onFileInputChange}
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  onClick={() => canImport && fileInputRef.current?.click()}
+                  disabled={!canImport || isProcessing || targetPrompt !== null}
+                  className={`mt-4 ${primaryButtonClass(canImport && !isProcessing && targetPrompt === null)}`}
+                >
+                  {isProcessing ? 'Traitement en cours…' : 'Importer un PDF'}
+                </button>
 
-            <p className="mb-4 text-sm text-[#6A432D]">
-              Importe le PDF d'une trame de commande, quel que soit le fournisseur. L'application lit le tableau,
-              propose le rôle de chaque colonne (article, unité de stockage, conditionnement) et te demande de le
-              confirmer quand elle hésite ; ton choix est mémorisé pour ce fournisseur. Les lignes douteuses sont
-              surlignées, jamais corrigées.
-            </p>
-
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="application/pdf"
-              onChange={onFileInputChange}
-              className="hidden"
-            />
-
-            <div className="flex flex-wrap items-center gap-3">
-              <button
-                type="button"
-                onClick={() => canImport && fileInputRef.current?.click()}
-                disabled={!canImport || isProcessing}
-                className={`rounded-lg px-4 py-2 text-sm font-semibold transition ${
-                  canImport && !isProcessing
-                    ? 'bg-[#C86F24] text-white shadow-[0_4px_0_#8B431C] hover:bg-[#B85F1D]'
-                    : 'cursor-not-allowed bg-[#F4E8D8] text-[#9A806A]'
-                }`}
-              >
-                {isProcessing ? 'Traitement en cours…' : 'Importer un PDF'}
-              </button>
-
-              <button
-                type="button"
-                onClick={clearAll}
-                disabled={!canImport || isProcessing || orderTemplateRows.length === 0}
-                className="rounded-lg border-2 border-[#E7B7A0] bg-[#FFF1EA] px-4 py-2 text-sm font-black text-[#9B3F21] transition hover:bg-white disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                Vider le tableau
-              </button>
-            </div>
-
-            {isProcessing && (
-              <div className="mt-4 rounded-lg bg-white/60 p-3">
-                <p className="text-sm font-semibold text-[#6A432D]">{statusLabel || 'Traitement en cours…'}</p>
-                {step === 'ocr' && (
-                  <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-[#F4E8D8]">
-                    <div
-                      className="h-full rounded-full bg-[#C86F24] transition-all"
-                      style={{ width: `${analysisProgress}%` }}
-                    />
+                {isProcessing && (
+                  <div className="mt-4 rounded-lg bg-white/60 p-3">
+                    <p className="text-sm font-semibold text-[#6A432D]">{statusLabel || 'Traitement en cours…'}</p>
+                    {step === 'ocr' && (
+                      <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-[#F4E8D8]">
+                        <div className="h-full rounded-full bg-[#C86F24] transition-all" style={{ width: `${analysisProgress}%` }} />
+                      </div>
+                    )}
                   </div>
                 )}
-              </div>
-            )}
 
-            {!isProcessing && pendingImport && (
-              <div className="mt-4 rounded-lg border border-[#E2C39B] bg-white/70 p-3 text-sm text-[#2F1D14]">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p className="font-black">Colonnes de la trame</p>
-                  {pendingImport.imported && !pendingImport.editing && (
-                    <button
-                      type="button"
-                      onClick={() => setPendingImport({ ...pendingImport, editing: true })}
-                      className="rounded-lg border-2 border-[#E2C39B] bg-[#FFFDF8] px-3 py-1 text-xs font-black text-[#6A432D] transition hover:bg-white"
-                    >
-                      Modifier
-                    </button>
-                  )}
-                </div>
-
-                {pendingImport.scanned && (
-                  <p className="mt-2 rounded-md bg-amber-50 px-3 py-2 font-semibold text-amber-900">
-                    PDF scanné : lecture moins fiable, contrôle obligatoire.
-                  </p>
-                )}
-
-                {pendingImport.imported && !pendingImport.editing && pendingImport.allSure && !pendingImport.scanned ? (
-                  <p className="mt-2 text-[#6A432D]">
-                    {([
-                      ['article', 'Article'],
-                      ['storageUnit', 'Unité de stockage'],
-                      ['packagingUnit', 'Conditionnement'],
-                    ] as const).map(([role, label]) => {
-                      const column = pendingImport.roles.indexOf(role);
-                      return `${label} : « ${column >= 0 ? pendingImport.headerTexts[column] || `colonne ${column + 1}` : 'aucune'} »`;
-                    }).join(' · ')}
-                  </p>
-                ) : (
-                  <>
+                {!isProcessing && pendingImport && !targetPrompt && (
+                  <div className="mt-4 rounded-lg border border-[#E2C39B] bg-white/70 p-3 text-sm text-[#2F1D14]">
+                    <p className="font-black">Colonnes de la trame</p>
+                    {pendingImport.scanned && (
+                      <p className="mt-2 rounded-md bg-amber-50 px-3 py-2 font-semibold text-amber-900">
+                        PDF scanné : lecture moins fiable, contrôle obligatoire.
+                      </p>
+                    )}
                     <p className="mt-2 text-[#6A432D]">
-                      {pendingImport.allSure && !pendingImport.scanned
-                        ? 'Vérifie le rôle de chaque colonne avant de réimporter.'
-                        : 'Confirme le rôle de chaque colonne avant l’import : l’application hésite ou le PDF est scanné.'}
+                      {pendingImport.scanned
+                        ? 'Confirme le rôle de chaque colonne avant l’import : le PDF est scanné.'
+                        : 'Confirme le rôle de chaque colonne avant l’import : l’application hésite.'}
                     </p>
                     <div className="mt-2 overflow-x-auto">
                       <table className="w-full text-left text-xs">
@@ -985,253 +1070,290 @@ const OrderTemplatePage: React.FC<OrderTemplatePageProps> = ({
                         </tbody>
                       </table>
                     </div>
-                    <button
-                      type="button"
-                      onClick={confirmImport}
-                      disabled={!canImport || !pendingImport.roles.includes('article')}
-                      className={`mt-3 rounded-lg px-4 py-2 text-sm font-semibold transition ${
-                        canImport && pendingImport.roles.includes('article')
-                          ? 'bg-[#C86F24] text-white shadow-[0_4px_0_#8B431C] hover:bg-[#B85F1D]'
-                          : 'cursor-not-allowed bg-[#F4E8D8] text-[#9A806A]'
-                      }`}
-                    >
-                      {pendingImport.imported ? 'Réimporter avec ces colonnes' : 'Importer avec ces colonnes'}
-                    </button>
+                    <div className="mt-3 flex flex-wrap gap-3">
+                      <button
+                        type="button"
+                        onClick={confirmImport}
+                        disabled={!canImport || !pendingImport.roles.includes('article')}
+                        className={primaryButtonClass(canImport && pendingImport.roles.includes('article'))}
+                      >
+                        Importer avec ces colonnes
+                      </button>
+                      <button type="button" onClick={cancelImport} className={secondaryButtonClass}>Annuler</button>
+                    </div>
                     {!pendingImport.roles.includes('article') && (
                       <p className="mt-1 text-xs font-semibold text-[#9B3F21]">Désigne la colonne Article pour importer.</p>
                     )}
-                  </>
+                  </div>
                 )}
-              </div>
-            )}
 
-            {!isProcessing && importQualityReport && (
-              <div
-                className={`mt-4 rounded-lg border p-3 text-sm ${
-                  importQualityReport.needsReview
-                    ? 'border-amber-300 bg-amber-50 text-amber-900'
-                    : 'border-emerald-300 bg-emerald-50 text-emerald-900'
-                }`}
-              >
-                <p className="font-black">
-                  {importQualityReport.needsReview ? 'Lecture à contrôler' : 'Lecture vérifiée'} — {IMPORT_MODE_LABELS[importQualityReport.mode]}
-                </p>
-                <p className="mt-1">
-                  {importQualityReport.rowCount} ligne(s) lue(s), {importQualityReport.flaggedRowCount} à contrôler
-                  {importQualityReport.flaggedRowCount > 0 ? ' (surlignées, avec la raison sous l’article).' : '.'}
-                  {importQualityReport.unmatchedPages.map((page) => (
-                    <span key={page} className="mt-1 block font-semibold">
-                      Page {page} : colonnes non reconnues, lignes à vérifier
-                    </span>
-                  ))}
-                </p>
-              </div>
-            )}
-          </section>
-
-          {/* Création des produits dans Vente calcul ratio */}
-          <section className="mb-6 rounded-[24px] border border-[#D8AE77] bg-[#FFF7EA] p-6 shadow-[0_14px_30px_rgba(80,38,18,0.12)]">
-            <h2 className="mb-4 text-lg font-black text-[#2F1D14]">Produits (Vente calcul ratio)</h2>
-
-            <p className="mb-4 text-sm text-[#6A432D]">
-              Les modifications des produits existants sont enregistrées automatiquement et répercutées dans Commandes.
-              Le bouton de création reste toujours disponible : il crée les nouvelles lignes et retire les produits absents de la trame.
-            </p>
-
-            <div className="flex flex-wrap items-center gap-3">
-              <span className="rounded-lg border-2 border-[#E2C39B] bg-[#FFFDF8] px-4 py-2 text-sm font-semibold text-[#2F1D14]">
-                {selectedSupplierId
-                  ? supplierConfigs[selectedSupplierId]?.name || selectedSupplierId
-                  : 'Choisis une trame ci-dessous'}
-              </span>
-
-              <button
-                type="button"
-                onClick={handleCreateProducts}
-                disabled={!canImport || !selectedSupplierId || (orderTemplateRows.length === 0 && !currentSupplierHasProducts)}
-                className={`rounded-lg px-4 py-2 text-sm font-semibold transition ${
-                  canImport && selectedSupplierId && (orderTemplateRows.length > 0 || currentSupplierHasProducts)
-                    ? 'bg-[#C86F24] text-white shadow-[0_4px_0_#8B431C] hover:bg-[#B85F1D]'
-                    : 'cursor-not-allowed bg-[#F4E8D8] text-[#9A806A]'
-                }`}
-              >
-                {currentSupplierHasProducts ? 'Créer les nouveaux produits' : 'Créer les produits'}
-              </button>
-
-              {catalogOnlyProductCount > 0 ? (
-                <span className="rounded-full bg-amber-100 px-3 py-2 text-xs font-black text-amber-900">
-                  {catalogOnlyProductCount} produit{catalogOnlyProductCount > 1 ? 's' : ''} {catalogOnlyProductCount > 1 ? 'restent' : 'reste'} dans Calcul vente ratio alors que {catalogOnlyProductCount > 1 ? 'ils ne sont' : 'il n\'est'} plus dans la trame.
-                </span>
-              ) : null}
-              {catalogOnlyProductCount > 0 && canImport ? (
-                <>
-                  <button
-                    type="button"
-                    onClick={restoreCatalogProductsInTemplate}
-                    className="rounded-lg border-2 border-[#2F1D14] bg-[#2F1D14] px-3 py-2 text-xs font-black text-[#FFF7EA] hover:bg-[#4A2C1D]"
-                  >
-                    Les garder et les remettre dans la trame
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleCreateProducts}
-                    className="rounded-lg border-2 border-[#B5412D] bg-white px-3 py-2 text-xs font-black text-[#B5412D] hover:bg-[#FDECE6]"
-                  >
-                    Les retirer de Calcul vente ratio
-                  </button>
-                </>
-              ) : null}
-
-              {!hasRowsToCreate && selectedSupplierId && orderTemplateRows.length > 0 ? (
-                <span className="rounded-full bg-[#E8F0DE] px-3 py-2 text-xs font-black text-[#4D613C]">
-                  Modifications enregistrées automatiquement
-                </span>
-              ) : null}
-            </div>
-          </section>
-
-          {/* Catalogue durable des trames déjà créées */}
-          <section className="mb-6 rounded-[24px] border border-[#D8AE77] bg-[#FFF7EA] p-6 shadow-[0_14px_30px_rgba(80,38,18,0.12)]">
-            <h2 className="text-lg font-black text-[#2F1D14]">Trames enregistrées</h2>
-            <p className="mt-2 text-sm text-[#6A432D]">
-              Ouvre une trame existante et modifie les unités nécessaires : les changements sont enregistrés automatiquement.
-              Les mappings, historiques et ratios des produits sont conservés. Un fournisseur à 0 ligne permet de démarrer une nouvelle trame.
-            </p>
-
-            {templateSupplierIds.length === 0 ? (
-              <p className="mt-4 rounded-xl border border-dashed border-[#D8AE77] bg-white/50 p-3 text-sm font-semibold text-[#8B6B54]">
-                Aucune trame enregistrée pour le moment.
-              </p>
-            ) : (
-              <div className="mt-4 flex flex-wrap gap-3">
-                {templateSupplierIds.map((supplierId) => {
-                  const config = supplierConfigs[supplierId];
-                  const savedTemplate = orderTemplatesBySupplier[supplierId];
-                  const rowCount = Array.isArray(savedTemplate)
-                    ? savedTemplate.length
-                    : products.filter(product => product.supplierId === supplierId).length;
-                  const active = selectedSupplierId === supplierId;
-                  return (
-                    <button
-                      key={`saved-template-${supplierId}`}
-                      type="button"
-                      onClick={() => openSupplierTemplate(supplierId as SupplierId)}
-                      disabled={!canImport}
-                      className={`rounded-2xl border px-4 py-3 text-left transition disabled:opacity-50 ${
-                        active
-                          ? 'border-[#9A5525] bg-[#C86F24] text-white shadow-[0_5px_0_#8B431C]'
-                          : 'border-[#D8AE77] bg-[#FFFDF8] text-[#3A2116] hover:bg-white'
-                      }`}
-                    >
-                      <span className="block text-sm font-black">{config?.name || supplierId}</span>
-                      <span className={`mt-1 block text-xs font-semibold ${active ? 'text-[#FFE4C4]' : 'text-[#8B6B54]'}`}>
-                        {rowCount > 0 ? `${rowCount} ligne(s)` : 'Nouvelle trame · 0 ligne'}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </section>
-
-          {/* Tableau éditable */}
-          <section className="rounded-[24px] border border-[#D8AE77] bg-[#FFF7EA] p-6 shadow-[0_14px_30px_rgba(80,38,18,0.12)]">
-            <div className="mb-4 flex items-center justify-between">
-              <h2 className="text-lg font-black text-[#2F1D14]">Trame</h2>
-              <button
-                type="button"
-                onClick={addEmptyRow}
-                disabled={!canImport}
-                className="rounded-lg border-2 border-[#E2C39B] bg-[#FFFDF8] px-3 py-1.5 text-xs font-black uppercase tracking-wide text-[#6A432D] transition hover:border-[#C89245] hover:bg-white disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                + Ajouter une ligne
-              </button>
-            </div>
-
-            {orderTemplateRows.length === 0 ? (
-              <p className="rounded-lg bg-white/60 p-4 text-sm text-[#9A806A]">
-                Aucune ligne pour le moment. Importe un PDF ou ajoute une ligne manuellement.
-              </p>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-sm">
-                  <thead>
-                    <tr className="border-b-2 border-[#E2C39B]">
-                      <th className="pb-3 pr-4 font-black text-[#2F1D14]">Articles</th>
-                      <th className="pb-3 pr-4 font-black text-[#2F1D14]">Unité de stockage</th>
-                      <th className="pb-3 pr-4 font-black text-[#2F1D14]">Unité de conditionnement</th>
-                      <th className="pb-3 font-black text-[#2F1D14]" />
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {orderTemplateRows.map((row) => (
-                      <tr
-                        key={row.id}
-                        className={`border-b border-[#E8D8C8] ${flaggedRowIds.has(row.id) ? 'bg-amber-100' : ''}`}
-                      >
-                        <td className="py-2 pr-4">
-                          <textarea
-                            value={row.article}
-                            onChange={(e) => updateRow(row.id, 'article', e.target.value)}
-                            disabled={!canImport}
-                            rows={Math.max(1, row.article.split('\n').length)}
-                            className="min-h-[42px] w-full resize-y rounded-lg border-2 border-[#E2C39B] bg-[#FFFDF8] px-3 py-2 font-semibold text-[#2F1D14] focus:border-[#B66A2C] focus:outline-none disabled:cursor-not-allowed"
-                          />
-                          {flaggedRowReasons[row.id] && (
-                            <p className="mt-1 text-xs font-semibold text-amber-800">
-                              ⚠ À contrôler : {flaggedRowReasons[row.id].join(' · ')}
-                            </p>
-                          )}
-                        </td>
-                        <td className="py-2 pr-4">
-                          <input
-                            type="text"
-                            value={row.storageUnit}
-                            onChange={(e) => updateRow(row.id, 'storageUnit', e.target.value)}
-                            disabled={!canImport}
-                            className="w-full rounded-lg border-2 border-[#E2C39B] bg-[#FFFDF8] px-3 py-2 font-semibold text-[#2F1D14] focus:border-[#B66A2C] focus:outline-none disabled:cursor-not-allowed"
-                          />
-                        </td>
-                        <td className="py-2 pr-4">
-                          <input
-                            type="text"
-                            value={row.packagingUnit}
-                            onChange={(e) => updateRow(row.id, 'packagingUnit', e.target.value)}
-                            disabled={!canImport}
-                            className="w-full rounded-lg border-2 border-[#E2C39B] bg-[#FFFDF8] px-3 py-2 font-semibold text-[#2F1D14] focus:border-[#B66A2C] focus:outline-none disabled:cursor-not-allowed"
-                          />
-                        </td>
-                        <td className="py-2">
+                {!isProcessing && targetPrompt && (
+                  <div className="mt-4 rounded-lg border border-[#E2C39B] bg-white/70 p-3 text-sm text-[#2F1D14]">
+                    {targetPrompt.alert ? (
+                      <>
+                        <p className="font-black text-[#9B3F21]">
+                          Ce PDF ressemble à « {supplierNameOf(targetPrompt.alert.recognizedSupplierId)} », pas à « {supplierNameOf(targetPrompt.alert.chosenSupplierId)} ».
+                        </p>
+                        <p className="mt-1 text-[#6A432D]">Rien n’a été enregistré. Choisis un autre fournisseur ou annule.</p>
+                      </>
+                    ) : targetPrompt.mode === 'recognized' && targetPrompt.supplierId ? (
+                      <p className="font-black">
+                        Fournisseur reconnu : « {supplierNameOf(targetPrompt.supplierId)} » ({targetPrompt.lines.length} ligne(s) lue(s)).
+                      </p>
+                    ) : (
+                      <p className="font-black">Je ne reconnais pas le fournisseur de ce PDF. Choisis-le :</p>
+                    )}
+                    <div className="mt-3 flex flex-wrap gap-3">
+                      {targetPrompt.mode === 'recognized' && targetPrompt.supplierId && !targetPrompt.alert ? (
+                        <>
                           <button
                             type="button"
-                            onClick={() => deleteRow(row.id)}
-                            disabled={!canImport}
-                            className="rounded-lg border-2 border-[#E7B7A0] bg-[#FFF1EA] px-3 py-2 text-xs font-black text-[#9B3F21] transition hover:bg-white disabled:cursor-not-allowed disabled:opacity-50"
+                            onClick={() => finishImport(targetPrompt, targetPrompt.supplierId as SupplierId)}
+                            className={primaryButtonClass(true)}
                           >
-                            Supprimer
+                            Importer chez {supplierNameOf(targetPrompt.supplierId)}
                           </button>
-                        </td>
-                      </tr>
+                          <button type="button" onClick={rejectRecognizedSupplier} className={secondaryButtonClass}>
+                            Ce n’est pas lui
+                          </button>
+                        </>
+                      ) : (
+                        supplierOptions.map(config => (
+                          <button
+                            key={`target-${config.id}`}
+                            type="button"
+                            onClick={() => chooseImportSupplier(config.id)}
+                            className={secondaryButtonClass}
+                          >
+                            {config.name}
+                          </button>
+                        ))
+                      )}
+                      {!targetPrompt.pending.raster && (
+                        <button type="button" onClick={editColumnsBeforeImport} className={secondaryButtonClass}>
+                          Modifier les colonnes
+                        </button>
+                      )}
+                      <button type="button" onClick={cancelImport} className={secondaryButtonClass}>Annuler</button>
+                    </div>
+                  </div>
+                )}
+              </section>
+
+              {/* Écran 1 : fournisseurs */}
+              <section className={cardClass}>
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <h2 className="text-lg font-black text-[#2F1D14]">Tes fournisseurs</h2>
+                  <p className="text-sm font-semibold text-[#6A432D]">
+                    {toReviewCount} à traiter, affichés en premier
+                  </p>
+                </div>
+                {supplierStatuses.length === 0 ? (
+                  <p className="mt-4 rounded-xl border border-dashed border-[#D8AE77] bg-white/50 p-3 text-sm font-semibold text-[#8B6B54]">
+                    Aucun fournisseur.
+                  </p>
+                ) : (
+                  <div className="mt-4 overflow-x-auto">
+                    <table className="w-full text-left text-sm">
+                      <thead>
+                        <tr className="border-b-2 border-[#E2C39B]">
+                          <th className="pb-3 pr-4 font-black text-[#2F1D14]">Fournisseur</th>
+                          <th className="pb-3 pr-4 font-black text-[#2F1D14]">Produits</th>
+                          <th className="pb-3 font-black text-[#2F1D14]">Trame</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {supplierStatuses.map((status) => (
+                          <tr key={status.supplierId} className="border-b border-[#E8D8C8]">
+                            <td className="py-2 pr-4">
+                              <button
+                                type="button"
+                                onClick={() => openSupplierTemplate(status.supplierId as SupplierId)}
+                                disabled={!canImport}
+                                className="text-left font-black text-[#3A2116] underline-offset-2 hover:underline disabled:opacity-50"
+                              >
+                                {supplierNameOf(status.supplierId)}
+                              </button>
+                            </td>
+                            <td className="py-2 pr-4 font-semibold text-[#6A432D]">{status.productCount}</td>
+                            <td className="py-2">
+                              <span className={`rounded-full px-3 py-1 text-xs font-black ${TEMPLATE_STATE_CLASSES[status.state]}`}>
+                                {TEMPLATE_STATE_LABELS[status.state]}
+                              </span>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </section>
+            </>
+          )}
+
+          {selectedSupplierId && (
+            <>
+              {importQualityReport && (
+                <div
+                  className={`mb-6 rounded-lg border p-3 text-sm ${
+                    importQualityReport.needsReview
+                      ? 'border-amber-300 bg-amber-50 text-amber-900'
+                      : 'border-emerald-300 bg-emerald-50 text-emerald-900'
+                  }`}
+                >
+                  <p className="font-black">
+                    {importQualityReport.needsReview ? 'Lecture à contrôler' : 'Lecture vérifiée'} — {IMPORT_MODE_LABELS[importQualityReport.mode]}
+                  </p>
+                  <p className="mt-1">
+                    {importQualityReport.rowCount} ligne(s) lue(s), {importQualityReport.flaggedRowCount} à contrôler
+                    {importQualityReport.flaggedRowCount > 0 ? ' (surlignées, avec la raison sous l’article).' : '.'}
+                    {importQualityReport.unmatchedPages.map((page) => (
+                      <span key={page} className="mt-1 block font-semibold">
+                        Page {page} : colonnes non reconnues, lignes à vérifier
+                      </span>
                     ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </section>
+                  </p>
+                </div>
+              )}
+
+              {/* Produits : visible seulement quand la trame et Calcul vente ratio ne sont pas alignés */}
+              {(hasRowsToCreate || catalogOnlyProductCount > 0) && (
+                <section className={cardClass}>
+                  <h2 className="mb-2 text-lg font-black text-[#2F1D14]">Produits (Vente calcul ratio)</h2>
+                  <div className="flex flex-wrap items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={handleCreateProducts}
+                      disabled={!canImport || (orderTemplateRows.length === 0 && !currentSupplierHasProducts)}
+                      className={primaryButtonClass(canImport && (orderTemplateRows.length > 0 || currentSupplierHasProducts))}
+                    >
+                      {currentSupplierHasProducts ? 'Créer les nouveaux produits' : 'Créer les produits'}
+                    </button>
+                    {catalogOnlyProductCount > 0 ? (
+                      <span className="rounded-full bg-amber-100 px-3 py-2 text-xs font-black text-amber-900">
+                        {catalogOnlyProductCount} produit{catalogOnlyProductCount > 1 ? 's' : ''} {catalogOnlyProductCount > 1 ? 'restent' : 'reste'} dans Calcul vente ratio alors que {catalogOnlyProductCount > 1 ? 'ils ne sont' : 'il n\'est'} plus dans la trame.
+                      </span>
+                    ) : null}
+                    {catalogOnlyProductCount > 0 && canImport ? (
+                      <>
+                        <button
+                          type="button"
+                          onClick={restoreCatalogProductsInTemplate}
+                          className="rounded-lg border-2 border-[#2F1D14] bg-[#2F1D14] px-3 py-2 text-xs font-black text-[#FFF7EA] hover:bg-[#4A2C1D]"
+                        >
+                          Les garder et les remettre dans la trame
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleCreateProducts}
+                          className="rounded-lg border-2 border-[#B5412D] bg-white px-3 py-2 text-xs font-black text-[#B5412D] hover:bg-[#FDECE6]"
+                        >
+                          Les retirer de Calcul vente ratio
+                        </button>
+                      </>
+                    ) : null}
+                  </div>
+                </section>
+              )}
+
+              {/* Écran 3 : trame d'un fournisseur */}
+              <section className="rounded-[24px] border border-[#D8AE77] bg-[#FFF7EA] p-6 shadow-[0_14px_30px_rgba(80,38,18,0.12)]">
+                <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+                  <input
+                    type="search"
+                    value={searchText}
+                    onChange={(event) => setSearchText(event.target.value)}
+                    placeholder="Rechercher un produit"
+                    aria-label="Rechercher un produit"
+                    className="w-full max-w-xs rounded-lg border-2 border-[#E2C39B] bg-[#FFFDF8] px-3 py-2 text-sm font-semibold text-[#2F1D14] focus:border-[#B66A2C] focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={addEmptyRow}
+                    disabled={!canImport}
+                    className="rounded-lg border-2 border-[#E2C39B] bg-[#FFFDF8] px-3 py-2 text-xs font-black uppercase tracking-wide text-[#6A432D] transition hover:border-[#C89245] hover:bg-white disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    + Ajouter un produit
+                  </button>
+                </div>
+
+                {orderTemplateRows.length === 0 ? (
+                  <p className="rounded-lg bg-white/60 p-4 text-sm text-[#9A806A]">
+                    Aucun produit dans cette trame. Importe un PDF depuis « Trames » ou ajoute un produit.
+                  </p>
+                ) : visibleRows.length === 0 ? (
+                  <p className="rounded-lg bg-white/60 p-4 text-sm text-[#9A806A]">Aucun produit ne correspond à la recherche.</p>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-sm">
+                      <thead>
+                        <tr className="border-b-2 border-[#E2C39B]">
+                          <th className="pb-3 pr-4 font-black text-[#2F1D14]">Produit</th>
+                          <th className="pb-3 pr-4 font-black text-[#2F1D14]">Unité de stockage</th>
+                          <th className="pb-3 pr-4 font-black text-[#2F1D14]">Conditionnement</th>
+                          <th className="pb-3 font-black text-[#2F1D14]" />
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {visibleRows.map((row) => (
+                          <tr
+                            key={row.id}
+                            className={`border-b border-[#E8D8C8] ${flaggedRowIds.has(row.id) ? 'bg-amber-100' : ''}`}
+                          >
+                            <td className="py-2 pr-4">
+                              <textarea
+                                value={row.article}
+                                onChange={(e) => updateRow(row.id, 'article', e.target.value)}
+                                disabled={!canImport}
+                                rows={Math.max(1, row.article.split('\n').length)}
+                                className="min-h-[42px] w-full resize-y rounded-lg border-2 border-[#E2C39B] bg-[#FFFDF8] px-3 py-2 font-semibold text-[#2F1D14] focus:border-[#B66A2C] focus:outline-none disabled:cursor-not-allowed"
+                              />
+                              {flaggedRowReasons[row.id] && (
+                                <p className="mt-1 text-xs font-semibold text-amber-800">
+                                  ⚠ À contrôler : {flaggedRowReasons[row.id].join(' · ')}
+                                </p>
+                              )}
+                            </td>
+                            <td className="py-2 pr-4">
+                              <input
+                                type="text"
+                                value={row.storageUnit}
+                                onChange={(e) => updateRow(row.id, 'storageUnit', e.target.value)}
+                                disabled={!canImport}
+                                className="w-full rounded-lg border-2 border-[#E2C39B] bg-[#FFFDF8] px-3 py-2 font-semibold text-[#2F1D14] focus:border-[#B66A2C] focus:outline-none disabled:cursor-not-allowed"
+                              />
+                            </td>
+                            <td className="py-2 pr-4">
+                              <input
+                                type="text"
+                                value={row.packagingUnit}
+                                onChange={(e) => updateRow(row.id, 'packagingUnit', e.target.value)}
+                                disabled={!canImport}
+                                className="w-full rounded-lg border-2 border-[#E2C39B] bg-[#FFFDF8] px-3 py-2 font-semibold text-[#2F1D14] focus:border-[#B66A2C] focus:outline-none disabled:cursor-not-allowed"
+                              />
+                            </td>
+                            <td className="py-2">
+                              <button
+                                type="button"
+                                onClick={() => deleteRow(row.id)}
+                                disabled={!canImport}
+                                className="rounded-lg border-2 border-[#E7B7A0] bg-[#FFF1EA] px-3 py-2 text-xs font-black text-[#9B3F21] transition hover:bg-white disabled:cursor-not-allowed disabled:opacity-50"
+                              >
+                                Supprimer
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+                <p className="mt-4 text-xs font-semibold text-[#8B6B54]">Tes corrections s’enregistrent toutes seules.</p>
+              </section>
+            </>
+          )}
         </main>
       </div>
-      {choicePrompt?.kind === 'clear' && (
-        <TemplateChoiceDialog
-          title="Vider la trame"
-          message="Des produits de ce fournisseur existent dans Calcul vente ratio, avec leurs ratios et leur historique. Faut-il les supprimer aussi (définitif) ou les garder ?"
-          onClose={() => setChoicePrompt(null)}
-          actions={[
-            { label: 'Vider seulement la trame, garder Calcul vente ratio', variant: 'primary', onClick: () => { setChoicePrompt(null); performClear(false); } },
-            { label: 'Vider la trame ET Calcul vente ratio (définitif)', variant: 'dangerOutline', onClick: () => { setChoicePrompt(null); performClear(true); } },
-            { label: 'Annuler', variant: 'cancel', onClick: () => setChoicePrompt(null) },
-          ]}
-        />
-      )}
       {choicePrompt?.kind === 'row' && (
         <TemplateChoiceDialog
           title="Supprimer la ligne"

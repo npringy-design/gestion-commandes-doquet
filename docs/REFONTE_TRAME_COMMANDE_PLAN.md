@@ -411,3 +411,33 @@ n'est pas enregistré dans le dépôt.
 - « Bière 1664 blanche fût 20 L » reste sans présélection : deux produits la revendiquent avec des atouts
   opposés (contenance identique contre mots identiques), l'ordre validé (C) place la contenance en premier ;
 - le rôle des colonnes mémorisé par fournisseur reste à brancher au lot 2 (§3.5, dernier paragraphe).
+
+Validation du propriétaire (lot 1) : les trois points sont **validés** (présélection limitée aux candidats dont
+tous les mots sont retrouvés ; « PET L » lu comme un litre ; « Bière 1664 blanche fût 20 L » sans présélection).
+
+## 13. Lot 2 : écrans 1 et 3 (réalisé)
+
+- **Écran 1 « Trames de commande »** : bandeau « Retour Paramètres », carte « Nouvelle trame reçue ? » avec un
+  seul bouton « Importer un PDF » (ou dépôt du PDF), tableau « Tes fournisseurs » (Fournisseur, Produits, Trame ;
+  « N à traiter, affichés en premier » ; étiquettes « À réimporter », « Pas de trame », « À jour », toujours
+  écrites en toutes lettres). « Vider le tableau » est supprimé.
+- **Écran 3 « Trame d'un fournisseur »** : bandeau avec le nom et « Retour Trames », recherche, « Ajouter un
+  produit », tableau Produit / Unité de stockage / Conditionnement, suppression de ligne avec les choix
+  existants, texte « Tes corrections s'enregistrent toutes seules. » Ouvrir une trame n'écrit rien.
+- **Import** : le PDF passe par la reconnaissance du lot 1. Reconnu : confirmation (« Importer chez X » ou « Ce
+  n'est pas lui »). Incertain : on demande le fournisseur. Fournisseur choisi mais contenu d'un autre : alerte et
+  blocage, rien n'est enregistré. Le fournisseur est transmis explicitement à tout le flux (`importWithRoles`
+  reçoit `supplierId`) ; la page ne lit plus l'onglet partagé avec Vente ratio. Test
+  `test:order-template-import-target`.
+- **Rôle des colonnes** : suggestion des en-têtes d'abord ; sinon rôles mémorisés des fournisseurs aux en-têtes
+  compatibles (celui qui fait reconnaître un fournisseur est préféré) ; sinon confirmation des colonnes ; le rôle
+  retenu est mémorisé pour le fournisseur final.
+- **Transitoire (retiré au lot 3)** : après un import, la trame s'ouvre à l'écran 3 avec les lignes lues et
+  l'ancien enregistrement automatique ; le bloc « Produits (Vente calcul ratio) » (« Créer les nouveaux
+  produits », « Les garder et les remettre ») n'apparaît que lorsqu'il y a des lignes à créer ou des produits
+  absents de la trame.
+
+## 14. À faire au lot 3 (ajouts du propriétaire)
+
+- **Deux lignes du PDF reliées au même produit** : bloquer et demander, ne jamais en écarter une en silence.
+- **Unités** : comparer avec `normalizeUnitName` ; « Kg » et « au Kg » ne sont pas une modification.

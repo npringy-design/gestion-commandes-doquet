@@ -489,7 +489,7 @@ try {
   assert.match(pageSource, /withImportTimeout\(/);
   assert.match(pageSource, /flaggedRowIds/);
   assert.match(pageSource, /PDF scanné : lecture moins fiable, contrôle obligatoire\./);
-  assert.match(pageSource, /saveStoredColumnMapping\(selectedSupplierId/);
+  assert.match(pageSource, /saveStoredColumnMapping\(supplierId, buildStoredMapping/);
   assert.match(pageSource, /!scanned && pending\.allSure/, 'Un PDF scanné exige toujours la confirmation des colonnes');
   assert.doesNotMatch(pageSource, /orderTemplateParser|\/api\/order-template-extract|openai|fetch\(/i,
     'La page ne doit appeler ni l’ancien parseur ni une API externe');
