@@ -493,7 +493,7 @@ export const POMONA_EPISAVEURS_PRODUCTS: ProductWithHistory[] = [
   { id: 'pe15', supplierId: 'pomona_episaveurs', name: 'chocolat couverture', searchName: 'Couverture chocolat L60/40 seau 10 Kg mi amère Hippo Leon -p', packaging: 1, defaultMargin: 0, salesHistory: {}, targetStock: 0 },
   { id: 'pe16', supplierId: 'pomona_episaveurs', name: 'crème brulée', searchName: 'Préparation boisson lactée chocolat poudre 1KG', packaging: 1, defaultMargin: 0, salesHistory: {}, targetStock: 0 },
   { id: 'pe17', supplierId: 'pomona_episaveurs', name: 'brisure galette', searchName: 'Eclats brisures galettes St Michel', packaging: 1, defaultMargin: 0, salesHistory: {}, targetStock: 0 },
-  { id: 'pe18', supplierId: 'pomona_episaveurs', name: 'oignon crispy', searchName: 'Crispy bacon tranche entière kg Hippo (surg) -p', packaging: 1, defaultMargin: 0, salesHistory: {}, targetStock: 0 },
+  { id: 'pe18', supplierId: 'pomona_episaveurs', name: 'oignon crispy', searchName: 'oignon crispy', packaging: 1, defaultMargin: 0, salesHistory: {}, targetStock: 0 },
   { id: 'pe19', supplierId: 'pomona_episaveurs', name: 'fleur de sel', searchName: 'Fleur de sel de Camargue Kg', packaging: 1, defaultMargin: 0, salesHistory: {}, targetStock: 0 },
   { id: 'pe20', supplierId: 'pomona_episaveurs', name: 'huile amphora', searchName: 'Huile friture -p', packaging: 1, defaultMargin: 0, salesHistory: {}, targetStock: 0 },
   { id: 'pe21', supplierId: 'pomona_episaveurs', name: 'huile olive', searchName: 'Huile Line colza et olive vierge extra L AMPHORA', packaging: 1, defaultMargin: 0, salesHistory: {}, targetStock: 0 },
