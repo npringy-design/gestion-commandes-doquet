@@ -27,6 +27,7 @@ const transpile = (name, patch = (text) => text) => {
 
 try {
   transpile('takeRateResultsModel');
+  transpile('takeRateRowEditingModel');
   transpile('takeRateMappingModel', (text) => text.replace("'./takeRateResultsModel'", "'./takeRateResultsModel.mjs'"));
   const model = await import(pathToFileURL(join(tempDir, 'takeRateMappingModel.mjs')).href);
   const score = model.scoreTakeRateImportMatch;
@@ -215,6 +216,83 @@ try {
   assert.match(panel, /useState\(false\)[\s\S]*showFree/, 'ventes à 0 € masquées par défaut');
   assert.match(panel, /item\.free/);
   assert.match(panel, />\s*Relier\s*</);
+
+  // Règle 14 : version enfant. Un produit sans mention enfant ne se relie jamais à un libellé enfant, et inversement.
+  assert.equal(score('Mousse au chocolat', 'Mousse au Chocolat Kids'), -1);
+  assert.equal(score('Mousse au chocolat', 'Mousse au Chocolat Kid'), -1);
+  assert.equal(score('Steak haché', 'Steak Haché Enfant'), -1);
+  assert.equal(score('Mousse au chocolat kids', 'Mousse au Chocolat'), -1, 'et inversement');
+  assert.ok(score('Menu enfant', 'Menu Enfant') > 0, 'deux versions enfant restent reliables');
+  assert.ok(score('Mousse au chocolat', 'Mousse Chocolat') >= MIN);
+  assert.equal(model.getTakeRateLabelConflict('Mousse au chocolat', 'Mousse au Chocolat Kids'), 'kids');
+  const kidsIssues = model.getTakeRateLinkIssues({ label: 'Mousse au chocolat', family: 'Dessert', linkedImports: ['Mousse au Chocolat Kids'] });
+  assert.deepEqual(kidsIssues.map(issue => issue.kind), ['kids'], 'la liaison existante passe en « À vérifier »');
+  assert.equal(
+    model.getTakeRateMappingStatus({ label: 'Mousse au chocolat', family: 'Dessert', linkedImports: ['Mousse au Chocolat Kids'] }, { 'mousse au chocolat kids': 1 }),
+    'review',
+  );
+  const kidsPlan = model.planTakeRateLinks(
+    [{ id: 'm', label: 'Mousse au chocolat', family: 'Dessert', linkedImports: [] }],
+    [{ label: 'Mousse au Chocolat Kids' }],
+  );
+  assert.equal(kidsPlan.auto.length + kidsPlan.proposals.length, 0, 'ni liaison automatique ni proposition');
+
+  // Règle 15 : « 0.0° » et « 00 » sont la même version sans alcool.
+  assert.ok(score('1664 (0.0°)', '1664 00 BT') >= MIN);
+  assert.equal(score('1664 (0.0°)', '1664 25cl'), -1, 'la version avec alcool reste refusée');
+  assert.equal(score('Grimbergen blonde (6.7°) - 33 cl', 'Grimbergen 33cl') >= MIN, true, 'les autres degrés ne changent pas');
+
+  // Règle 16 : corriger en un clic. Une proposition de remplacement par liaison douteuse, jamais appliquée seule.
+  const fixRows = [
+    { id: 'v1', label: 'Vittel (1L)', family: 'Eau', sellPriceHt: '5,90', linkedImports: ['Vittel 1L'] },
+    { id: 'v5', label: 'Vittel (50cl)', family: 'Eau', sellPriceHt: '4,90', linkedImports: ['Vittel 1L'] },
+    { id: 'sp', label: 'San pellegrino (50cl)', family: 'Eau', sellPriceHt: '4,90', linkedImports: ['San Pellegrino 1L'] },
+    { id: 'sp1', label: 'San pellegrino (1L)', family: 'Eau', sellPriceHt: '5,90', linkedImports: ['San Pellegrino 1L'] },
+    { id: 'pe', label: 'Perrier (33cl)', family: 'Eau', sellPriceHt: '4,50', linkedImports: ['Perrier 1L'] },
+    { id: 'b0', label: '1664 (0.0°)', family: 'Bière', sellPriceHt: '5,90', linkedImports: ['1664 25cl'] },
+    { id: 'b1', label: '1664 blonde (5,5°) - 25 cl', family: 'Bière', sellPriceHt: '4,90', linkedImports: [] },
+    { id: 'th', label: 'Thé', family: 'Cafèterie', sellPriceHt: '3,90', linkedImports: ['Sex on the Beach'] },
+    { id: 'sb', label: 'Sex on the beach (18cl)', family: 'Cocktail alcool', sellPriceHt: '8,90', linkedImports: ['Sex on the Beach'] },
+    { id: 'thd', label: 'Thé douceur', family: 'Dessert', sellPriceHt: '7,50', linkedImports: [] },
+    { id: 'inf', label: 'Infusion', family: 'Cafèterie', sellPriceHt: '3,90', linkedImports: [] },
+    { id: 'mo', label: 'Mousse au chocolat', family: 'Dessert', sellPriceHt: '7,50', linkedImports: ['Mousse au Chocolat Kids'] },
+  ];
+  const fixImports = [
+    'Vittel 1L', 'Vittel 50cl', 'Vittel Enfant 25cl', 'San Pellegrino 1L', 'San Pellegrino 50cl', 'Perrier 1L', 'Perrier 33cl',
+    '1664 25cl', '1664 00 BT', 'Sex on the Beach', 'Th Infusions', 'Th Douceur', 'Th Glac Hippo',
+    'Mousse au Chocolat Kids', 'Mousse Chocolat', 'Mousse au Chocolat M', 'Supp Mousse Chocolat',
+  ].map(label => ({ label }));
+  const fixKeys = model.getTakeRateDuplicateKeys(fixRows);
+  const suggestions = model.suggestTakeRateReplacements(fixRows, fixImports, fixKeys);
+  const bestFor = (rowId) => suggestions.find(item => item.rowId === rowId)?.candidates[0]?.label;
+  assert.equal(bestFor('v5'), 'Vittel 50cl');
+  assert.equal(bestFor('sp'), 'San Pellegrino 50cl');
+  assert.equal(bestFor('pe'), 'Perrier 33cl');
+  assert.equal(bestFor('b0'), '1664 00 BT');
+  assert.equal(bestFor('th'), 'Th Infusions');
+  assert.equal(bestFor('mo'), 'Mousse Chocolat');
+  assert.equal(suggestions.find(item => item.rowId === 'th').candidates.some(candidate => candidate.label === 'Th Douceur'), false,
+    'une vente mieux revendiquée par un autre produit n’est pas proposée');
+  ['v1', 'sp1', 'sb'].forEach(rowId => assert.equal(bestFor(rowId), undefined, 'la bonne liaison ne reçoit aucune proposition'));
+  assert.equal(suggestions.find(item => item.rowId === 'mo').candidates.some(candidate => candidate.label === 'Mousse au Chocolat Kids'), false);
+  // Rien n'est modifié par le calcul, et le remplacement ne se fait qu'à la demande.
+  assert.deepEqual(fixRows.find(row => row.id === 'th').linkedImports, ['Sex on the Beach']);
+  const editing = await import(pathToFileURL(join(tempDir, 'takeRateRowEditingModel.mjs')).href);
+  const replaced = editing.replaceTakeRateImportLink(fixRows, 'v5', 'Vittel 1L', 'Vittel 50cl');
+  assert.deepEqual(replaced.find(row => row.id === 'v5').linkedImports, ['Vittel 50cl']);
+  assert.deepEqual(replaced.find(row => row.id === 'v1').linkedImports, ['Vittel 1L'], 'les autres produits ne bougent pas');
+  assert.equal(model.findDuplicateTakeRateLinks(replaced).some(entry => entry.importLabel === 'Vittel 1L'), false, 'le doublon disparaît');
+  assert.equal(editing.replaceTakeRateImportLink(fixRows, 'v5', 'Absent', 'Vittel 50cl'), fixRows, 'liaison absente : rien à remplacer');
+  const pageSource = readFileSync(join(root, 'src', 'pages', 'TakeRatePage.tsx'), 'utf8');
+  assert.match(pageSource, />\s*Remplacer\s*</);
+  assert.match(pageSource, /onClick=\{\(\) => replaceLinkedImport\(row\.id, suggestion\.oldLabel, candidate\.label\)\}/, 'remplacement au clic seulement');
+
+  // Règle 17 : mois sans caisse et mois affiché par défaut (paramétrage).
+  assert.equal(model.getLastImportedTakeRateMonth(['jan', 'feb', 'mar', 'apr'], { jan: 'LIBELLE\nA', feb: '', mar: 'LIBELLE\nB', apr: '  ' }), 'mar');
+  assert.equal(model.getLastImportedTakeRateMonth(['jan', 'feb'], {}), null);
+  assert.match(pageSource, /getLastImportedTakeRateMonth\(MONTHS_DISPLAY_CONFIG\.map/);
+  assert.match(pageSource, /Pas de ventes importées/);
+  assert.match(pageSource, /noSalesImported \? \(/);
 
   // Règle 12 : aucune liste de marques, de vins ou de producteurs dans le code.
   const mappingSource = readFileSync(join(root, 'src', 'utils', 'takeRateMappingModel.ts'), 'utf8').toLowerCase();

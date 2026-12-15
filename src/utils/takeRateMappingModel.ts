@@ -50,11 +50,15 @@ const capacityKey = (amountText: string, unit: string): string | null => {
   if (unit === 'kg') return `w${Math.round(amount * 1000)}`;
   return `w${Math.round(amount)}`;
 };
+// « 0.0° » et « 00 » désignent la même version sans alcool.
+const NON_ALCOHOL_DEGREE_PATTERN = /(?<![\d.,])0[.,]0(?!\d)\s*°?/g;
 const withCanonicalCapacities = (label: string): string =>
-  String(label ?? '').toLowerCase().replace(new RegExp(CAPACITY_PATTERN, 'g'), (match, amount: string, unit: string) => {
-    const key = capacityKey(amount, unit);
-    return key ? ` ${key} ` : match;
-  });
+  String(label ?? '').toLowerCase()
+    .replace(NON_ALCOHOL_DEGREE_PATTERN, ' 00 ')
+    .replace(new RegExp(CAPACITY_PATTERN, 'g'), (match, amount: string, unit: string) => {
+      const key = capacityKey(amount, unit);
+      return key ? ` ${key} ` : match;
+    });
 
 const isCapacityToken = (token: string): boolean => /^[vw]\d+$/.test(token);
 
@@ -174,7 +178,11 @@ export const hasTakeRateNonAlcoholMarker = (label: string): boolean => {
     || /(^| )00( |$)/.test(text);
 };
 
-export type TakeRateLinkIssueKind = 'short-name' | 'capacity' | 'non-alcohol' | 'duplicate';
+// Version enfant : « kids », « kid », « enfant(s) ».
+export const hasTakeRateKidMarker = (label: string): boolean =>
+  /(^| )(kids?|enfants?)( |$)/.test(normalizeTakeRateKey(label));
+
+export type TakeRateLinkIssueKind = 'short-name' | 'capacity' | 'non-alcohol' | 'kids' | 'duplicate';
 
 export type TakeRateLinkIssue = { importLabel: string; kind: TakeRateLinkIssueKind };
 
@@ -182,6 +190,7 @@ export const TAKE_RATE_LINK_ISSUE_LABELS: Record<TakeRateLinkIssueKind, string> 
   'short-name': 'Nom court relié à un nom plus long',
   capacity: 'Contenances différentes',
   'non-alcohol': 'Version sans alcool et version avec alcool mélangées',
+  kids: 'Version enfant et version adulte mélangées',
   duplicate: 'Même vente reliée à plusieurs produits',
 };
 
@@ -192,6 +201,7 @@ export const getTakeRateLabelConflict = (
   productLabel: string,
   importLabel: string,
   family?: string,
+  skip?: TakeRateLinkIssueKind,
 ): Exclude<TakeRateLinkIssueKind, 'duplicate'> | null => {
   const wine = isWineFamily(family);
   const product = prepareLabel(productLabel, wine);
@@ -203,9 +213,12 @@ export const getTakeRateLabelConflict = (
     return 'capacity';
   }
   if (hasTakeRateNonAlcoholMarker(productLabel) !== hasTakeRateNonAlcoholMarker(importLabel)) return 'non-alcohol';
+  // Un produit sans mention enfant ne se relie jamais à une vente enfant, et inversement.
+  if (hasTakeRateKidMarker(productLabel) !== hasTakeRateKidMarker(importLabel)) return 'kids';
   // Mot court retrouvé comme simple morceau d'un autre nom (« Thé » dans « Sex on the beach »).
   const coreLength = product.words.reduce((sum, token) => sum + token.text.length, 0);
-  if (coreLength <= SHORT_NAME_MAX_LENGTH
+  if (skip !== 'short-name'
+    && coreLength <= SHORT_NAME_MAX_LENGTH
     && imported.words.length > product.words.length
     && containsAll(product.words, imported.words, isImportTruncated(imported))) {
     return 'short-name';
@@ -220,13 +233,14 @@ export const evaluateTakeRateImportMatch = (
   productLabel: string,
   importLabel: string,
   family?: string,
+  skip?: TakeRateLinkIssueKind,
 ): { score: number; kind: TakeRateMatchKind | null } => {
   const wine = isWineFamily(family);
   const product = prepareLabel(productLabel, wine);
   const imported = prepareLabel(importLabel, wine);
   if (!product.key || !imported.key) return { score: -1, kind: null };
   if (product.key === imported.key) return { score: 1000, kind: 'exact' };
-  if (getTakeRateLabelConflict(productLabel, importLabel, family) !== null) return { score: -1, kind: null };
+  if (getTakeRateLabelConflict(productLabel, importLabel, family, skip) !== null) return { score: -1, kind: null };
 
   const truncated = isImportTruncated(imported);
   const productTokens = product.tokens;
@@ -478,4 +492,83 @@ export const getTakeRateMappingStatus = (
   if (getTakeRateLinkedSales(row, salesByImport) <= 0) return 'review';
   if (getTakeRateLinkIssues(row, duplicateKeys).length > 0) return 'review';
   return 'ok';
+};
+
+// ── Corriger en un clic ───────────────────────────────────────────────────────
+// Pour une liaison douteuse (À vérifier ou doublon), propose la vente qui correspond vraiment au produit.
+// Aucune liaison n'est modifiée ici : le remplacement n'a lieu qu'au clic de l'utilisateur.
+export type TakeRateReplacementCandidate = { label: string; score: number; kind: TakeRateMatchKind; priceCheck: TakeRatePriceCheck };
+
+export type TakeRateReplacementSuggestion = {
+  rowId: string;
+  rowLabel: string;
+  oldLabel: string;
+  issues: TakeRateLinkIssueKind[];
+  candidates: TakeRateReplacementCandidate[];
+};
+
+const MAX_REPLACEMENT_CANDIDATES = 3;
+
+export const suggestTakeRateReplacements = (
+  rows: TakeRatePlanRow[],
+  imports: TakeRateImportCandidate[],
+  duplicateKeys: ReadonlySet<string> = new Set(),
+): TakeRateReplacementSuggestion[] => {
+  const suggestions: TakeRateReplacementSuggestion[] = [];
+
+  rows.forEach(row => {
+    const issues = getTakeRateLinkIssues(row, duplicateKeys);
+    if (issues.length === 0) return;
+
+    // Ventes reliées à un autre produit : jamais proposées.
+    const usedByOthers = new Set<string>();
+    rows.forEach(other => {
+      if (other.id !== row.id) other.linkedImports.forEach(label => usedByOthers.add(normalizeTakeRateKey(label)));
+    });
+    const ownKeys = new Set(row.linkedImports.map(normalizeTakeRateKey));
+
+    const byOldLabel = new Map<string, TakeRateLinkIssueKind[]>();
+    issues.forEach(issue => byOldLabel.set(issue.importLabel, [...(byOldLabel.get(issue.importLabel) ?? []), issue.kind]));
+
+    byOldLabel.forEach((kinds, oldLabel) => {
+      const current = evaluateTakeRateImportMatch(row.label, oldLabel, row.family).score;
+      // Un nom court (« Thé ») n'a d'autre correspondance possible qu'un libellé plus long : toléré ici, sur clic seulement.
+      const skip: TakeRateLinkIssueKind | undefined = kinds.includes('short-name') ? 'short-name' : undefined;
+
+      const found: TakeRateReplacementCandidate[] = [];
+      imports.forEach(item => {
+        const key = normalizeTakeRateKey(item.label);
+        if (!key || usedByOthers.has(key) || ownKeys.has(key)) return;
+        const { score, kind } = evaluateTakeRateImportMatch(row.label, item.label, row.family, skip);
+        if (!kind || score < 155 || score <= current) return;
+        // Une vente mieux revendiquée par un autre produit n'est pas proposée.
+        const claimedByBetter = rows.some(other => other.id !== row.id && other.label.trim()
+          && evaluateTakeRateImportMatch(other.label, item.label, other.family).score > score);
+        if (claimedByBetter) return;
+        found.push({ label: item.label, score, kind, priceCheck: checkTakeRatePrice(row.sellPriceHt, item.prices) });
+      });
+      if (found.length === 0) return;
+      found.sort((left, right) => right.score - left.score || left.label.localeCompare(right.label, 'fr'));
+      suggestions.push({
+        rowId: row.id,
+        rowLabel: row.label,
+        oldLabel,
+        issues: kinds,
+        candidates: found.slice(0, MAX_REPLACEMENT_CANDIDATES),
+      });
+    });
+  });
+
+  return suggestions;
+};
+
+// Dernier mois (dans l'ordre des mois affichés) dont un fichier de caisse est importé.
+export const getLastImportedTakeRateMonth = (
+  monthKeys: readonly string[],
+  prepImportsByMonth: Record<string, string> | undefined,
+): string | null => {
+  for (let index = monthKeys.length - 1; index >= 0; index -= 1) {
+    if (String(prepImportsByMonth?.[monthKeys[index]] ?? '').trim() !== '') return monthKeys[index];
+  }
+  return null;
 };

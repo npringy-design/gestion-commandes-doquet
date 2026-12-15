@@ -23,8 +23,10 @@ import {
   describeDuplicateTakeRateLink,
   findDuplicateTakeRateLinks,
   getTakeRateDuplicateKeys,
+  getLastImportedTakeRateMonth,
   getTakeRateLinkIssues,
   getTakeRateLinkedSales,
+  suggestTakeRateReplacements,
   listUnlinkedTakeRateSales,
   planTakeRateLinks,
   getTakeRateMappingStatus,
@@ -39,6 +41,7 @@ import {
   createEmptyTakeRateRow,
   removeTakeRateImportLink,
   removeTakeRateRows,
+  replaceTakeRateImportLink,
   toggleAllVisibleTakeRateRows,
   togglePendingTakeRateImport,
   toggleTakeRateRowSelection,
@@ -216,14 +219,27 @@ const TakeRatePage: React.FC<TakeRatePageProps> = ({ setView, prepImportsByMonth
 
   useEffect(() => () => importAbortControllerRef.current?.abort(), []);
 
+  // Le paramétrage s'ouvre sur le dernier mois dont la caisse est importée (à défaut, le premier mois ouvert).
   const defaultDisplayMonth = useMemo(
-    () => MONTHS_DISPLAY_CONFIG.find((month) => !frozenMonths[month.key])?.key ?? MONTHS_DISPLAY_CONFIG[0].key,
-    [frozenMonths]
+    () => getLastImportedTakeRateMonth(MONTHS_DISPLAY_CONFIG.map((month) => month.key), prepImportsByMonth)
+      ?? MONTHS_DISPLAY_CONFIG.find((month) => !frozenMonths[month.key])?.key
+      ?? MONTHS_DISPLAY_CONFIG[0].key,
+    [frozenMonths, prepImportsByMonth]
   );
-  const [selectedMonth, setSelectedMonth] = useState(defaultDisplayMonth);
+  const [selectedMonth, setSelectedMonthState] = useState(defaultDisplayMonth);
+  const monthChosenByUserRef = useRef(false);
+  const setSelectedMonth = (month: string) => {
+    monthChosenByUserRef.current = true;
+    setSelectedMonthState(month);
+  };
+
+  // Tant que l'utilisateur n'a pas choisi de mois, l'affichage suit le dernier mois importé (import chargé après l'ouverture).
+  useEffect(() => {
+    if (!monthChosenByUserRef.current) setSelectedMonthState(defaultDisplayMonth);
+  }, [defaultDisplayMonth]);
 
   useEffect(() => {
-    if (!MONTHS_DISPLAY_CONFIG.some((month) => month.key === selectedMonth)) setSelectedMonth(defaultDisplayMonth);
+    if (!MONTHS_DISPLAY_CONFIG.some((month) => month.key === selectedMonth)) setSelectedMonthState(defaultDisplayMonth);
   }, [defaultDisplayMonth, selectedMonth]);
 
   const importRows = useMemo(() => buildTakeRateImportRows(prepImportsByMonth[selectedMonth] ?? ''), [prepImportsByMonth, selectedMonth]);
@@ -235,6 +251,11 @@ const TakeRatePage: React.FC<TakeRatePageProps> = ({ setView, prepImportsByMonth
   const unlinkedSales = useMemo(
     () => listUnlinkedTakeRateSales(rows, importRows, linkPlan.proposals),
     [rows, importRows, linkPlan]
+  );
+  // Liaisons douteuses : vente à utiliser à la place, proposée avec un bouton « Remplacer » (rien n'est changé sans clic).
+  const replacementSuggestions = useMemo(
+    () => (importRows.length === 0 ? [] : suggestTakeRateReplacements(rows, importRows, duplicateKeys)),
+    [rows, importRows, duplicateKeys]
   );
   const importSalesByName = useMemo(() => {
     const frozenSales = frozenMonths[selectedMonth]?.salesByImport;
@@ -378,6 +399,11 @@ const TakeRatePage: React.FC<TakeRatePageProps> = ({ setView, prepImportsByMonth
     updateRowsAndBase((prev) => addTakeRateImportLinks(prev, rowId, [importLabel]));
   };
 
+  // Remplacement demandé par l'utilisateur : la vente douteuse est retirée, la bonne vente reliée.
+  const replaceLinkedImport = (rowId: string, oldLabel: string, newLabel: string) => {
+    updateRowsAndBase((prev) => replaceTakeRateImportLink(prev, rowId, oldLabel, newLabel));
+  };
+
   const removeImportFromRow = (rowId: string, importLabel: string) => {
     updateRowsAndBase((prev) => removeTakeRateImportLink(prev, rowId, importLabel));
   };
@@ -445,6 +471,8 @@ const TakeRatePage: React.FC<TakeRatePageProps> = ({ setView, prepImportsByMonth
   const okCount = rows.filter((row) => getTakeRateMappingStatus(row, importSalesByName, duplicateKeys) === 'ok').length;
   const reviewCount = rows.filter((row) => getTakeRateMappingStatus(row, importSalesByName, duplicateKeys) === 'review').length;
   const withoutLinkCount = rows.filter((row) => row.linkedImports.length === 0).length;
+  // Mois sans fichier de caisse : aucune ligne n'est « à vérifier », il n'y a simplement pas de ventes.
+  const noSalesImported = Object.keys(importSalesByName).length === 0;
   const hasMarginImport = marginCatalog.length > 0 || Boolean(marginFileName);
   const getRowSales = (row: TakeRateMappingRow) => getTakeRateLinkedSales(row, importSalesByName);
   const availableImportRows = importRows;
@@ -782,13 +810,37 @@ const TakeRatePage: React.FC<TakeRatePageProps> = ({ setView, prepImportsByMonth
                         </td>
                         <td className="border-b border-[#E8D8C8] px-3 py-3 align-top">
                           <div className="space-y-2">
-                            <span className={`inline-flex rounded-full border px-2.5 py-1 text-[10px] font-black uppercase tracking-[0.08em] ${meta.pill}`}>
-                              {meta.label}
-                            </span>
-                            {getTakeRateLinkIssues(row, duplicateKeys).map((issue) => (
+                            {noSalesImported ? (
+                              <span className="inline-flex rounded-full border border-[#D8CFC4] bg-[#F4EFE8] px-2.5 py-1 text-[10px] font-black uppercase tracking-[0.08em] text-[#6B5B4E]">
+                                Pas de ventes importées
+                              </span>
+                            ) : (
+                              <span className={`inline-flex rounded-full border px-2.5 py-1 text-[10px] font-black uppercase tracking-[0.08em] ${meta.pill}`}>
+                                {meta.label}
+                              </span>
+                            )}
+                            {!noSalesImported && getTakeRateLinkIssues(row, duplicateKeys).map((issue) => (
                               <p key={`${issue.kind}-${issue.importLabel}`} className="text-[10px] font-semibold leading-tight text-[#9A6A13]">
                                 {TAKE_RATE_LINK_ISSUE_LABELS[issue.kind]} : « {issue.importLabel} »
                               </p>
+                            ))}
+                            {replacementSuggestions.filter((suggestion) => suggestion.rowId === row.id).map((suggestion) => (
+                              <div key={`replace-${suggestion.oldLabel}`} className="rounded-lg border border-[#E5C27A] bg-[#FFF6DE] px-2 py-1.5" data-testid="take-rate-replacement">
+                                <p className="text-[10px] font-black leading-tight text-[#7A5410]">Remplacer « {suggestion.oldLabel} » par :</p>
+                                {suggestion.candidates.map((candidate) => (
+                                  <div key={candidate.label} className="mt-1 flex items-center justify-between gap-2 text-[11px] font-semibold text-[#2F1D14]">
+                                    <span>{candidate.label}</span>
+                                    <button
+                                      type="button"
+                                      disabled={isMonthFrozen}
+                                      onClick={() => replaceLinkedImport(row.id, suggestion.oldLabel, candidate.label)}
+                                      className="rounded-full border border-[#D8A640] bg-[#FFE8A8] px-3 py-0.5 text-[10px] font-black uppercase disabled:opacity-40"
+                                    >
+                                      Remplacer
+                                    </button>
+                                  </div>
+                                ))}
+                              </div>
                             ))}
                           </div>
                         </td>

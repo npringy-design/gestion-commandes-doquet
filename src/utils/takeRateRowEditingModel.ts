@@ -107,3 +107,17 @@ export const togglePendingTakeRateImport = (
   else next[rowId] = nextForRow;
   return next;
 };
+
+// Remplace une vente reliée par une autre (action de l'utilisateur) : la liaison d'origine est retirée, la bonne ajoutée.
+export const replaceTakeRateImportLink = <Row extends TakeRateEditableRow>(
+  rows: Row[],
+  rowId: string,
+  oldLabel: string,
+  newLabel: string,
+): Row[] => {
+  const row = rows.find(item => item.id === rowId);
+  if (!row || !row.linkedImports.includes(oldLabel)) return rows;
+  return updateTakeRateRow(rows, rowId, {
+    linkedImports: Array.from(new Set(row.linkedImports.map(item => (item === oldLabel ? newLabel : item)))),
+  } as Partial<Row>);
+};
