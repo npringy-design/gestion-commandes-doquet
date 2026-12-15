@@ -287,8 +287,9 @@ export const flushReliablePendingSaves = (): void => {
   appStateTimers.clear();
   appStatePending.forEach((pending, key) => {
     const id = `app:${key}`;
-    const queued = upsertQueueItem({ id, kind: 'app_state', key, value: pending.value, ts: pending.ts });
-    pending.callbacks.onPending?.(id, pending.ts, queued.count, queued.persisted);
+    // Écriture locale d'abord (filet si la page se ferme), sans alerte : l'alerte « non confirmée »
+    // n'est donnée que par commitAppState si l'envoi échoue vraiment.
+    upsertQueueItem({ id, kind: 'app_state', key, value: pending.value, ts: pending.ts });
     void commitAppState(key);
   });
 
@@ -296,14 +297,14 @@ export const flushReliablePendingSaves = (): void => {
   orderLineTimers.clear();
   orderLinePending.forEach((pending, productId) => {
     const id = `order:${productId}`;
-    const queued = upsertQueueItem({
+    // Même règle : écriture locale d'abord, alerte seulement si l'envoi échoue (commitOrderLine).
+    upsertQueueItem({
       id,
       kind: 'order_line',
       productId,
       fields: pending.fields,
       ts: pending.ts,
     });
-    pending.callbacks.onPending?.(id, pending.ts, queued.count, queued.persisted);
     void commitOrderLine(productId);
   });
 };
