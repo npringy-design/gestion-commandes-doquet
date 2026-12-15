@@ -11,7 +11,7 @@ import {
   type MarginCatalogImportItem as MarginCatalogItem,
 } from '../utils/spreadsheetImportWorker';
 import {
-  createTakeRateMonthSnapshot,
+  createTakeRateMonthSnapshotFromImport,
   removeFrozenTakeRateMonth,
   resolveTakeRateMonthCovers,
   setFrozenTakeRateMonth,
@@ -80,6 +80,7 @@ interface TakeRateMonthSnapshot {
   marginCatalog: MarginCatalogItem[];
   marginFileName: string;
   salesByImport?: Record<string, number>;
+  cashByImport?: Record<string, { amount: number; aloneSales: number; quantity: number }>;
   covers?: number;
   frozenAt?: string;
 }
@@ -604,12 +605,11 @@ const TakeRatePage: React.FC<TakeRatePageProps> = ({ setView, prepImportsByMonth
                           return;
                         }
                         const rowsToFreeze = month.key === selectedMonth ? rows : baseRows;
-                        const monthImportRows = buildTakeRateImportRows(prepImportsByMonth[month.key] ?? '');
-                        const nextSnapshot: TakeRateMonthSnapshot = createTakeRateMonthSnapshot({
+                        const nextSnapshot: TakeRateMonthSnapshot = createTakeRateMonthSnapshotFromImport({
                           rows: rowsToFreeze,
                           marginCatalog,
                           marginFileName,
-                          salesByImport: buildTakeRateSalesObject(monthImportRows),
+                          importContent: prepImportsByMonth[month.key] ?? '',
                           covers: covers[month.key],
                         });
                         setFrozenMonths((prev) => {

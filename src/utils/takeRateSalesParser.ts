@@ -114,3 +114,7 @@ export const sumTakeRateCashAmount = (content: string): number | null => {
   if (rows.length === 0 || !rows[0].hasCash) return null;
   return roundCents(rows.reduce((sum, row) => sum + row.amount, 0));
 };
+
+// Même contenu que `buildTakeRateCashMap`, sous forme d'objet enregistrable (mois figés).
+export const buildTakeRateCashObject = (content: string): Record<string, TakeRateCashEntry> =>
+  Object.fromEntries(buildTakeRateCashMap(content));

@@ -10,6 +10,7 @@ import {
   getMaxTakeRate,
   countTakeRateRowsExcludedFromMargin,
   takeRateMarginReviewLabel,
+  type TakeRateCashInfo,
   type TakeRateMarginReviewReason,
   type TakeRateSortKey,
 } from '../utils/takeRateResultsModel';
@@ -32,6 +33,7 @@ interface TakeRateResultsPageProps {
 interface TakeRateMonthSnapshot {
   rows?: TakeRateMappingRow[];
   salesByImport?: Record<string, number>;
+  cashByImport?: Record<string, TakeRateCashInfo & { quantity?: number }>;
   covers?: number;
 }
 
@@ -190,17 +192,26 @@ const TakeRateResultsPage: React.FC<TakeRateResultsPageProps> = ({ setView, prep
   );
 
   // Montants de caisse : seulement pour un mois non figé (un mois figé garde ses ventes et sa marge estimée).
+  // Un mois figé enregistre aussi ses montants de caisse : sa marge reste celle de la caisse. Un ancien figement
+  // sans montants garde sa marge estimée.
   const monthIsFrozenWithSales = Object.keys(frozenMonths[selectedMonth]?.salesByImport ?? {}).length > 0;
-  const cashByImport = useMemo(
-    () => (monthIsFrozenWithSales ? undefined : buildTakeRateCashMap(prepImportsByMonth[selectedMonth] ?? '')),
-    [monthIsFrozenWithSales, prepImportsByMonth, selectedMonth]
-  );
-  const cashControl = useMemo(
-    () => (monthIsFrozenWithSales
+  const frozenCash = frozenMonths[selectedMonth]?.cashByImport;
+  const frozenCashEntries: Array<[string, TakeRateCashInfo]> = monthIsFrozenWithSales && frozenCash
+    ? (Object.entries(frozenCash) as Array<[string, TakeRateCashInfo]>)
+    : [];
+  const cashByImport = useMemo(() => {
+    if (frozenCashEntries.length > 0) return new Map<string, TakeRateCashInfo>(frozenCashEntries);
+    return monthIsFrozenWithSales ? undefined : buildTakeRateCashMap(prepImportsByMonth[selectedMonth] ?? '');
+  }, [frozenCash, monthIsFrozenWithSales, prepImportsByMonth, selectedMonth]);
+  const cashControl = useMemo(() => {
+    if (frozenCashEntries.length > 0) {
+      const total = frozenCashEntries.reduce((sum, [, entry]) => sum + (entry.amount ?? 0), 0);
+      return evaluateTakeRateCashTotal(Math.round(total * 100) / 100, salesHtByMonth?.[selectedMonth]);
+    }
+    return monthIsFrozenWithSales
       ? null
-      : evaluateTakeRateCashTotal(sumTakeRateCashAmount(prepImportsByMonth[selectedMonth] ?? ''), salesHtByMonth?.[selectedMonth])),
-    [monthIsFrozenWithSales, prepImportsByMonth, salesHtByMonth, selectedMonth]
-  );
+      : evaluateTakeRateCashTotal(sumTakeRateCashAmount(prepImportsByMonth[selectedMonth] ?? ''), salesHtByMonth?.[selectedMonth]);
+  }, [frozenCash, monthIsFrozenWithSales, prepImportsByMonth, salesHtByMonth, selectedMonth]);
 
   const computedRows = useMemo(() => {
     return buildTakeRateResultRows({
