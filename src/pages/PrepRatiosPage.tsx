@@ -332,60 +332,6 @@ const PrepRatiosPage: React.FC<PrepRatiosPageProps> = ({
     setSelectedIds(new Set());
   };
 
-  const getImportedMonthValue = (item: PrepItem, month: string) => {
-    const mappingNames = parseMappingNames(item.searchName);
-    if (mappingNames.length === 0) return 0;
-
-    if (month === displayMonth) {
-      return mappingNames.reduce((sum, mappingName) => (
-        sum + Number(workMonthImportValues.get(normalizeMappingName(mappingName)) || 0)
-      ), 0);
-    }
-
-    return mappingNames.reduce((sum, mappingName) => {
-      const imported = buildImportedValueLookup(prepImportsByMonth[month], ['Nombre']).get(normalizeMappingName(mappingName));
-      return sum + Number(imported || 0);
-    }, 0);
-  };
-
-  const getMonthValue = (item: PrepItem, month: string) => {
-    const coversValue = Number(covers[month] || 0);
-    const isValidated = !!prepValidatedMonths[month];
-    const isWorkMonth = month === displayMonth;
-
-    if (isValidated) {
-      const frozenRatio = Number(item.ratioHistory[month] || 0);
-      return coversValue > 0 && frozenRatio > 0 ? Math.round(frozenRatio * coversValue) : 0;
-    }
-
-    // Same performance rule as vente ratio: only the active work month can read imports live.
-    if (!isWorkMonth) return 0;
-
-    return getImportedMonthValue(item, month);
-  };
-
-  const getMonthRatio = (item: PrepItem, month: string) => {
-    const coversValue = Number(covers[month] || 0);
-    if (!coversValue) return 0;
-    if (prepValidatedMonths[month]) return Number(item.ratioHistory[month] || 0);
-    if (month !== displayMonth) return 0;
-    const imported = getImportedMonthValue(item, month);
-    return imported > 0 ? imported / coversValue : 0;
-  };
-
-  const getAverageRatio = (item: PrepItem) => {
-    let total = 0;
-    let count = 0;
-    MONTHS_ORDER.forEach((month) => {
-      const ratio = getMonthRatio(item, month);
-      if (ratio > 0) {
-        total += ratio;
-        count += 1;
-      }
-    });
-    return count > 0 ? total / count : 0;
-  };
-
   return (
     <div className="min-h-screen overflow-hidden bg-[linear-gradient(180deg,#FFF1D9_0%,#E9BF8D_58%,#D99B58_100%)] text-[#34271F]">
       <div className="mx-auto flex h-screen max-w-[1920px] flex-col gap-3 p-2 sm:p-3">
