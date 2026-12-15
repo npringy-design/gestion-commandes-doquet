@@ -119,7 +119,7 @@ try {
     'Le test doit couvrir le champ historique préfixé par le numéro de ligne Excel');
 
   const pageSource = readFileSync(pagePath, 'utf8');
-  assert.match(pageSource, /buildTakeRateRowsFromMarginCatalog\(catalog, baseRowsRef\.current\)/,
+  assert.match(pageSource, /buildTakeRateMarginImportPlan\(catalog, baseRowsRef\.current\)/,
     'Le réimport doit transmettre les liaisons existantes au modèle');
   assert.doesNotMatch(pageSource, /generateRowsFromMarginCatalog\(catalog, \[\]\)/,
     'Le réimport ne doit plus reconstruire volontairement une base vide');
