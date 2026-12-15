@@ -1,10 +1,12 @@
 # Deploiement staging / production
 
+> La marche a suivre complete et a jour est dans `docs/PROCEDURE_TEST_PUIS_PROD.md`. Cette page garde le detail des variables Vercel et les garde-fous.
+
 ## Branches
 
 - `main` correspond a la production.
-- `staging` correspond a l'environnement de test.
-- Toute modification doit etre testee sur `staging` avant passage sur `main`.
+- `codex-setup-staging-workflow` correspond a l'environnement de test (l'ancienne branche `staging` n'est plus utilisee).
+- Toute modification doit etre testee sur la branche de test avant passage sur `main`.
 
 ## Environnements Vercel
 
@@ -45,7 +47,7 @@ Ne jamais envoyer en production une modification non testee. Supabase production
 
 `main` correspond a la production.
 
-Les modifications doivent d'abord etre faites et testees sur `staging`. Apres validation explicite sur test, elles peuvent etre reportees sur `main` sans deuxieme confirmation manuelle.
+Les modifications doivent d'abord etre faites et testees sur la branche de test. Apres validation explicite sur test, elles peuvent etre reportees sur `main` sans deuxieme confirmation manuelle.
 
 La Pull Request est possible mais non obligatoire. Elle peut rester utile pour les gros changements, mais le workflow courant peut rester : validation test, `npm run verify`, puis push/deploiement production.
 

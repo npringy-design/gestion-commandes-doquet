@@ -78,7 +78,7 @@ Les trois timestamps possèdent aussi un fichier actif sans DDL sous
 marqueurs permettent à chaque environnement de reconnaître ses versions déjà
 appliquées, tandis qu'une base neuve attend la baseline canonique pour créer
 les objets. Le détail du préflight est dans
-`docs/VALIDATION_BASELINE_SUPABASE_TEST_2026.md`.
+`docs/archives/VALIDATION_BASELINE_SUPABASE_TEST_2026.md`.
 
 ## Plan d'essai obligatoire
 

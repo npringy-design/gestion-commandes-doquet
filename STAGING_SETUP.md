@@ -37,7 +37,6 @@ VITE_SUPABASE_ANON_KEY=<anon key du projet Supabase test>
 SUPABASE_SERVICE_ROLE_KEY=<service role key du projet Supabase test>
 APP_BASE_URL=<url de l'application test>
 VITE_SITE_ID=hippo_thillois
-GEMINI_API_KEY=<si utilise>
 ```
 
 `SUPABASE_SERVICE_ROLE_KEY` doit rester uniquement cote serveur/Vercel. Ne jamais creer de variable `VITE_SUPABASE_SERVICE_ROLE_KEY`.
