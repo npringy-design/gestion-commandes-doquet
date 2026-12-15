@@ -22,6 +22,13 @@ import { SupplierConfig } from '../types';
 import { useAppState } from '../hooks/useAppState';
 import { useAuth } from '../auth/AuthProvider';
 import { isCommandeRole } from '../lib/permissions';
+import { flushReliablePendingSaves } from '../utils/reliableSaveQueue';
+import {
+  STOCK_DRAFT_DELAY_MS,
+  collectStockDraftWrites,
+  stockDraftKey,
+  type StockDraftField,
+} from '../utils/stockDraftModel';
 
 type AppState = ReturnType<typeof useAppState>;
 interface SupplierOrderPageProps { state: AppState; }
@@ -198,25 +205,6 @@ const SupplierOrderPage: React.FC<SupplierOrderPageProps> = ({ state }) => {
     return upcomingCases * pkg;
   };
 
-  const updateStockFromSplit = (
-    productId: string,
-    packagingVal: number | '',
-    rawCases: string,
-    rawPieces: string
-  ) => {
-    const pkg = Math.max(1, Math.floor(toNumber(packagingVal) || 1));
-    const parsedCases = rawCases === '' ? 0 : Math.max(0, Math.floor(Number(rawCases) || 0));
-    const parsedPieces = rawPieces === '' ? 0 : Math.max(0, Math.floor(Number(rawPieces) || 0));
-
-    if (rawCases === '' && rawPieces === '') {
-      updateProductValue(productId, 'stock', '');
-      return;
-    }
-
-    const totalStock = parsedCases * pkg + parsedPieces;
-    updateProductValue(productId, 'stock', String(totalStock));
-  };
-
   const handleEnterKey = (e: React.KeyboardEvent<HTMLInputElement>, tabBase: number, rowIdx: number) => {
     if (e.key !== 'Enter') return;
     e.preventDefault();
@@ -233,9 +221,30 @@ const SupplierOrderPage: React.FC<SupplierOrderPageProps> = ({ state }) => {
   // affiche le texte brut tapé (pas la valeur recalculée depuis p.stock),
   // et on ne réécrit p.stock qu'au blur/Entrée. Sinon, taper "65" avec un
   // conditionnement de 5 réaffiche aussitôt "13/0" dès la première touche.
-  type StockField = 'cases' | 'pieces';
+  type StockField = StockDraftField;
   const [stockDrafts, setStockDrafts] = React.useState<Record<string, string>>({});
-  const stockDraftKey = (productId: string, field: StockField) => `${productId}:${field}`;
+  const stockDraftsRef = React.useRef<Record<string, string>>({});
+  const productsRef = React.useRef(products);
+  productsRef.current = products;
+  const updateProductValueRef = React.useRef(updateProductValue);
+  updateProductValueRef.current = updateProductValue;
+  const stockDraftTimer = React.useRef<number | null>(null);
+
+  const setDrafts = (updater: (prev: Record<string, string>) => Record<string, string>) => {
+    stockDraftsRef.current = updater(stockDraftsRef.current);
+    setStockDrafts(stockDraftsRef.current);
+  };
+
+  // Écrit dans le stock tout ce qui est en brouillon (la file de sauvegarde fiable prend le relais).
+  const writePendingStockDrafts = () => {
+    if (stockDraftTimer.current !== null) {
+      window.clearTimeout(stockDraftTimer.current);
+      stockDraftTimer.current = null;
+    }
+    collectStockDraftWrites(stockDraftsRef.current, productsRef.current).forEach(({ productId, value }) => {
+      updateProductValueRef.current(productId, 'stock', value);
+    });
+  };
 
   const startStockDraft = (
     productId: string,
@@ -243,15 +252,15 @@ const SupplierOrderPage: React.FC<SupplierOrderPageProps> = ({ state }) => {
     stockVal: number | '' | undefined,
     packagingVal: number | ''
   ) => {
-    const key = stockDraftKey(productId, field);
     const split = getStockSplit(stockVal, packagingVal);
     const initial = stockVal === '' ? '' : String(field === 'cases' ? split.stockCases : split.stockPieces);
-    setStockDrafts(prev => ({ ...prev, [key]: initial }));
+    setDrafts(prev => ({ ...prev, [stockDraftKey(productId, field)]: initial }));
   };
 
   const changeStockDraft = (productId: string, field: StockField, raw: string) => {
-    const key = stockDraftKey(productId, field);
-    setStockDrafts(prev => ({ ...prev, [key]: raw }));
+    setDrafts(prev => ({ ...prev, [stockDraftKey(productId, field)]: raw }));
+    if (stockDraftTimer.current !== null) window.clearTimeout(stockDraftTimer.current);
+    stockDraftTimer.current = window.setTimeout(writePendingStockDrafts, STOCK_DRAFT_DELAY_MS);
   };
 
   const getStockFieldDisplayValue = (
@@ -267,28 +276,35 @@ const SupplierOrderPage: React.FC<SupplierOrderPageProps> = ({ state }) => {
     return String(field === 'cases' ? split.stockCases : split.stockPieces);
   };
 
-  // Idempotent : un Entrée déclenche ce commit puis un blur naturel (focus
-  // qui bascule sur le champ suivant) peut le redéclencher sans effet,
-  // le brouillon ayant déjà été supprimé au premier passage.
-  const commitStockDraft = (
-    productId: string,
-    field: StockField,
-    packagingVal: number | '',
-    stockVal: number | '' | undefined
-  ) => {
+  // Idempotent : Entrée puis blur naturel ne réécrivent rien la deuxième fois (brouillon déjà retiré).
+  const commitStockDraft = (productId: string, field: StockField) => {
     const key = stockDraftKey(productId, field);
-    if (!(key in stockDrafts)) return;
-    const draftValue = stockDrafts[key];
-    const split = getStockSplit(stockVal, packagingVal);
-    const rawCases = field === 'cases' ? draftValue : String(split.stockCases);
-    const rawPieces = field === 'pieces' ? draftValue : String(split.stockPieces);
-    updateStockFromSplit(productId, packagingVal, rawCases, rawPieces);
-    setStockDrafts(prev => {
+    if (!(key in stockDraftsRef.current)) return;
+    writePendingStockDrafts();
+    setDrafts(prev => {
       const next = { ...prev };
       delete next[key];
       return next;
     });
   };
+
+  // Page masquée ou fermée (onglet, veille du téléphone) : la saisie en cours part dans la file.
+  React.useEffect(() => {
+    // Le ménage global de la file est déjà enregistré : on écrit le brouillon puis on vide la file à la main.
+    const flushDrafts = () => {
+      writePendingStockDrafts();
+      flushReliablePendingSaves();
+    };
+    const onHidden = () => { if (document.visibilityState === 'hidden') flushDrafts(); };
+    document.addEventListener('visibilitychange', onHidden);
+    window.addEventListener('pagehide', flushDrafts);
+    return () => {
+      document.removeEventListener('visibilitychange', onHidden);
+      window.removeEventListener('pagehide', flushDrafts);
+      flushDrafts();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const renderStockFieldInput = (
     p: AppState['products'][number],
@@ -302,10 +318,10 @@ const SupplierOrderPage: React.FC<SupplierOrderPageProps> = ({ state }) => {
       value={getStockFieldDisplayValue(p.id, field, p.stock, p.packaging)}
       onFocus={() => startStockDraft(p.id, field, p.stock, p.packaging)}
       onChange={e => changeStockDraft(p.id, field, e.target.value)}
-      onBlur={() => commitStockDraft(p.id, field, p.packaging, p.stock)}
+      onBlur={() => commitStockDraft(p.id, field)}
       tabIndex={tabIndexBase + rowIdx}
       onKeyDown={e => {
-        if (e.key === 'Enter') commitStockDraft(p.id, field, p.packaging, p.stock);
+        if (e.key === 'Enter') commitStockDraft(p.id, field);
         handleEnterKey(e, tabIndexBase, rowIdx);
       }}
       enterKeyHint="next" inputMode="numeric"
