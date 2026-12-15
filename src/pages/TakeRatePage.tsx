@@ -25,10 +25,13 @@ import {
   getTakeRateDuplicateKeys,
   getTakeRateLinkIssues,
   getTakeRateLinkedSales,
+  listUnlinkedTakeRateSales,
+  planTakeRateLinks,
   getTakeRateMappingStatus,
   TAKE_RATE_LINK_ISSUE_LABELS,
   type TakeRateMappingStatus as RowStatus,
 } from '../utils/takeRateMappingModel';
+import TakeRateUnlinkedPanel from '../components/TakeRateUnlinkedPanel';
 import { buildTakeRateRowsFromMarginCatalog } from '../utils/takeRateMarginRowsModel';
 import {
   addTakeRateImportLinks,
@@ -227,6 +230,12 @@ const TakeRatePage: React.FC<TakeRatePageProps> = ({ setView, prepImportsByMonth
   // Ventes reliées à plusieurs produits : signalées à l'écran (jamais corrigées automatiquement).
   const duplicateLinks = useMemo(() => findDuplicateTakeRateLinks(rows), [rows]);
   const duplicateKeys = useMemo(() => getTakeRateDuplicateKeys(rows), [rows]);
+  // Propositions à confirmer et ventes non reliées (plan recalculé sur les liaisons enregistrées, rien n'est écrit).
+  const linkPlan = useMemo(() => planTakeRateLinks(rows, importRows), [rows, importRows]);
+  const unlinkedSales = useMemo(
+    () => listUnlinkedTakeRateSales(rows, importRows, linkPlan.proposals),
+    [rows, importRows, linkPlan]
+  );
   const importSalesByName = useMemo(() => {
     const frozenSales = frozenMonths[selectedMonth]?.salesByImport;
     if (frozenSales && Object.keys(frozenSales).length > 0) return frozenSales;
@@ -362,6 +371,11 @@ const TakeRatePage: React.FC<TakeRatePageProps> = ({ setView, prepImportsByMonth
       return next;
     });
     setActivePopover({ rowId, mode: 'selected' });
+  };
+
+  // Proposition confirmée par l'utilisateur : seule action qui crée une liaison hors rapprochement automatique.
+  const confirmProposedLink = (rowId: string, importLabel: string) => {
+    updateRowsAndBase((prev) => addTakeRateImportLinks(prev, rowId, [importLabel]));
   };
 
   const removeImportFromRow = (rowId: string, importLabel: string) => {
@@ -604,6 +618,12 @@ const TakeRatePage: React.FC<TakeRatePageProps> = ({ setView, prepImportsByMonth
                 </div>
               ))}
             </div>
+            <TakeRateUnlinkedPanel
+              proposals={linkPlan.proposals}
+              unlinkedSales={unlinkedSales}
+              disabled={isMonthFrozen}
+              onLink={confirmProposedLink}
+            />
             {duplicateLinks.length > 0 ? (
               <div role="alert" className="border-b border-[#E5C27A] bg-[#FFF6DE] px-4 py-2 text-[12px] font-semibold text-[#7A5410] sm:px-5">
                 <p className="font-black">

@@ -39,7 +39,9 @@ try {
   assert.equal(score('Thé', 'Thé'), 1000, 'le libellé identique reste prioritaire');
   assert.ok(score('Expresso', 'Expresso allongé') >= MIN, 'un mot long peut toujours se relier à un nom plus long');
   assert.equal(model.getTakeRateLabelConflict('Thé', 'Sex on the Beach'), 'short-name');
-  assert.equal(model.getTakeRateLabelConflict('Thé', 'Th Infusions'), null, 'lien manuel sans morceau commun : pas signalé');
+  assert.equal(model.getTakeRateLabelConflict('Thé', 'Th Infusions'), 'short-name', '« Th » (thé sans son accent) est un morceau de « Th Infusions »');
+  assert.equal(model.getTakeRateLabelConflict('Thé', 'Sans lien commun'), null, 'aucun mot commun : pas signalé');
+  assert.equal(model.getTakeRateLabelConflict('Thé', 'Th'), null, 'même mot sans son accent : pas un morceau d’un autre nom');
 
   // Règle 2 : deux contenances différentes ne se relient jamais automatiquement.
   assert.equal(score('Vittel (50cl)', 'Vittel 1L'), -1);
@@ -113,6 +115,112 @@ try {
   assert.match(mapping, /TAKE_RATE_LINK_ISSUE_LABELS\[issue\.kind\]/);
   assert.match(results, /findDuplicateTakeRateLinks\(rows\)/);
   assert.match(results, /comptée[\s\S]{0,40}pour plusieurs produits/);
+
+  // Règle 7 : lettres accentuées absentes de la caisse (« Crme Brule », « Picon Bire ») et libellés coupés à 24 caractères.
+  assert.ok(score('Crème brûlée', 'Crme Brule') >= MIN, 'accents perdus : « Crème brûlée » = « Crme Brule »');
+  assert.ok(score('Picon bière - 33 cl', 'Picon Bire 33cl') >= MIN, 'accents perdus avec contenance');
+  assert.ok(score('Café gourmand', 'Caf Gourmand') >= MIN);
+  assert.equal(score('Café gourmand', 'Caf Douceur'), -1, 'un mot différent reste interdit');
+  assert.ok(score('Bouteille Bourgogne Blanc', 'Bouteille Bourgogne Blan') >= MIN, 'libellé coupé à 24 caractères');
+  assert.equal(model.getTakeRateLabelConflict('Thé', 'Th'), null, 'même mot sans son accent');
+
+  // Règle 8 : vins. « Verre X » = 15 cl, « Bouteille X » = 75 cl, « 25cl X » et « 50cl X » portent leur contenance.
+  const WINE = 'Vin';
+  const wine15 = 'BROUILLY AOP - Georges Duboeuf 15cl';
+  const wine75 = 'BROUILLY AOP - Georges Duboeuf 75cl';
+  assert.ok(score(wine15, 'Verre Brouilly AOP', WINE) >= MIN, '« Verre X » = 15 cl');
+  assert.equal(score(wine75, 'Verre Brouilly AOP', WINE), -1, 'un verre n’est pas une bouteille');
+  assert.ok(score(wine75, 'Bouteille Brouilly AOP', WINE) >= MIN, '« Bouteille X » = 75 cl');
+  assert.equal(score(wine15, 'Bouteille Brouilly AOP', WINE), -1);
+  const carafe25 = "IGP Pays d'Oc Cabernet Sauvignon - (Rouge) 25cl";
+  const carafe50 = "IGP Pays d'Oc Cabernet Sauvignon - (Rouge) 50cl";
+  assert.ok(score(carafe25, '25cl Cabernet', WINE) >= MIN, '« 25cl X » = carafe de 25 cl');
+  assert.equal(score(carafe50, '25cl Cabernet', WINE), -1);
+  assert.ok(score(carafe50, '50cl Cabernet', WINE) >= MIN);
+  assert.equal(score(wine15, 'Verre Brouilly AOP'), -1, 'hors famille Vin, « Verre » n’a pas de contenance : pas de lien automatique');
+  assert.deepEqual(model.extractTakeRateCapacities('Verre Gascogne', WINE), ['v150']);
+  assert.deepEqual(model.extractTakeRateCapacities('Bouteille Gascogne', WINE), ['v750']);
+
+  // Règle 9 : le prix de caisse (HT) contrôle le prix du classeur (TTC) : rapport 1,10 ou 1,20.
+  assert.equal(model.checkTakeRatePrice('3,90', [3.25]), 'match');
+  assert.equal(model.checkTakeRatePrice('8,90', [8.09]), 'match');
+  assert.equal(model.checkTakeRatePrice('8,90', [4.5]), 'mismatch');
+  assert.equal(model.checkTakeRatePrice('', [4.5]), 'unknown');
+  assert.equal(model.checkTakeRatePrice('8,90', []), 'unknown');
+
+  // Règle 10 : correspondance unique et sûre = liaison automatique ; sinon proposition à confirmer.
+  const planRows = deepFreeze([
+    { id: 'v15', label: wine15, family: 'Vin', sellPriceHt: '5,50', linkedImports: [] },
+    { id: 'v75', label: wine75, family: 'Vin', sellPriceHt: '28,00', linkedImports: [] },
+    { id: 'b33', label: '1664 blonde (5,5°) - 33 cl', family: 'Bière', sellPriceHt: '5,20', linkedImports: [] },
+    { id: 'b33b', label: '1664 blanc (5°) - 33 cl', family: 'Bière', sellPriceHt: '5,20', linkedImports: [] },
+    { id: 'mon', label: 'Monaco / panache - 25 cl', family: 'Bière', sellPriceHt: '4,00', linkedImports: [] },
+    { id: 'exp', label: 'Expresso', family: 'Café', sellPriceHt: '2,20', linkedImports: [] },
+    { id: 'cher', label: 'Dessert cher', family: 'Dessert', sellPriceHt: '30,00', linkedImports: [] },
+    { id: 'old', label: 'Dessert ancien', family: 'Dessert', sellPriceHt: '6,00', linkedImports: ['Lien ancien'] },
+  ]);
+  const planImports = [
+    { label: 'Verre Brouilly AOP', prices: [4.55] },
+    { label: 'Bouteille Brouilly AOP', prices: [25.45] },
+    { label: '1664 33cl', prices: [4.73] },
+    { label: 'Monaco 25cl', prices: [3.64] },
+    { label: 'Panache 25cl', prices: [3.64] },
+    { label: 'Expresso', prices: [2] },
+    { label: 'Dessert cher', prices: [4] },
+    { label: 'Lien ancien', prices: [5] },
+  ];
+  const plan = model.planTakeRateLinks(planRows, planImports);
+  const autoOf = (id) => plan.auto.find(link => link.rowId === id)?.importLabel;
+  assert.equal(autoOf('v15'), 'Verre Brouilly AOP', 'correspondance unique et prix cohérent : automatique');
+  assert.equal(autoOf('v75'), 'Bouteille Brouilly AOP');
+  assert.equal(autoOf('exp'), 'Expresso', 'libellé identique : automatique');
+  assert.equal(autoOf('b33'), undefined, 'deux produits pour une même vente : pas de lien automatique');
+  assert.equal(autoOf('b33b'), undefined);
+  const proposalOf = (id) => plan.proposals.find(item => item.rowId === id);
+  assert.deepEqual(proposalOf('b33').candidates.map(c => c.label), ['1664 33cl'], 'proposition à confirmer');
+  assert.deepEqual(proposalOf('b33b').candidates.map(c => c.label), ['1664 33cl']);
+  assert.equal(autoOf('mon'), undefined, 'deux ventes possibles pour un produit : proposition');
+  assert.deepEqual(proposalOf('mon').candidates.map(c => c.label).sort(), ['Monaco 25cl', 'Panache 25cl']);
+  assert.equal(proposalOf('mon').reason, 'several');
+  assert.equal(proposalOf('cher'), undefined, 'libellé identique sans prix cohérent : lien automatique conservé (nom exact)');
+  assert.equal(autoOf('cher'), 'Dessert cher');
+  const priced = model.planTakeRateLinks(
+    [{ id: 'p', label: 'Bouteille Gascogne', family: 'Vin', sellPriceHt: '6,00', linkedImports: [] }],
+    [{ label: 'Bouteille Gascogne 75cl', prices: [25] }],
+  );
+  assert.equal(priced.auto.length, 0, 'prix de caisse incohérent : jamais automatique');
+  assert.equal(priced.proposals[0].reason, 'price');
+  assert.equal(plan.auto.some(link => link.rowId === 'old'), false, 'aucune liaison existante modifiée');
+  assert.deepEqual(planRows[7].linkedImports, ['Lien ancien']);
+
+  // Règle 11 : ventes non reliées, de la plus vendue à la moins vendue, avec le produit probable ; ventes à 0 € repérées.
+  const unlinked = model.listUnlinkedTakeRateSales(planRows, [
+    { label: 'Frites', quantity: 4061, amount: 0, prices: [] },
+    { label: 'Monaco 25cl', quantity: 29, amount: 90, prices: [3.64] },
+    { label: 'Lien ancien', quantity: 12, amount: 60, prices: [5] },
+    { label: '1664 33cl', quantity: 70, amount: 331, prices: [4.73] },
+    { label: 'Inconnu', quantity: 0, amount: 0, prices: [] },
+  ], plan.proposals);
+  assert.deepEqual(unlinked.map(item => item.label), ['Frites', '1664 33cl', 'Monaco 25cl'], 'tri par quantité, liaisons et ventes nulles exclues');
+  assert.equal(unlinked[0].free, true, 'vente à 0 € : masquée par défaut');
+  assert.equal(unlinked[1].free, false);
+  assert.deepEqual(unlinked[1].probableProducts.sort(), ['1664 blanc (5°) - 33 cl', '1664 blonde (5,5°) - 33 cl']);
+
+  // Règle 13 : écran : propositions à confirmer et ventes non reliées (ventes à 0 € masquées par défaut).
+  const mappingPage = readFileSync(join(root, 'src', 'pages', 'TakeRatePage.tsx'), 'utf8');
+  const panel = readFileSync(join(root, 'src', 'components', 'TakeRateUnlinkedPanel.tsx'), 'utf8');
+  assert.match(mappingPage, /planTakeRateLinks\(rows, importRows\)/);
+  assert.match(mappingPage, /<TakeRateUnlinkedPanel/);
+  assert.match(mappingPage, /addTakeRateImportLinks\(prev, rowId, \[importLabel\]\)/, 'seule la confirmation de l’utilisateur crée une liaison proposée');
+  assert.match(panel, /useState\(false\)[\s\S]*showFree/, 'ventes à 0 € masquées par défaut');
+  assert.match(panel, /item\.free/);
+  assert.match(panel, />\s*Relier\s*</);
+
+  // Règle 12 : aucune liste de marques, de vins ou de producteurs dans le code.
+  const mappingSource = readFileSync(join(root, 'src', 'utils', 'takeRateMappingModel.ts'), 'utf8').toLowerCase();
+  ['brouilly', 'grimbergen', '1664', 'picon', 'monaco', 'peyrassol', 'duboeuf', 'chapoutier', 'cabernet', 'vittel'].forEach(name => {
+    assert.equal(mappingSource.includes(name), false, `le modèle ne doit pas citer « ${name} »`);
+  });
 
   console.log('Rapprochement : mots courts, contenances, sans alcool, ventes uniques et liaisons douteuses protégés.');
 } finally {
