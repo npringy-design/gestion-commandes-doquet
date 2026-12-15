@@ -145,9 +145,16 @@ export const takeRateMarginReviewLabel = (reason: TakeRateMarginReviewReason): s
 export const countTakeRateRowsExcludedFromMargin = (rows: Array<{ needsReview: boolean; sales: number }>): number =>
   rows.filter(row => row.needsReview && row.sales > 0).length;
 
+// Montants de caisse d'un libellé importé (MONTANT HT, ventes hors menu COMPTE_SEUL).
+export type TakeRateCashInfo = { amount: number; aloneSales: number };
+
+export type TakeRateMarginMode = 'caisse' | 'estimee' | 'manuelle';
+
 type BuildTakeRateResultRowsParams<Row extends TakeRateResultSourceRow> = {
   rows: Row[];
   salesByImport: ReadonlyMap<string, number>;
+  // Montants de caisse du mois : sans eux (mois figé, fichier sans montant), la marge reste estimée (prix TTC, TVA).
+  cashByImport?: ReadonlyMap<string, TakeRateCashInfo>;
   monthCovers: number;
   familyFilter: string;
   search: string;
@@ -157,6 +164,7 @@ type BuildTakeRateResultRowsParams<Row extends TakeRateResultSourceRow> = {
 export const buildTakeRateResultRows = <Row extends TakeRateResultSourceRow>({
   rows,
   salesByImport,
+  cashByImport,
   monthCovers,
   familyFilter,
   search,
@@ -175,6 +183,37 @@ export const buildTakeRateResultRows = <Row extends TakeRateResultSourceRow>({
       const costHt = parseTakeRateNumber(row.costHt);
       const sellPriceHt = parseTakeRateNumber(row.sellPriceHt);
       const margin = computeTakeRateMargin(row);
+      const cash = cashByImport && cashByImport.size > 0 && !margin.manual
+        ? row.linkedImports.map(item => cashByImport.get(normalizeTakeRateKey(item)))
+        : [];
+      const hasCash = cash.length > 0 && cash.every(item => item !== undefined);
+
+      if (hasCash) {
+        // Marge de caisse : MONTANT HT − coût × ventes hors menu. Les ventes en menu restent dans les ventes
+        // et le taux de prise, sans marge.
+        const amountHt = cash.reduce((sum, item) => sum + (item?.amount ?? 0), 0);
+        const aloneSales = cash.reduce((sum, item) => sum + (item?.aloneSales ?? 0), 0);
+        const missingCost = isBlankValue(row.costHt);
+        const marginTotalRaw = missingCost ? 0 : amountHt - costHt * aloneSales;
+        return {
+          ...row,
+          sales,
+          takeRate,
+          costHt,
+          sellPriceHt,
+          vatRate: margin.vatRate,
+          priceHt: aloneSales > 0 ? amountHt / aloneSales : margin.priceHt,
+          marginEuro: !missingCost && aloneSales > 0 ? roundCents(marginTotalRaw / aloneSales) : 0,
+          marginPercent: !missingCost && amountHt > 0 ? roundCents((marginTotalRaw / amountHt) * 100) : 0,
+          needsReview: missingCost,
+          reviewReason: missingCost ? ('missing-cost' as TakeRateMarginReviewReason) : null,
+          marginTotal: roundCents(marginTotalRaw),
+          caTheo: sales * sellPriceHt,
+          marginMode: 'caisse' as TakeRateMarginMode,
+          aloneSales,
+          inMenu: Math.max(sales - aloneSales, 0),
+        };
+      }
 
       return {
         ...row,
@@ -190,6 +229,9 @@ export const buildTakeRateResultRows = <Row extends TakeRateResultSourceRow>({
         reviewReason: margin.needsReview ? margin.reason : null,
         marginTotal: margin.needsReview ? 0 : sales * margin.marginEuro,
         caTheo: sales * sellPriceHt,
+        marginMode: (margin.manual ? 'manuelle' : 'estimee') as TakeRateMarginMode,
+        aloneSales: null as number | null,
+        inMenu: null as number | null,
       };
     })
     .filter(row => familyFilter === 'all' || row.family === familyFilter)

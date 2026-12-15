@@ -13,7 +13,8 @@ import {
   type TakeRateMarginReviewReason,
   type TakeRateSortKey,
 } from '../utils/takeRateResultsModel';
-import { buildTakeRateSalesMap } from '../utils/takeRateSalesParser';
+import { buildTakeRateCashMap, buildTakeRateSalesMap, sumTakeRateCashAmount } from '../utils/takeRateSalesParser';
+import { evaluateTakeRateCashTotal } from '../utils/takeRateCashControl';
 import { describeDuplicateTakeRateLink, findDuplicateTakeRateLinks } from '../utils/takeRateMappingModel';
 import {
   hydrateTakeRateCloudRows,
@@ -25,6 +26,7 @@ interface TakeRateResultsPageProps {
   setView: (view: View) => void;
   prepImportsByMonth: Record<string, string>;
   covers: Record<string, number>;
+  salesHtByMonth?: Record<string, number>;
 }
 
 interface TakeRateMonthSnapshot {
@@ -98,7 +100,7 @@ const medalStyles = [
   { rank: '3e', bg: '#EAA07E', color: '#6F311E' },
 ];
 
-const TakeRateResultsPage: React.FC<TakeRateResultsPageProps> = ({ setView, prepImportsByMonth, covers }) => {
+const TakeRateResultsPage: React.FC<TakeRateResultsPageProps> = ({ setView, prepImportsByMonth, covers, salesHtByMonth }) => {
   const [rows, setRows] = useState<TakeRateMappingRow[]>([]);
   const [selectedMonth, setSelectedMonth] = useState<string>(MONTHS_DISPLAY_CONFIG[new Date().getMonth()]?.key ?? 'jan');
   const [search, setSearch] = useState('');
@@ -187,16 +189,30 @@ const TakeRateResultsPage: React.FC<TakeRateResultsPageProps> = ({ setView, prep
     covers[selectedMonth],
   );
 
+  // Montants de caisse : seulement pour un mois non figé (un mois figé garde ses ventes et sa marge estimée).
+  const monthIsFrozenWithSales = Object.keys(frozenMonths[selectedMonth]?.salesByImport ?? {}).length > 0;
+  const cashByImport = useMemo(
+    () => (monthIsFrozenWithSales ? undefined : buildTakeRateCashMap(prepImportsByMonth[selectedMonth] ?? '')),
+    [monthIsFrozenWithSales, prepImportsByMonth, selectedMonth]
+  );
+  const cashControl = useMemo(
+    () => (monthIsFrozenWithSales
+      ? null
+      : evaluateTakeRateCashTotal(sumTakeRateCashAmount(prepImportsByMonth[selectedMonth] ?? ''), salesHtByMonth?.[selectedMonth])),
+    [monthIsFrozenWithSales, prepImportsByMonth, salesHtByMonth, selectedMonth]
+  );
+
   const computedRows = useMemo(() => {
     return buildTakeRateResultRows({
       rows,
       salesByImport: monthSalesMap,
+      cashByImport,
       monthCovers,
       familyFilter,
       search,
       sortBy,
     });
-  }, [rows, monthSalesMap, monthCovers, familyFilter, search, sortBy]);
+  }, [rows, monthSalesMap, cashByImport, monthCovers, familyFilter, search, sortBy]);
 
   const families = useMemo(() => {
     const values = Array.from(new Set<string>(rows.map((row) => row.family.trim()).filter(Boolean)));
@@ -206,6 +222,7 @@ const TakeRateResultsPage: React.FC<TakeRateResultsPageProps> = ({ setView, prep
   const totalSales = computedRows.reduce((sum, row) => sum + row.sales, 0);
   const totalMargin = computedRows.reduce((sum, row) => sum + row.marginTotal, 0);
   const excludedMarginRows = countTakeRateRowsExcludedFromMargin(computedRows);
+  const estimatedMarginRows = computedRows.filter((row) => row.marginMode === 'estimee' && row.sales > 0).length;
   // Une même vente reliée à plusieurs produits est comptée plusieurs fois : signalé ici avec les produits concernés.
   const duplicateLinks = useMemo(() => findDuplicateTakeRateLinks(rows), [rows]);
   const maxTakeRate = getMaxTakeRate(computedRows) || 1;
@@ -257,7 +274,9 @@ const TakeRateResultsPage: React.FC<TakeRateResultsPageProps> = ({ setView, prep
               value: formatCurrency(totalMargin),
               note: excludedMarginRows > 0
                 ? `${excludedMarginRows} ligne${excludedMarginRows > 1 ? 's' : ''} vendue${excludedMarginRows > 1 ? 's' : ''} à vérifier, exclue${excludedMarginRows > 1 ? 's' : ''} du total`
-                : '',
+                : estimatedMarginRows > 0 && cashByImport && cashByImport.size > 0
+                  ? `${estimatedMarginRows} ligne${estimatedMarginRows > 1 ? 's' : ''} à marge estimée (sans montant de caisse)`
+                  : '',
             },
           ].map((item) => (
             <div key={item.label} className="rounded-[22px] border border-[#E7C990] bg-[#FFF0CC] px-5 py-4">
@@ -269,6 +288,17 @@ const TakeRateResultsPage: React.FC<TakeRateResultsPageProps> = ({ setView, prep
             </div>
           ))}
         </div>
+
+        {cashControl && cashControl.status === 'gap' ? (
+          <div role="alert" className="rounded-[18px] border border-[#E5C27A] bg-[#FFF6DE] px-5 py-3 text-[12px] font-semibold text-[#7A5410]">
+            <p className="font-black">
+              Le fichier de caisse du mois totalise {formatCurrency(cashControl.cashTotal)} HT, le CA HT enregistré est de {formatCurrency(cashControl.salesHt)} (écart {cashControl.gapPercent > 0 ? '+' : ''}{formatPercent(cashControl.gapPercent)}).
+            </p>
+            <p className="mt-1">
+              Les marges ci-dessous sont calculées sur le fichier de caisse : vérifier qu'il couvre bien le mois (période du fichier) ou corriger le CA HT du mois.
+            </p>
+          </div>
+        ) : null}
 
         {duplicateLinks.length > 0 ? (
           <div role="alert" className="rounded-[18px] border border-[#E5C27A] bg-[#FFF6DE] px-5 py-3 text-[12px] font-semibold text-[#7A5410]">
@@ -426,7 +456,9 @@ const TakeRateResultsPage: React.FC<TakeRateResultsPageProps> = ({ setView, prep
                             style={{ width: `${barWidth.toFixed(1)}%`, background: colors.bar }}
                           />
                         </div>
-                        <span className="shrink-0 text-[12px] text-[#A97718]">{formatInt(row.sales)} ventes</span>
+                        <span className="shrink-0 text-[12px] text-[#A97718]">
+                          {formatInt(row.sales)} ventes{row.inMenu && row.inMenu > 0 ? ` · dont ${formatInt(row.inMenu)} en menu` : ''}
+                        </span>
                       </div>
                     </div>
 
@@ -441,6 +473,9 @@ const TakeRateResultsPage: React.FC<TakeRateResultsPageProps> = ({ setView, prep
                         <p className="mt-1 text-[14px] font-semibold text-[#8A6418]">
                           {renderMarginTotal(row)}
                         </p>
+                        {row.marginMode === 'estimee' && !row.needsReview && row.marginTotal > 0 ? (
+                          <p className="text-[10px] font-bold uppercase tracking-[0.06em] text-[#B45309]">estimée</p>
+                        ) : null}
                       </div>
 
                       {expertMode ? (
@@ -448,7 +483,10 @@ const TakeRateResultsPage: React.FC<TakeRateResultsPageProps> = ({ setView, prep
                           {[
                             { label: 'CM HT', value: row.costHt > 0 ? formatMoney(row.costHt) : '—' },
                             { label: 'PV TTC', value: row.sellPriceHt > 0 ? formatMoney(row.sellPriceHt) : '—' },
-                            { label: `Marge € HT (TVA ${Math.round(row.vatRate * 100)} %)`, value: row.needsReview ? '—' : formatMoney(row.marginEuro) },
+                            {
+                              label: row.marginMode === 'caisse' ? 'Marge € HT (caisse)' : `Marge € HT estimée (TVA ${Math.round(row.vatRate * 100)} %)`,
+                              value: row.needsReview ? '—' : formatMoney(row.marginEuro),
+                            },
                             { label: 'Marge %', value: row.needsReview ? '—' : formatPercent(row.marginPercent) },
                             { label: 'CA théo TTC', value: row.caTheo > 0 ? formatCurrency(row.caTheo) : '—' },
                           ].map((entry) => (

@@ -473,6 +473,7 @@ const AppRouter: React.FC<AppRouterProps> = ({
         setView={setView}
         prepImportsByMonth={state.prepImportsByMonth}
         covers={state.covers}
+        salesHtByMonth={state.salesHtByMonth}
       />,
       'Chargement de la feuille taux de prise…'
     );
