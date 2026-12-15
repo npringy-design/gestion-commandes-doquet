@@ -71,7 +71,6 @@ export const APP_ENV: AppEnvironment =
     : 'production';
 
 export const IS_STAGING = APP_ENV === 'staging';
-export const IS_PRODUCTION = APP_ENV === 'production';
 export const IS_NON_PRODUCTION_ENV = APP_ENV !== 'production';
 
 const currentHost = typeof window === 'undefined' ? '' : window.location.hostname.toLowerCase();
@@ -80,10 +79,6 @@ export const IS_TEST_RUNTIME =
   IS_NON_PRODUCTION_ENV
   || currentHost.includes('test')
   || currentHost.includes('staging');
-
-export const APP_ENV_LABEL =
-  (import.meta.env.VITE_APP_ENV_LABEL as string | undefined)?.trim()
-  || (IS_TEST_RUNTIME ? 'TEST' : 'PRODUCTION');
 
 export const getDisplaySiteName = (siteName: string): string =>
   IS_TEST_RUNTIME ? `${siteName} - TEST` : siteName;
@@ -136,17 +131,6 @@ export type View = CoreView | (string & {});
 
 // IDs des fournisseurs
 export type SupplierId = string;
-
-export const SUPPLIER_LABELS: Record<string, { name: string; subtitle: string }> = {
-  doquet:        { name: "DOQUET",            subtitle: "Softs • Jus • Cocktails" },
-  vins:          { name: "Richard Vins",      subtitle: "Cave • Alcools"          },
-  viandes:       { name: "Plaine Maison",     subtitle: "Boucherie • Grill"       },
-  domafrais:     { name: "Domafrais Viandes", subtitle: "Viandes • Volailles"     },
-  domafrais_bof: { name: "Domafrais B.O.F",   subtitle: "Crémerie • Fromages"     },
-  domafrais_surgele: { name: "Domafrais Surgelé", subtitle: "Surgelés • Glaces" },
-  pomona_terre_azur: { name: "Pomona Terre Azur", subtitle: "Fruits • Légumes" },
-  pomona_episaveurs: { name: "Pomona Episaveurs", subtitle: "Épicerie • Aides culinaires" },
-};
 
 
 export const RESERVED_VIEWS = new Set<CoreView>([

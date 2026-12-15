@@ -215,9 +215,6 @@ export const getImportedValueForProduct = (
   return applyImportDivisor(total, importDivisor);
 };
 
-const DESTINATION_COLUMN_CANDIDATES = INVENTORY_COLUMN_KEYWORDS.destination;
-const STOCK_UNIT_COLUMN_CANDIDATES = INVENTORY_COLUMN_KEYWORDS.stockUnit;
-
 export interface ImportRow {
   name: string;
   key: string;

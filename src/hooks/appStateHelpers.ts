@@ -66,19 +66,6 @@ export const removeState = (key: string): void => {
   }
 };
 
-export const removeUiState = (key: string): void => {
-  try {
-    sessionStorage.removeItem(`${STORAGE_PREFIX}${key}`);
-  } catch {
-    // Ignore local cleanup failures.
-  }
-  try {
-    localStorage.removeItem(`${STORAGE_PREFIX}${key}`);
-  } catch {
-    // Ignore legacy cleanup failures.
-  }
-};
-
 export const clearUiSessionState = (): void => {
   try {
     Object.keys(sessionStorage)

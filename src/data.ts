@@ -136,8 +136,6 @@ export const DAILY_COVERS_INITIAL: Record<string, DailyCover[]> = {
   ]
 };
 
-export const MONTHS_KEYS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
-
 export interface ProductWithHistory extends Product {
   salesHistory: Record<string, number>;
 }
