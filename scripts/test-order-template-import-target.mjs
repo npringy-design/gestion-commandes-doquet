@@ -82,7 +82,7 @@ try {
   {
     const page = readOrderTemplateSources();
     assert.doesNotMatch(page, /ratioTab|setRatioTab/, 'La page ne lit ni ne change l’onglet fournisseur partagé');
-    assert.match(page, /const importWithRoles = useCallback\(\(\s*pending: PendingImport,\s*roles: ColumnRole\[\],\s*supplierId: SupplierId \| ''/);
+    assert.match(page, /const startReview = useCallback\(\(imported: ImportedPdf, supplierId: string, recognized: boolean\)/, 'Le fournisseur est transmis explicitement à l’écran de vérification');
     assert.match(page, /resolveImportTarget\(/);
     assert.equal((page.match(/>\s*Importer un PDF|'Importer un PDF'/g) ?? []).length, 1, 'Un seul bouton « Importer un PDF »');
     assert.doesNotMatch(page, /Vider le tableau/);

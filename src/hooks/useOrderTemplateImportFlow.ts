@@ -1,28 +1,43 @@
 // =============================================================
 // hooks/useOrderTemplateImportFlow.ts
-// Import d'un PDF de trame : lecture, reconnaissance du fournisseur, confirmation ou choix du
-// fournisseur, puis ouverture de la trame du fournisseur retenu. Le fournisseur est décidé ici et
-// transmis explicitement : il ne dépend jamais de l'onglet partagé avec Calcul vente ratio.
+// Import d'un PDF de trame : lecture, reconnaissance du fournisseur, écran de vérification, puis
+// enregistrement unique. Le fournisseur est décidé ici et transmis explicitement : il ne dépend jamais
+// de l'onglet partagé avec Calcul vente ratio.
+//
+// Aucune écriture (trame, produit, stock, colisage, rôle des colonnes) avant « Enregistrer la trame » :
+// tout ce qui précède vit en mémoire, « Annuler » ou quitter la page ne laisse aucune trace.
 // =============================================================
 
-import { useCallback, useState } from 'react';
+import { useCallback, useState, type Dispatch, type SetStateAction } from 'react';
 import { useToast } from '../components/Toast';
 import type { SupplierId } from '../constants';
-import type { OrderTemplateRow, OrderTemplatesBySupplier } from '../types';
+import type { OrderLineField, OrderLineState, OrderTemplateRow, OrderTemplatesBySupplier } from '../types';
 import type { ProductWithHistory } from '../data';
-import {
-  buildStoredMapping,
-  saveStoredColumnMapping,
-  type ColumnRole,
-} from '../utils/orderTemplateColumnRoles';
+import { buildStoredMapping, saveStoredColumnMapping, type ColumnRole } from '../utils/orderTemplateColumnRoles';
 import { extractTemplateRows } from '../utils/orderTemplateRowExtraction';
+import { mergeTemplateProductChanges } from '../utils/orderTemplateCatalog';
 import { resolveImportTarget } from '../utils/orderTemplateImportTarget';
-import type { ImportedTemplateLine } from '../utils/orderTemplateProductMatching';
-import { readImportLines, useOrderTemplatePdfImport } from './useOrderTemplatePdfImport';
+import { buildSupplierKnowledge } from '../utils/orderTemplateSupplierRecognition';
+import {
+  matchImportLines,
+  type ImportedTemplateLine,
+  type MatchMode,
+} from '../utils/orderTemplateProductMatching';
+import { acceptPreselectedProposals, type LineLink } from '../utils/orderTemplateImportDiff';
+import { computeImportReview } from '../utils/orderTemplateImportReview';
+import { buildImportPlan } from '../utils/orderTemplateImportPlan';
+import {
+  buildImportJournal,
+  commitImportPlan,
+  type JournalWriter,
+} from '../utils/orderTemplateImportJournal';
+import { isSupabaseConfigured, saveToSupabase } from '../utils/supabase';
+import { useOrderTemplatePdfImport } from './useOrderTemplatePdfImport';
 import { makeTemplateRowId } from './useTemplateWorkingTable';
 import type {
-  ImportQualityReport,
+  ImportReview,
   ImportTargetPrompt,
+  ImportedPdf,
   PendingImport,
 } from '../components/orderTemplate/orderTemplateTypes';
 
@@ -30,87 +45,46 @@ interface ImportFlowOptions {
   canImport: boolean;
   templateSupplierIds: string[];
   products: ProductWithHistory[];
+  setProducts: Dispatch<SetStateAction<ProductWithHistory[]>>;
   orderTemplatesBySupplier: OrderTemplatesBySupplier;
-  enterSupplier: (supplierId: SupplierId, importedRows?: OrderTemplateRow[]) => void;
-  setImportQualityReport: (report: ImportQualityReport | null) => void;
-  setFlaggedRowIds: (ids: Set<string>) => void;
-  setFlaggedRowReasons: (reasons: Record<string, string[]>) => void;
-  resetImportDisplay: () => void;
+  setOrderTemplatesBySupplier: Dispatch<SetStateAction<OrderTemplatesBySupplier>>;
+  orderLineStates: Record<string, OrderLineState | undefined>;
+  updateOrderLineField: (productId: string, field: OrderLineField, value: number | '') => void;
+  openNewRatioProducts: (supplierId: string, productIds: string[]) => void;
+  // Ouvre la trame enregistrée du fournisseur (lignes déjà enregistrées : rien à réécrire).
+  enterSavedSupplier: (supplierId: SupplierId, rows: OrderTemplateRow[]) => void;
+  onSaved: (message: string) => void;
 }
+
+// Journal : Supabase quand il est configuré, sinon le stockage local (essais hors ligne).
+const writeJournal: JournalWriter = async (key, value, ts) => {
+  if (isSupabaseConfigured()) return saveToSupabase(key, value, ts);
+  try {
+    window.localStorage.setItem(key, JSON.stringify(value));
+    return ts;
+  } catch {
+    return null;
+  }
+};
+
+let productCounter = 0;
 
 export const useOrderTemplateImportFlow = ({
   canImport,
   templateSupplierIds,
   products,
+  setProducts,
   orderTemplatesBySupplier,
-  enterSupplier,
-  setImportQualityReport,
-  setFlaggedRowIds,
-  setFlaggedRowReasons,
-  resetImportDisplay,
+  setOrderTemplatesBySupplier,
+  orderLineStates,
+  updateOrderLineField,
+  openNewRatioProducts,
+  enterSavedSupplier,
+  onSaved,
 }: ImportFlowOptions) => {
   const { showToast } = useToast();
   const [targetPrompt, setTargetPrompt] = useState<ImportTargetPrompt | null>(null);
-
-  // Importe les lignes d'une lecture avec les rôles de colonnes retenus.
-  // Le fournisseur est toujours transmis explicitement : jamais lu dans l'onglet partagé.
-  const importWithRoles = useCallback((
-    pending: PendingImport,
-    roles: ColumnRole[],
-    supplierId: SupplierId | '',
-    unmatchedPages: number[] = [],
-  ): boolean => {
-    const extracted = extractTemplateRows(pending.layouts, roles, pending.headerTexts);
-    const importedRows: OrderTemplateRow[] = extracted.rows.map((row) => ({
-      id: makeTemplateRowId(),
-      sourceCode: row.code || undefined,
-      article: row.article,
-      storageUnit: row.storageUnit,
-      packagingUnit: row.packagingUnit,
-    }));
-
-    const needsReview = extracted.flaggedCount > 0 || pending.scanned || unmatchedPages.length > 0;
-    setImportQualityReport({
-      mode: pending.mode,
-      rowCount: importedRows.length,
-      flaggedRowCount: extracted.flaggedCount,
-      unmatchedPages,
-      needsReview,
-    });
-
-    if (importedRows.length === 0) {
-      // Le tableau existant n'est pas écrasé par un import qui n'a rien produit.
-      showToast('Aucune ligne produit trouvée avec ces colonnes. Vérifie leur rôle ou saisis la trame manuellement.', 'warning');
-      return false;
-    }
-
-    if (!supplierId) return false;
-    enterSupplier(supplierId, importedRows);
-    setFlaggedRowIds(new Set(
-      extracted.rows.flatMap((row, index) => (row.reasons.length > 0 ? [importedRows[index].id] : [])),
-    ));
-    setFlaggedRowReasons(Object.fromEntries(
-      extracted.rows.flatMap((row, index) => (row.reasons.length > 0 ? [[importedRows[index].id, row.reasons]] : [])),
-    ));
-    saveStoredColumnMapping(supplierId, buildStoredMapping(pending.headerTexts, roles));
-
-    if (unmatchedPages.length > 0) {
-      showToast(
-        `⚠ ${importedRows.length} ligne(s) importée(s) : ${unmatchedPages.map((page) => `page ${page}`).join(', ')} — colonnes non reconnues, lignes à vérifier`,
-        'warning',
-      );
-    } else if (needsReview) {
-      showToast(
-        extracted.flaggedCount > 0
-          ? `⚠ ${importedRows.length} ligne(s) importée(s) : ${extracted.flaggedCount} surlignée(s) à contrôler`
-          : `⚠ ${importedRows.length} ligne(s) importée(s) : lecture d’un PDF scanné à contrôler`,
-        'warning',
-      );
-    } else {
-      showToast(`✓ ${importedRows.length} ligne(s) importée(s)`, 'success');
-    }
-    return true;
-  }, [enterSupplier, showToast]);
+  const [review, setReview] = useState<ImportReview | null>(null);
 
   const recognitionInput = useCallback((lines: ImportedTemplateLine[], rejected: string[] = []) => ({
     lines,
@@ -120,25 +94,54 @@ export const useOrderTemplateImportFlow = ({
     rejectedSupplierIds: rejected,
   }), [orderTemplatesBySupplier, products, templateSupplierIds]);
 
-  // Colonnes arrêtées : on reconnaît le fournisseur, puis on le fait confirmer ou choisir.
+  // Ouvre l'écran de vérification pour le fournisseur retenu : rapprochement des lignes avec ses produits.
+  const startReview = useCallback((imported: ImportedPdf, supplierId: string, recognized: boolean) => {
+    const saved = orderTemplatesBySupplier[supplierId];
+    const mode: MatchMode = Array.isArray(saved) && saved.length > 0 ? 'reimport' : 'first';
+    const knowledge = buildSupplierKnowledge(supplierId, products, saved);
+    const matches = matchImportLines(imported.lines, knowledge, { mode }).matches;
+    setTargetPrompt(null);
+    setReview({
+      ...imported,
+      supplierId,
+      recognized,
+      mode,
+      matches,
+      decisions: {},
+      keepDecisions: {},
+      saving: false,
+    });
+  }, [orderTemplatesBySupplier, products]);
+
+  // Colonnes arrêtées : on reconnaît le fournisseur et on arrive directement sur l'écran de vérification.
   const routeImport = useCallback((pending: PendingImport, roles: ColumnRole[], unmatchedPages: number[] = []) => {
-    const lines = readImportLines(pending, roles);
+    const extracted = extractTemplateRows(pending.layouts, roles, pending.headerTexts);
+    const lines: ImportedTemplateLine[] = extracted.rows.map(row => ({
+      article: row.article,
+      code: row.code || undefined,
+      storageUnit: row.storageUnit,
+      packagingUnit: row.packagingUnit,
+    }));
     if (lines.length === 0) {
-      importWithRoles(pending, roles, '', unmatchedPages);
+      showToast('Aucune ligne produit trouvée avec ces colonnes. Vérifie leur rôle ou saisis la trame manuellement.', 'warning');
       return;
     }
-    const decision = resolveImportTarget(recognitionInput(lines));
-    setTargetPrompt({
+    const imported: ImportedPdf = {
       pending,
       roles,
       unmatchedPages,
       lines,
+      reasons: extracted.rows.map(row => row.reasons),
       rejected: [],
-      mode: decision.kind === 'recognized' ? 'recognized' : 'ask',
-      supplierId: decision.kind === 'recognized' ? decision.supplierId : undefined,
-      ranking: decision.kind === 'recognized' || decision.kind === 'ask' ? decision.ranking : [],
-    });
-  }, [importWithRoles, recognitionInput]);
+    };
+    const decision = resolveImportTarget(recognitionInput(lines));
+    if (decision.kind === 'recognized') {
+      startReview(imported, decision.supplierId, true);
+      return;
+    }
+    setReview(null);
+    setTargetPrompt({ ...imported, ranking: decision.kind === 'ask' ? decision.ranking : [] });
+  }, [recognitionInput, showToast, startReview]);
 
   const {
     fileInputRef,
@@ -158,31 +161,22 @@ export const useOrderTemplateImportFlow = ({
     canImport,
     templateSupplierIds,
     recognitionInput,
-    onStart: resetImportDisplay,
+    onStart: () => undefined,
     onRolesReady: routeImport,
   });
 
-  const finishImport = (prompt: ImportTargetPrompt, supplierId: SupplierId) => {
-    setTargetPrompt(null);
-    setPendingImport(null);
-    importWithRoles(prompt.pending, prompt.roles, supplierId, prompt.unmatchedPages);
-    setStep('done');
-  };
-
   // « Ce n'est pas lui » : on écarte ce fournisseur et on cherche le suivant, sinon on demande.
   const rejectRecognizedSupplier = () => {
-    if (!targetPrompt?.supplierId) return;
-    const rejected = [...targetPrompt.rejected, targetPrompt.supplierId];
-    const decision = resolveImportTarget(recognitionInput(targetPrompt.lines, rejected));
-    setTargetPrompt({
-      ...targetPrompt,
-      rejected,
-      mode: decision.kind === 'recognized' ? 'recognized' : 'ask',
-      supplierId: decision.kind === 'recognized' ? decision.supplierId : undefined,
-      ranking: decision.kind === 'recognized' || decision.kind === 'ask' ? decision.ranking : [],
-      alert: undefined,
-      userRejected: true,
-    });
+    if (!review) return;
+    const rejected = [...review.rejected, review.supplierId];
+    const imported: ImportedPdf = { ...review, rejected };
+    const decision = resolveImportTarget(recognitionInput(review.lines, rejected));
+    if (decision.kind === 'recognized') {
+      startReview(imported, decision.supplierId, true);
+      return;
+    }
+    setReview(null);
+    setTargetPrompt({ ...imported, ranking: decision.kind === 'ask' ? decision.ranking : [], userRejected: true });
   };
 
   // Fournisseur choisi à la main : bloqué si le contenu est celui d'un autre fournisseur.
@@ -196,7 +190,21 @@ export const useOrderTemplateImportFlow = ({
       });
       return;
     }
-    finishImport(targetPrompt, supplierId);
+    startReview(targetPrompt, supplierId, false);
+  };
+
+  // « Importer chez [fournisseur reconnu] » depuis l'alerte.
+  const importForRecognizedSupplier = () => {
+    if (!targetPrompt?.alert) return;
+    startReview(targetPrompt, targetPrompt.alert.recognizedSupplierId, true);
+  };
+
+  const cancelImport = () => {
+    setTargetPrompt(null);
+    setReview(null);
+    setPendingImport(null);
+    disposeRasterSession();
+    setStep('idle');
   };
 
   // « Choisir un autre PDF » : on abandonne celui-ci et on rouvre le choix du fichier.
@@ -205,24 +213,118 @@ export const useOrderTemplateImportFlow = ({
     window.setTimeout(() => fileInputRef.current?.click(), 0);
   };
 
-  const cancelImport = () => {
+  // Retour au choix des colonnes.
+  const editColumnsBeforeImport = () => {
+    const source = targetPrompt ?? review;
+    if (!source) return;
+    setPendingImport({ ...source.pending, roles: source.roles, imported: false, editing: true, allSure: false });
     setTargetPrompt(null);
-    setPendingImport(null);
-    disposeRasterSession();
-    setStep('idle');
+    setReview(null);
+    setStep('confirming');
   };
 
-  // Retour au choix des colonnes depuis la confirmation du fournisseur.
-  const editColumnsBeforeImport = () => {
-    if (!targetPrompt) return;
-    setPendingImport({ ...targetPrompt.pending, roles: targetPrompt.roles, imported: false, editing: true, allSure: false });
-    setTargetPrompt(null);
-    setStep('confirming');
+  const showAllSuppliers = () => setTargetPrompt(current => (current ? { ...current, showAllSuppliers: true } : current));
+
+  // --- Écran de vérification ---------------------------------------------------------------
+  const chooseLink = (lineIndex: number, link: LineLink | undefined) => {
+    setReview(current => (current ? { ...current, decisions: { ...current.decisions, [lineIndex]: link }, error: undefined } : current));
+  };
+
+  const acceptProposals = () => {
+    setReview(current => (current
+      ? { ...current, decisions: acceptPreselectedProposals(current.matches, current.decisions) }
+      : current));
+  };
+
+  const setKeep = (productId: string, kept: boolean) => {
+    setReview(current => (current ? { ...current, keepDecisions: { ...current.keepDecisions, [productId]: kept } } : current));
+  };
+
+  // Enregistrement unique : plan construit en mémoire, journal écrit d'abord, puis les modifications.
+  const saveReview = async () => {
+    if (!review || review.saving || !canImport) return;
+    const supplierId = review.supplierId;
+    const supplierProducts = products.filter(product => String(product.supplierId || '') === supplierId);
+    const view = computeImportReview({
+      lines: review.lines,
+      matches: review.matches,
+      decisions: review.decisions,
+      keepDecisions: review.keepDecisions,
+      mode: review.mode,
+      supplierProducts,
+    });
+    if (view.missingAnswers > 0) return;
+    const stamp = Date.now();
+    const built = buildImportPlan({
+      supplierId,
+      lines: review.lines,
+      links: view.links,
+      products,
+      keptProductIds: view.keptProductIds,
+      makeProductId: index => `custom-${stamp}-${++productCounter}-${index}`,
+      makeRowId: () => makeTemplateRowId(),
+    });
+    if (!built.ok) return;
+    const { plan } = built;
+    const { result } = plan;
+    const journal = buildImportJournal({
+      plan,
+      products,
+      previousRows: orderTemplatesBySupplier[supplierId],
+      orderLineStates,
+      importedAt: new Date().toISOString(),
+    });
+
+    setReview({ ...review, saving: true, error: undefined });
+    const outcome = await commitImportPlan({
+      journal,
+      writeJournal,
+      effects: {
+        applyProducts: () => setProducts(prev => mergeTemplateProductChanges({
+          products: prev,
+          updates: result.updates,
+          creations: result.creations,
+          removals: result.removals,
+          supplierId,
+        })),
+        applyOrderLines: () => {
+          result.creations.forEach(created => {
+            updateOrderLineField(created.id, 'stock', 0);
+            updateOrderLineField(created.id, 'upcomingDelivery', 0);
+            updateOrderLineField(created.id, 'targetStock', 0);
+            updateOrderLineField(created.id, 'packaging', created.packaging);
+          });
+          result.updates.forEach(update => updateOrderLineField(update.id, 'packaging', update.packaging));
+        },
+        saveTemplate: () => setOrderTemplatesBySupplier(prev => ({ ...prev, [supplierId]: result.linkedRows })),
+        openNewProducts: () => openNewRatioProducts(supplierId, result.productIdsToOpen),
+        rememberColumnRoles: () => saveStoredColumnMapping(supplierId, buildStoredMapping(review.pending.headerTexts, review.roles)),
+      },
+    });
+
+    if ('stage' in outcome) {
+      const failure = outcome;
+      const message = failure.stage === 'journal'
+        ? `Rien n’a été enregistré : ${failure.message} Réessaie.`
+        : `L’enregistrement s’est arrêté à l’étape « ${failure.step} » (${failure.message}). La trame n’est peut-être enregistrée qu’en partie : rouvre-la et vérifie avant de continuer.`;
+      setReview(current => (current ? { ...current, saving: false, error: message } : current));
+      showToast(`✗ ${message}`, 'error');
+      return;
+    }
+
+    const message = `✓ Trame enregistrée : ${result.creations.length} nouveau(x), ${result.updates.length} modifié(s), ${result.removals.length} retiré(s)`;
+    setReview(null);
+    setPendingImport(null);
+    disposeRasterSession();
+    setStep('done');
+    enterSavedSupplier(supplierId as SupplierId, result.linkedRows);
+    onSaved(message);
+    showToast(message, 'success');
   };
 
   return {
     targetPrompt,
-    setTargetPrompt,
+    review,
     fileInputRef,
     step,
     statusLabel,
@@ -233,11 +335,16 @@ export const useOrderTemplateImportFlow = ({
     changeColumnRole,
     confirmImport,
     onFileInputChange,
-    finishImport,
     rejectRecognizedSupplier,
     chooseImportSupplier,
+    importForRecognizedSupplier,
     chooseAnotherPdf,
     cancelImport,
     editColumnsBeforeImport,
+    showAllSuppliers,
+    chooseLink,
+    acceptProposals,
+    setKeep,
+    saveReview,
   };
 };

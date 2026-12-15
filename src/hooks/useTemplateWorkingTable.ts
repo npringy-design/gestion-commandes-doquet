@@ -179,14 +179,24 @@ export const useTemplateWorkingTable = ({
 
   // Ouvre la trame d'un fournisseur. Ouvrir n'écrit rien : la signature de départ est déclarée en lecture
   // seule, et seule une modification (ou un import) déclenche l'enregistrement automatique.
-  const enterSupplier = useCallback((supplierId: SupplierId, importedRows?: OrderTemplateRow[]) => {
+  const enterSupplier = useCallback((supplierId: SupplierId) => {
     userEditedTemplateRef.current = false;
     const resolvedRows = resolveTemplateRowsForSupplier(orderTemplatesBySupplier, products, supplierId);
     baselineSignatureRef.current = declareTemplateRowsReadOnly(resolvedRows);
-    setOrderTemplateRows(importedRows ?? resolvedRows);
+    setOrderTemplateRows(resolvedRows);
     setOpenedSupplierId(supplierId);
     setHydratedSupplierId(supplierId);
   }, [orderTemplatesBySupplier, products, setOrderTemplateRows]);
+
+  // Ouvre la trame qui vient d'être enregistrée par l'import : ses lignes sont déjà en base, la signature de
+  // départ est donc la leur et l'enregistrement automatique n'écrit rien tant que rien n'est modifié.
+  const enterSavedSupplier = useCallback((supplierId: SupplierId, rows: OrderTemplateRow[]) => {
+    userEditedTemplateRef.current = false;
+    baselineSignatureRef.current = declareTemplateRowsReadOnly(rows);
+    setOrderTemplateRows(rows);
+    setOpenedSupplierId(supplierId);
+    setHydratedSupplierId(supplierId);
+  }, [setOrderTemplateRows]);
 
   const openSupplierTemplate = useCallback((supplierId: SupplierId) => {
     onResetImportDisplay();
@@ -209,6 +219,7 @@ export const useTemplateWorkingTable = ({
     selectedSupplierId,
     userEditedTemplateRef,
     enterSupplier,
+    enterSavedSupplier,
     openSupplierTemplate,
     closeSupplierTemplate,
   };

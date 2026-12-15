@@ -33,9 +33,8 @@ interface TemplateSupplierListProps {
   onChangeRole: (columnIndex: number, role: ColumnRole) => void;
   onConfirmColumns: () => void;
   onCancelImport: () => void;
-  onImportHere: (supplierId: string) => void;
+  onImportRecognized: () => void;
   onChooseSupplier: (supplierId: string) => void;
-  onRejectRecognized: () => void;
   onShowAllSuppliers: () => void;
   onChooseAnotherPdf: () => void;
   onEditColumns: () => void;
@@ -45,8 +44,8 @@ interface TemplateSupplierListProps {
 const TemplateSupplierList: React.FC<TemplateSupplierListProps> = ({
   canImport, isProcessing, step, statusLabel, analysisProgress, fileInputRef, onFileInputChange, onDropFile,
   isDragging, setIsDragging, pendingImport, targetPrompt, supplierOptions, supplierStatuses, supplierNameOf,
-  onOpenSupplier, onChangeRole, onConfirmColumns, onCancelImport, onImportHere, onChooseSupplier,
-  onRejectRecognized, onShowAllSuppliers, onChooseAnotherPdf, onEditColumns,
+  onOpenSupplier, onChangeRole, onConfirmColumns, onCancelImport, onImportRecognized, onChooseSupplier,
+  onShowAllSuppliers, onChooseAnotherPdf, onEditColumns,
 }) => {
   const toReviewCount = supplierStatuses.filter(status => status.state !== 'upToDate').length;
   return (
@@ -103,9 +102,8 @@ const TemplateSupplierList: React.FC<TemplateSupplierListProps> = ({
             targetPrompt={targetPrompt}
             supplierOptions={supplierOptions}
             supplierNameOf={supplierNameOf}
-            onImportHere={onImportHere}
+            onImportRecognized={onImportRecognized}
             onChooseSupplier={onChooseSupplier}
-            onRejectRecognized={onRejectRecognized}
             onShowAllSuppliers={onShowAllSuppliers}
             onChooseAnotherPdf={onChooseAnotherPdf}
             onEditColumns={onEditColumns}

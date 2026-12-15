@@ -7,9 +7,8 @@ interface TemplateSupplierAlertProps {
   targetPrompt: ImportTargetPrompt;
   supplierOptions: SupplierConfig[];
   supplierNameOf: (supplierId: string) => string;
-  onImportHere: (supplierId: string) => void;
+  onImportRecognized: () => void;
   onChooseSupplier: (supplierId: string) => void;
-  onRejectRecognized: () => void;
   onShowAllSuppliers: () => void;
   onChooseAnotherPdf: () => void;
   onEditColumns: () => void;
@@ -18,7 +17,7 @@ interface TemplateSupplierAlertProps {
 
 // Fournisseur reconnu à confirmer, à choisir, ou contenu d'un autre fournisseur (blocage).
 const TemplateSupplierAlert: React.FC<TemplateSupplierAlertProps> = ({
-  targetPrompt, supplierOptions, supplierNameOf, onImportHere, onChooseSupplier, onRejectRecognized,
+  targetPrompt, supplierOptions, supplierNameOf, onImportRecognized, onChooseSupplier,
   onShowAllSuppliers, onChooseAnotherPdf, onEditColumns, onCancel,
 }) => (
       <div className="mt-4 rounded-lg border border-[#E2C39B] bg-white/70 p-3 text-sm text-[#2F1D14]">
@@ -29,10 +28,6 @@ const TemplateSupplierAlert: React.FC<TemplateSupplierAlertProps> = ({
             </p>
             <p className="mt-1 text-[#6A432D]">Rien n’a été enregistré.</p>
           </>
-        ) : targetPrompt.mode === 'recognized' && targetPrompt.supplierId ? (
-          <p className="font-black">
-            Fournisseur reconnu : « {supplierNameOf(targetPrompt.supplierId)} » ({targetPrompt.lines.length} ligne(s) lue(s)).
-          </p>
         ) : targetPrompt.userRejected ? (
           <p className="font-black">Choisis le fournisseur :</p>
         ) : (
@@ -43,7 +38,7 @@ const TemplateSupplierAlert: React.FC<TemplateSupplierAlertProps> = ({
             <>
               <button
                 type="button"
-                onClick={() => onImportHere(targetPrompt.alert!.recognizedSupplierId)}
+                onClick={onImportRecognized}
                 className={primaryButtonClass(true)}
               >
                 Importer chez {supplierNameOf(targetPrompt.alert.recognizedSupplierId)}
@@ -70,19 +65,6 @@ const TemplateSupplierAlert: React.FC<TemplateSupplierAlertProps> = ({
                   {config.name}
                 </button>
               ))}
-            </>
-          ) : targetPrompt.mode === 'recognized' && targetPrompt.supplierId ? (
-            <>
-              <button
-                type="button"
-                onClick={() => onImportHere(targetPrompt.supplierId as string)}
-                className={primaryButtonClass(true)}
-              >
-                Importer chez {supplierNameOf(targetPrompt.supplierId)}
-              </button>
-              <button type="button" onClick={onRejectRecognized} className={secondaryButtonClass}>
-                Ce n’est pas lui
-              </button>
             </>
           ) : (
             supplierOptions.map(config => (

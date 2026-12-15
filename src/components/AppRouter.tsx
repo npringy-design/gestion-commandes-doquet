@@ -388,6 +388,7 @@ const AppRouter: React.FC<AppRouterProps> = ({
         supplierConfigs={state.supplierConfigs}
         openNewRatioProducts={state.openNewRatioProducts}
         supabaseLoaded={state.supabaseLoaded}
+        orderLineStates={state.orderLineStates}
       />,
       'Chargement de la trame commande…'
     );

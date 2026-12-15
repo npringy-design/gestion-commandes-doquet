@@ -1,7 +1,8 @@
 // Types et libellés partagés par la page Trame commande et ses écrans.
 import type { TableLayout } from '../../utils/pdfTableLayout';
 import type { ColumnRole, ColumnRoleSuggestion } from '../../utils/orderTemplateColumnRoles';
-import type { ImportedTemplateLine } from '../../utils/orderTemplateProductMatching';
+import type { ImportedTemplateLine, LineMatch, MatchMode } from '../../utils/orderTemplateProductMatching';
+import type { LineLink } from '../../utils/orderTemplateImportDiff';
 import type { SupplierScore } from '../../utils/orderTemplateSupplierRecognition';
 import type { TemplateSupplierState } from '../../utils/orderTemplateSupplierStatus';
 
@@ -43,23 +44,39 @@ export interface PendingImport {
   previewRows: string[][];
 }
 
-// PDF lu, colonnes arrêtées, fournisseur pas encore décidé : l'import attend sa confirmation.
-export interface ImportTargetPrompt {
+// PDF lu et colonnes arrêtées : ce que l'on garde en mémoire tant que rien n'est enregistré.
+export interface ImportedPdf {
   pending: PendingImport;
   roles: ColumnRole[];
   unmatchedPages: number[];
   lines: ImportedTemplateLine[];
+  // Raisons de doute de chaque ligne lue (même ordre que `lines`).
+  reasons: string[][];
   // Fournisseurs écartés par « Ce n'est pas lui ».
   rejected: string[];
-  // recognized : fournisseur reconnu, à confirmer ; ask : reconnaissance incertaine, on demande.
-  mode: 'recognized' | 'ask';
-  supplierId?: string;
+}
+
+// Fournisseur à choisir : reconnaissance incertaine, « Ce n'est pas lui », ou contenu d'un autre fournisseur.
+export interface ImportTargetPrompt extends ImportedPdf {
   ranking: SupplierScore[];
   alert?: { chosenSupplierId: string; recognizedSupplierId: string };
   // « Ce n'est pas lui » a été cliqué : on demande le fournisseur sans dire qu'on ne le reconnaît pas.
   userRejected?: boolean;
   // Liste complète des fournisseurs, affichée seulement derrière « Choisir un autre fournisseur ».
   showAllSuppliers?: boolean;
+}
+
+// Écran de vérification (écrans 2 et 2 bis) : tout reste en mémoire jusqu'à « Enregistrer la trame ».
+export interface ImportReview extends ImportedPdf {
+  supplierId: string;
+  // Fournisseur reconnu par le contenu du PDF (« Ce n'est pas lui » possible) ou choisi à la main.
+  recognized: boolean;
+  mode: MatchMode;
+  matches: LineMatch[];
+  decisions: Record<number, LineLink | undefined>;
+  keepDecisions: Record<string, boolean>;
+  saving: boolean;
+  error?: string;
 }
 
 export const TEMPLATE_STATE_LABELS: Record<TemplateSupplierState, string> = {

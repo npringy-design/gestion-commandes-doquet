@@ -441,3 +441,46 @@ tous les mots sont retrouvés ; « PET L » lu comme un litre ; « Bière 1664 b
 
 - **Deux lignes du PDF reliées au même produit** : bloquer et demander, ne jamais en écarter une en silence.
 - **Unités** : comparer avec `normalizeUnitName` ; « Kg » et « au Kg » ne sont pas une modification.
+
+## 15. Lot 3 : vérifier avant d'enregistrer (réalisé)
+
+- **Corrections du lot 2 (commit séparé fe9df08)** : nom du produit lisible en entier, colonne Produit = moitié du
+  tableau, recherche sans accents ni majuscules, alerte « mauvais fournisseur » (« Importer chez X », « Choisir
+  un autre PDF », liste complète derrière « Choisir un autre fournisseur »), « Choisis le fournisseur » après
+  « Ce n'est pas lui ». **Découpage de la page (commit séparé c7d9b66)** : page de 353 lignes, écrans dans
+  `components/orderTemplate/`, hooks `useOrderTemplatePdfImport`, `useTemplateWorkingTable`,
+  `useTemplateProductSave`, `useOrderTemplateImportFlow`. Sans changement de comportement.
+- **Alias « oignon crispy »** (`src/data.ts`, produit `pe18`) : `searchName` = « oignon crispy » (il portait le libellé
+  du crispy bacon). Commit séparé.
+- **Parcours** : lecture du PDF → écran de vérification directement. Fournisseur reconnu en haut avec « Ce n'est
+  pas lui » (choisi à la main : « Changer de fournisseur ») ; incertain : on demande ; contenu d'un autre
+  fournisseur : alerte conservée. La confirmation séparée du lot 2 disparaît.
+- **Aucune écriture avant « Enregistrer la trame »** (trame, produit, stock, colisage, rôle des colonnes). « Annuler »
+  ou quitter la page ne laisse aucune trace. `enterSupplier` ne reçoit plus de lignes importées ; l'enregistrement
+  automatique de l'import du lot 2 est supprimé. Après succès : `enterSavedSupplier` ouvre l'écran 3 avec
+  « Trame enregistrée », sans réécriture (signature de départ = lignes enregistrées).
+- **Écran 2** (`TemplateImportReview`) : questions, nouveaux, modifiés, retirés (« Gardé / Retiré »), puis le nombre
+  d'inchangés ; une section vide n'est pas affichée. **Écran 2 bis** (premier import) : un seul tableau, lignes sans
+  proposition en premier, « Accepter les propositions », produits existants non reliés gardés par défaut. Liste de
+  choix avec recherche (`TemplateLinkPicker`) limitée aux produits du fournisseur, plus « Nouveau produit ».
+- **Bouton bloqué** : « Enregistrer la trame (N réponse(s) manquante(s)) ». Deux lignes reliées au même produit :
+  comptées comme réponse manquante et signalées sur les lignes, jamais écartées en silence (`buildImportPlan`
+  refuse aussi de construire le plan).
+- **Unités** : `diffTemplateImport` et le plan comparent avec `normalizeUnitName` (« Kg » = « au Kg ») ; une unité
+  absente du PDF ne modifie ni le produit ni la trame.
+- **Plan d'enregistrement unique** (`orderTemplateImportPlan.ts`) : les produits reliés gardent leur identifiant
+  (historique, ratio, stock, `searchName`) ; seuls les produits dont une unité change vraiment sont réécrits.
+- **Journal** (`orderTemplateImportJournal.ts`) : écrit et attendu **avant** toute modification ; s'il échoue,
+  l'enregistrement s'arrête et rien n'est modifié ; un échec en cours d'enregistrement est signalé (étape
+  nommée), jamais affiché comme réussi. Contenu : trame d'avant (ou « jamais enregistrée »), objet produit complet
+  des produits modifiés ou retirés, identifiants des produits créés, état de commande des produits touchés, ordre
+  des produits du fournisseur. **Écart au §6** : une clé `app_state` par fournisseur
+  (`orderTemplateImportBackup:<fournisseur>`, remplacée à chaque import) au lieu d'une clé unique, pour éviter la
+  lecture-modification ; repli sur le stockage local si Supabase n'est pas configuré. La restauration (« Revenir à
+  la trame d'avant ») reste au lot 4.
+- **Tests** : `test:order-template-import-save` (annuler = aucune écriture, import identique deux fois = 0/0/0,
+  produit relié inchangé, premier import sans retrait d'office, deux lignes → même produit bloquées, échec du
+  journal = rien modifié, ordre journal puis modifications, échec en cours signalé) ; unités dans
+  `test:order-template-diff`.
+- **Reste** : bloc « Produits (Vente calcul ratio) » et ancien `useTemplateProductSave` (lot 4) ; « Revenir à la
+  trame d'avant » (lot 4).

@@ -70,6 +70,22 @@ try {
   assert.deepEqual(pending.unresolvedLineIndexes, [2]);
   assert.equal(pending.modified.some((item) => item.lineIndex === 2), false);
 
+  // Unités comparées avec normalizeUnitName : « Kg » et « au Kg » ne sont pas une modification.
+  const unitProducts = [{ id: 'k1', name: 'farine', storageUnit: 'Kg', packagingUnit: 'carton x 5' }];
+  const sameUnits = diffTemplateImport({
+    lines: [{ article: 'Farine', storageUnit: 'au Kg', packagingUnit: 'Carton x 5' }],
+    links: [{ kind: 'product', productId: 'k1' }],
+    products: unitProducts,
+  });
+  assert.equal(sameUnits.modified.length, 0);
+  assert.equal(sameUnits.unchangedCount, 1);
+  const otherUnit = diffTemplateImport({
+    lines: [{ article: 'Farine', storageUnit: 'sac', packagingUnit: 'carton x 5' }],
+    links: [{ kind: 'product', productId: 'k1' }],
+    products: unitProducts,
+  });
+  assert.deepEqual(otherUnit.modified, [{ lineIndex: 0, productId: 'k1', changes: ['storageUnit'] }]);
+
   // Deux lignes reliées au même produit.
   const twice = diffTemplateImport({
     lines: [{ article: 'a' }, { article: 'b' }],

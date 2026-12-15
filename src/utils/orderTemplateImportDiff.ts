@@ -4,6 +4,7 @@
 // inchangés (simple nombre). Module pur : rien n'est enregistré ici.
 // =============================================================
 
+import { normalizeUnitName } from './ratioImportNames';
 import type { ImportedTemplateLine, LineMatch } from './orderTemplateProductMatching';
 
 export type LineLink = { kind: 'product'; productId: string } | { kind: 'new' };
@@ -80,7 +81,10 @@ export interface TemplateImportDiff {
   duplicateProductIds: string[];
 }
 
-const same = (left: string | undefined, right: string | undefined): boolean => (left ?? '').trim() === (right ?? '').trim();
+// « Kg » et « au Kg » sont la même unité : ce n'est pas une modification.
+export const sameUnit = (left: string | undefined, right: string | undefined): boolean => normalizeUnitName(left) === normalizeUnitName(right);
+
+export const hasUnit = (value: string | undefined): boolean => (value ?? '').trim() !== '';
 
 export const diffTemplateImport = (input: {
   lines: ImportedTemplateLine[];
@@ -106,8 +110,9 @@ export const diffTemplateImport = (input: {
     if (!product) { added.push(lineIndex); return; }
     linkedCount.set(link.productId, (linkedCount.get(link.productId) ?? 0) + 1);
     const changes: ModifiedLine['changes'] = [];
-    if (line.storageUnit !== undefined && !same(line.storageUnit, product.storageUnit)) changes.push('storageUnit');
-    if (line.packagingUnit !== undefined && !same(line.packagingUnit, product.packagingUnit)) changes.push('packagingUnit');
+    // Une unité absente du PDF n'est pas une information : elle ne modifie jamais le produit.
+    if (hasUnit(line.storageUnit) && !sameUnit(line.storageUnit, product.storageUnit)) changes.push('storageUnit');
+    if (hasUnit(line.packagingUnit) && !sameUnit(line.packagingUnit, product.packagingUnit)) changes.push('packagingUnit');
     if (changes.length > 0) modified.push({ lineIndex, productId: link.productId, changes });
     else unchangedCount += 1;
   });

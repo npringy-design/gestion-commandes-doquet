@@ -12,12 +12,13 @@ import { SupplierId, View } from '../constants';
 import AppNavTile from '../components/AppNavTile';
 import { useAuth } from '../auth/AuthProvider';
 import { canAccessRatiosPage } from '../lib/permissions';
-import { OrderLineField, OrderTemplateRow, OrderTemplatesBySupplier, SupplierConfig } from '../types';
+import { OrderLineField, OrderLineState, OrderTemplateRow, OrderTemplatesBySupplier, SupplierConfig } from '../types';
 import { ProductWithHistory } from '../data';
 import { useTemplateWorkingTable, makeTemplateRowId } from '../hooks/useTemplateWorkingTable';
 import { useTemplateProductSave } from '../hooks/useTemplateProductSave';
 import { useOrderTemplateImportFlow } from '../hooks/useOrderTemplateImportFlow';
 import TemplateSupplierList from '../components/orderTemplate/TemplateSupplierList';
+import TemplateImportReview from '../components/orderTemplate/TemplateImportReview';
 import TemplateSupplierEditor from '../components/orderTemplate/TemplateSupplierEditor';
 import type { ImportQualityReport } from '../components/orderTemplate/orderTemplateTypes';
 import TemplateSavePlanDialog from '../components/TemplateSavePlanDialog';
@@ -44,6 +45,7 @@ interface OrderTemplatePageProps {
   supplierConfigs: Record<string, SupplierConfig>;
   openNewRatioProducts: (supplierId: string, productIds: string[]) => void;
   supabaseLoaded: boolean;
+  orderLineStates: Record<string, OrderLineState | undefined>;
 }
 
 
@@ -59,6 +61,7 @@ const OrderTemplatePage: React.FC<OrderTemplatePageProps> = ({
   supplierConfigs,
   openNewRatioProducts,
   supabaseLoaded,
+  orderLineStates,
 }) => {
   const { profile } = useAuth();
   const canImport = canAccessRatiosPage(profile);
@@ -92,7 +95,7 @@ const OrderTemplatePage: React.FC<OrderTemplatePageProps> = ({
   const {
     selectedSupplierId,
     userEditedTemplateRef,
-    enterSupplier,
+    enterSavedSupplier,
     openSupplierTemplate,
     closeSupplierTemplate,
   } = useTemplateWorkingTable({
@@ -122,9 +125,10 @@ const OrderTemplatePage: React.FC<OrderTemplatePageProps> = ({
     openNewRatioProducts,
   });
 
+  const [savedNotice, setSavedNotice] = useState<string | null>(null);
   const {
     targetPrompt,
-    setTargetPrompt,
+    review,
     fileInputRef,
     step,
     statusLabel,
@@ -135,22 +139,29 @@ const OrderTemplatePage: React.FC<OrderTemplatePageProps> = ({
     changeColumnRole,
     confirmImport,
     onFileInputChange,
-    finishImport,
     rejectRecognizedSupplier,
     chooseImportSupplier,
+    importForRecognizedSupplier,
     chooseAnotherPdf,
     cancelImport,
     editColumnsBeforeImport,
+    showAllSuppliers,
+    chooseLink,
+    acceptProposals,
+    setKeep,
+    saveReview,
   } = useOrderTemplateImportFlow({
     canImport,
     templateSupplierIds,
     products,
+    setProducts,
     orderTemplatesBySupplier,
-    enterSupplier,
-    setImportQualityReport,
-    setFlaggedRowIds,
-    setFlaggedRowReasons,
-    resetImportDisplay,
+    setOrderTemplatesBySupplier,
+    orderLineStates,
+    updateOrderLineField,
+    openNewRatioProducts,
+    enterSavedSupplier,
+    onSaved: (message) => { resetImportDisplay(); setSavedNotice(message); },
   });
 
   const currentSupplierHasProducts = !!selectedSupplierId
@@ -258,7 +269,22 @@ const OrderTemplatePage: React.FC<OrderTemplatePageProps> = ({
             )}
           </div>
 
-          {!selectedSupplierId && (
+          {!selectedSupplierId && review && (
+            <TemplateImportReview
+              review={review}
+              supplierProducts={products.filter(product => String(product.supplierId || '') === review.supplierId)}
+              supplierNameOf={supplierNameOf}
+              onChooseLink={chooseLink}
+              onAcceptProposals={acceptProposals}
+              onSetKeep={setKeep}
+              onNotThisSupplier={rejectRecognizedSupplier}
+              onEditColumns={editColumnsBeforeImport}
+              onCancel={cancelImport}
+              onSave={() => { void saveReview(); }}
+            />
+          )}
+
+          {!selectedSupplierId && !review && (
             <TemplateSupplierList
               canImport={canImport}
               isProcessing={isProcessing}
@@ -279,10 +305,9 @@ const OrderTemplatePage: React.FC<OrderTemplatePageProps> = ({
               onChangeRole={changeColumnRole}
               onConfirmColumns={confirmImport}
               onCancelImport={cancelImport}
-              onImportHere={(supplierId) => targetPrompt && finishImport(targetPrompt, supplierId as SupplierId)}
+              onImportRecognized={importForRecognizedSupplier}
               onChooseSupplier={(supplierId) => chooseImportSupplier(supplierId as SupplierId)}
-              onRejectRecognized={rejectRecognizedSupplier}
-              onShowAllSuppliers={() => targetPrompt && setTargetPrompt({ ...targetPrompt, showAllSuppliers: true })}
+              onShowAllSuppliers={showAllSuppliers}
               onChooseAnotherPdf={chooseAnotherPdf}
               onEditColumns={editColumnsBeforeImport}
             />
@@ -292,6 +317,7 @@ const OrderTemplatePage: React.FC<OrderTemplatePageProps> = ({
             <TemplateSupplierEditor
               key={selectedSupplierId}
               canImport={canImport}
+              savedNotice={savedNotice}
               orderTemplateRows={orderTemplateRows}
               importQualityReport={importQualityReport}
               flaggedRowIds={flaggedRowIds}

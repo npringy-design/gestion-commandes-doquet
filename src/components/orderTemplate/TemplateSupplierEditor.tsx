@@ -7,6 +7,8 @@ import { cardClass, primaryButtonClass } from './orderTemplateStyles';
 
 interface TemplateSupplierEditorProps {
   canImport: boolean;
+  // « Trame enregistrée » après un import réussi.
+  savedNotice: string | null;
   orderTemplateRows: OrderTemplateRow[];
   importQualityReport: ImportQualityReport | null;
   flaggedRowIds: Set<string>;
@@ -24,7 +26,7 @@ interface TemplateSupplierEditorProps {
 
 // Écran 3 : la trame d'un fournisseur, modifiable, enregistrée toute seule.
 const TemplateSupplierEditor: React.FC<TemplateSupplierEditorProps> = ({
-  canImport, orderTemplateRows, importQualityReport, flaggedRowIds,
+  canImport, savedNotice, orderTemplateRows, importQualityReport, flaggedRowIds,
   flaggedRowReasons, showProductsBlock, currentSupplierHasProducts, catalogOnlyProductCount, onCreateProducts,
   onRestoreCatalogProducts, onUpdateRow, onDeleteRow, onAddRow,
 }) => {
@@ -32,6 +34,11 @@ const TemplateSupplierEditor: React.FC<TemplateSupplierEditorProps> = ({
   const visibleRows = orderTemplateRows.filter(row => matchesSearch(row.article, searchText));
   return (
   <>
+          {savedNotice && (
+            <div role="status" className="mb-6 rounded-lg border border-emerald-300 bg-emerald-50 p-3 text-sm font-black text-emerald-900">
+              Trame enregistrée. {savedNotice}
+            </div>
+          )}
           {importQualityReport && (
             <div
               className={`mb-6 rounded-lg border p-3 text-sm ${
