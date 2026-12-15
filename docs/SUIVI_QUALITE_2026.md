@@ -759,3 +759,38 @@ Lot sur `codex-setup-staging-workflow` uniquement, rien sur `main`. Le rapproche
 - Mois figés : un mois figé garde ses propres lignes (coûts, prix, liaisons) et ses ventes, donc il n'est pas recalculé. Un mois non figé lit les lignes courantes : il est recalculé avec les nouveaux coûts, y compris pour ses ventes déjà importées.
 - Limites vues dans le code : (1) les imports de caisse sont rangés par mois de l'année sans année : importer janvier 2026 remplace janvier 2025 ; (2) un mois figé ne garde pas les montants de caisse, donc sa marge redevient « estimée » ; (3) aucun récapitulatif à l'import (produits mis à jour, nouveaux, disparus).
 - Solution simple proposée, non codée : avant tout réimport, figer les mois dont la caisse est importée (bouton existant), puis après l'import afficher un récapitulatif (mis à jour / nouveaux / disparus avec leurs liaisons perdues) et demander confirmation. Pour garder la marge de caisse des mois figés, enregistrer aussi les montants de caisse dans le figement (lot à part).
+
+## Taux de prise : protection du réimport (15/12)
+
+Lot sur `codex-setup-staging-workflow` uniquement, rien sur `main`. Tests : `test-take-rate-freeze-cash.mjs`, `test-take-rate-margin-import.mjs`, `test-take-rate-production-import.mjs`.
+
+### 1. Mois figés
+- Figer un mois enregistre aussi les montants de caisse par libellé (MONTANT HT, ventes hors menu, ventes) en plus des ventes. Un mois figé garde donc sa marge de caisse et son « dont X en menu » (résultats identiques au mois ouvert, testé).
+- Défiger puis refiger redonne exactement le même figement. Les anciens figements (sans montants) restent lisibles avec leur marge estimée.
+
+### 2. Import d'un nouveau classeur de marge
+- Avant toute écriture : récapitulatif (mis à jour, inchangés, nouveaux, renommés, disparus, liaisons perdues, marges saisies à la main conservées ou perdues) avec « Importer » et « Annuler ».
+- Au moment de confirmer, les mois qui ont des ventes et ne sont pas figés sont figés avec l'ancienne carte (phrase affichée dans la fenêtre, aucun réglage), puis la nouvelle carte s'applique aux mois ouverts.
+- Un produit renommé de façon évidente (un seul produit disparu lui correspond et lui seul, mêmes règles de contenance, sans alcool et enfant) garde sa liaison et son identifiant. Sinon le produit est ajouté sans liaison et ses ventes passent par les propositions de rapprochement.
+- Une marge saisie à la main sur un produit qui reste est conservée (et listée) ; sur un produit disparu elle est listée comme perdue.
+- Tout est calculé avant la première écriture : en cas d'erreur, rien n'est modifié.
+
+### 3. Import de caisse sur un mois déjà rempli
+- Les mois n'ont pas d'année : « Novembre contient déjà des ventes. Les remplacer ? », avec les ventes et le total HT de l'ancien et du nouveau fichier ; « Oui, remplacer » ou « Annuler ». Rien n'est écrit avant le « Oui ».
+- Mois figé dans le taux de prise : la confirmation le défige (il utilise alors la carte actuelle).
+- Total du nouveau fichier à plus de 10 % du CA HT saisi du mois : avertissement dans la même fenêtre, sans blocage.
+- Le contenu importé est stocké tel quel : Calcul production et Mise en place (qui lisent la colonne Nombre) ne changent pas, leurs fichiers ne sont pas modifiés.
+
+### 4. Rejeu avant promotion (copie PROD en lecture seule)
+- Thillois : 12 mois, 222 produits, aucun mois figé. Rejeu du rapprochement automatique mois après mois, en ouvrant décembre d'abord (mois par défaut) puis janvier à novembre ; l'ordre calendaire (janvier à décembre) donne exactement les mêmes 29 liaisons.
+- 29 liaisons automatiques au total : les 27 déjà contrôlées (décembre) plus 2 :
+  - mars : « Cheddar lover burger » ↔ « Cheddar lover burger » (libellé identique, prix cohérent) ;
+  - octobre : « IGP Pays d'Oc Lys de Castellum Chardonnay 75cl » ↔ « Bouteille Castellum » (vin, 75 cl, prix cohérent).
+  Aucune autre liaison dans les 10 autres mois ; 87 produits reliés sur 222 à la fin (58 enregistrés + 29).
+- Saint-Thibault et Montévrain : somme de contrôle de toutes leurs lignes de `app_state` (clé, valeur, date) identique avant et après le rejeu (397 et 582 lignes ; Thillois 386 lignes également inchangé). Ils n'ont ni `takeRateBaseRows` ni import de caisse : aucune liaison automatique possible ; Montévrain a 1 mois figé, non touché.
+
+### 5. Préparation de la promotion (non lancée)
+- Écarts avec `main` : 19 commits, 29 fichiers (+2 894 / −109) : modèle de rapprochement, marge de caisse, figement, récapitulatif d'import, garde d'import de caisse, écrans Taux de prise (paramétrage et résultats), Paramètres (import de caisse), 10 scripts de test, docs. Aucune migration Supabase, aucune dépendance (package.json : scripts de test seulement).
+- Risques : (1) novembre Thillois : fichier de caisse ~31 % au-dessus du CA HT saisi, l'avertissement s'affiche sur l'écran Résultats ; (2) premier réimport d'un classeur : les mois avec ventes sont figés (avec montants de caisse, donc marge de caisse conservée) ; (3) le défigeage à l'import de caisse passe par le cloud (sauvegarde différée de 2,5 s : ne pas quitter la page immédiatement) ; (4) classeur PE 2026 : lignes « Côtes-du-Rhône Belleruche » 15 cl et 75 cl semblent inversées (coût et prix), à corriger dans le classeur.
+- Données écrites à la première ouverture en PROD : seulement `takeRateBaseRows` de Thillois, à la première ouverture de l'écran de paramétrage (29 liaisons ajoutées sur les lignes sans liaison, aucune liaison existante modifiée). Rien d'autre : pas de figement, pas de changement de `prepImportsByMonth`, aucune écriture sur Saint-Thibault ni Montévrain (aucune ligne du taux de prise).
+- Retour arrière : avant promotion, sauvegarder `takeRateBaseRows` de Thillois PROD (copie JSON) ; après promotion, le restaurer remet les 58 liaisons d'origine. Code : revenir au commit `main` d'avant (promotion précédente `a280bdb`+), ou `git revert` du merge, redéploiement Vercel ; aucune migration à défaire.
