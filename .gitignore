@@ -12,3 +12,7 @@ dist/
 .DS_Store
 tmp/
 .claude/
+
+# exports de sauvegarde de la production : ne jamais les committer
+sauvegardes-prod/
+*_PROD_*.csv
