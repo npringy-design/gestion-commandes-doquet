@@ -226,6 +226,8 @@ const TakeRateResultsPage: React.FC<TakeRateResultsPageProps> = ({ setView, prep
   // Une même vente reliée à plusieurs produits est comptée plusieurs fois : signalé ici avec les produits concernés.
   const duplicateLinks = useMemo(() => findDuplicateTakeRateLinks(rows), [rows]);
   const maxTakeRate = getMaxTakeRate(computedRows) || 1;
+  // Mois sans fichier de caisse (ni ventes figées) : aucune vente à afficher.
+  const noSalesImported = monthSalesMap.size === 0;
   return (
     <div className="min-h-screen bg-[#F8DEA3] text-[#2E1B12]" style={pageBackgroundStyle}>
       <main className="mx-auto flex min-h-screen w-full max-w-[1480px] flex-col gap-5 px-6 py-5 xl:px-8">
@@ -270,7 +272,7 @@ const TakeRateResultsPage: React.FC<TakeRateResultsPageProps> = ({ setView, prep
             { label: 'Couverts du mois', value: formatInt(monthCovers) },
             { label: 'Ventes suivies', value: formatInt(totalSales) },
             {
-              label: 'Marge générée (HT)',
+              label: 'Marge générée (HT, hors ventes en menu)',
               value: formatCurrency(totalMargin),
               note: excludedMarginRows > 0
                 ? `${excludedMarginRows} ligne${excludedMarginRows > 1 ? 's' : ''} vendue${excludedMarginRows > 1 ? 's' : ''} à vérifier, exclue${excludedMarginRows > 1 ? 's' : ''} du total`
@@ -314,7 +316,7 @@ const TakeRateResultsPage: React.FC<TakeRateResultsPageProps> = ({ setView, prep
           </div>
         ) : null}
 
-        {computedRows.length > 0 && (
+        {computedRows.length > 0 && !noSalesImported && (
           <div>
             <p className="mb-3 text-[10px] font-black uppercase tracking-[0.16em] text-[#A97718]">Top 3 du mois</p>
             <div className="grid gap-4 xl:grid-cols-3">
@@ -416,7 +418,11 @@ const TakeRateResultsPage: React.FC<TakeRateResultsPageProps> = ({ setView, prep
         </div>
 
         <div className="overflow-hidden rounded-[22px] border border-[#E7C990] bg-[#FFF7E2]">
-          {computedRows.length === 0 ? (
+          {noSalesImported ? (
+            <div className="px-6 py-14 text-center text-[14px] font-semibold text-[#8A6418]">
+              Pas de ventes importées pour ce mois.
+            </div>
+          ) : computedRows.length === 0 ? (
             <div className="px-6 py-14 text-center text-[14px] font-semibold text-[#8A6418]">
               Aucun résultat pour ce mois ou ce filtre.
             </div>
@@ -485,9 +491,9 @@ const TakeRateResultsPage: React.FC<TakeRateResultsPageProps> = ({ setView, prep
                             { label: 'PV TTC', value: row.sellPriceHt > 0 ? formatMoney(row.sellPriceHt) : '—' },
                             {
                               label: row.marginMode === 'caisse' ? 'Marge € HT (caisse)' : `Marge € HT estimée (TVA ${Math.round(row.vatRate * 100)} %)`,
-                              value: row.needsReview ? '—' : formatMoney(row.marginEuro),
+                              value: row.needsReview || row.noMargin ? '—' : formatMoney(row.marginEuro),
                             },
-                            { label: 'Marge %', value: row.needsReview ? '—' : formatPercent(row.marginPercent) },
+                            { label: 'Marge %', value: row.needsReview || row.noMargin ? '—' : formatPercent(row.marginPercent) },
                             { label: 'CA théo TTC', value: row.caTheo > 0 ? formatCurrency(row.caTheo) : '—' },
                           ].map((entry) => (
                             <div key={entry.label} className="w-[74px] text-right">

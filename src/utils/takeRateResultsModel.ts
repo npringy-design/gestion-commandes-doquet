@@ -194,7 +194,9 @@ export const buildTakeRateResultRows = <Row extends TakeRateResultSourceRow>({
         const amountHt = cash.reduce((sum, item) => sum + (item?.amount ?? 0), 0);
         const aloneSales = cash.reduce((sum, item) => sum + (item?.aloneSales ?? 0), 0);
         const missingCost = isBlankValue(row.costHt);
-        const marginTotalRaw = missingCost ? 0 : amountHt - costHt * aloneSales;
+        // Montant de caisse à 0 (vendu sans encaissement, offert) : aucune marge, rien n'entre dans le total.
+        const noCashAmount = amountHt <= 0;
+        const marginTotalRaw = missingCost || noCashAmount ? 0 : amountHt - costHt * aloneSales;
         return {
           ...row,
           sales,
@@ -203,10 +205,11 @@ export const buildTakeRateResultRows = <Row extends TakeRateResultSourceRow>({
           sellPriceHt,
           vatRate: margin.vatRate,
           priceHt: aloneSales > 0 ? amountHt / aloneSales : margin.priceHt,
-          marginEuro: !missingCost && aloneSales > 0 ? roundCents(marginTotalRaw / aloneSales) : 0,
-          marginPercent: !missingCost && amountHt > 0 ? roundCents((marginTotalRaw / amountHt) * 100) : 0,
-          needsReview: missingCost,
-          reviewReason: missingCost ? ('missing-cost' as TakeRateMarginReviewReason) : null,
+          marginEuro: !missingCost && !noCashAmount && aloneSales > 0 ? roundCents(marginTotalRaw / aloneSales) : 0,
+          marginPercent: !missingCost && !noCashAmount ? roundCents((marginTotalRaw / amountHt) * 100) : 0,
+          needsReview: missingCost && !noCashAmount,
+          reviewReason: missingCost && !noCashAmount ? ('missing-cost' as TakeRateMarginReviewReason) : null,
+          noMargin: noCashAmount,
           marginTotal: roundCents(marginTotalRaw),
           caTheo: sales * sellPriceHt,
           marginMode: 'caisse' as TakeRateMarginMode,
@@ -229,6 +232,7 @@ export const buildTakeRateResultRows = <Row extends TakeRateResultSourceRow>({
         reviewReason: margin.needsReview ? margin.reason : null,
         marginTotal: margin.needsReview ? 0 : sales * margin.marginEuro,
         caTheo: sales * sellPriceHt,
+        noMargin: false,
         marginMode: (margin.manual ? 'manuelle' : 'estimee') as TakeRateMarginMode,
         aloneSales: null as number | null,
         inMenu: null as number | null,

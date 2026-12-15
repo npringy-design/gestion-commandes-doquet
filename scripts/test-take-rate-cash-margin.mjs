@@ -128,6 +128,37 @@ try {
   assert.equal(control.evaluateTakeRateCashTotal(null, 90168).status, 'unknown');
   assert.equal(control.evaluateTakeRateCashTotal(117927.84, 0).status, 'unknown');
 
+  // Montant de caisse à 0 : aucune marge (« — » partout), rien n'est ajouté au total, jamais de marge négative.
+  const zeroCsv = [HEADER, line('Mousse au Chocolat Kids', '2,73', 134, 1, '0', 133), line('Expresso', '2', 791, 791, '1520,655', 0)].join('\r\n');
+  const zeroRows = [
+    { id: 'mo', label: 'Mousse au chocolat', family: 'Dessert', costHt: '1,03', sellPriceHt: '7,50', marginSource: 'auto', linkedImports: ['Mousse au Chocolat Kids'] },
+    productRows[0],
+  ];
+  const zero = results.buildTakeRateResultRows({
+    rows: zeroRows,
+    salesByImport: parser.buildTakeRateSalesMap(zeroCsv),
+    cashByImport: parser.buildTakeRateCashMap(zeroCsv),
+    monthCovers: 5989, familyFilter: 'all', search: '', sortBy: 'sales',
+  });
+  const mousse = byId(zero, 'mo');
+  assert.equal(mousse.noMargin, true);
+  assert.equal(mousse.marginTotal, 0);
+  assert.equal(mousse.marginEuro, 0, 'pas de −1,03 €');
+  assert.equal(mousse.marginPercent, 0);
+  assert.equal(mousse.needsReview, false);
+  assert.equal(mousse.sales, 134, 'les ventes restent comptées');
+  assert.equal(zero.reduce((sum, row) => sum + row.marginTotal, 0), 1338.73, 'rien n’est ajouté au total');
+  assert.equal(byId(cash, 'e').noMargin, false);
+  assert.equal(byId(estimated, 'e').noMargin, false);
+
+  // Écran : « hors ventes en menu », « — » sans montant, mois sans caisse.
+  const resultsPage = readFileSync(join(root, 'src', 'pages', 'TakeRateResultsPage.tsx'), 'utf8');
+  assert.match(resultsPage, /Marge générée \(HT, hors ventes en menu\)/);
+  assert.match(resultsPage, /row\.needsReview \|\| row\.noMargin \? '—' : formatMoney\(row\.marginEuro\)/);
+  assert.match(resultsPage, /row\.needsReview \|\| row\.noMargin \? '—' : formatPercent\(row\.marginPercent\)/);
+  assert.match(resultsPage, /Pas de ventes importées pour ce mois/);
+  assert.match(resultsPage, /monthSalesMap\.size === 0/);
+
   // Écran : « dont X en menu », marge « estimée », contrôle du total, sans changer les mois figés.
   const page = readFileSync(join(root, 'src', 'pages', 'TakeRateResultsPage.tsx'), 'utf8');
   assert.match(page, /dont \$\{formatInt\(row\.inMenu\)\} en menu/);
