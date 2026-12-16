@@ -72,6 +72,8 @@ export interface ImportReview extends ImportedPdf {
   // Fournisseur reconnu par le contenu du PDF (« Ce n'est pas lui » possible) ou choisi à la main.
   recognized: boolean;
   mode: MatchMode;
+  // Produits dont la ligne de trame enregistrée vient d'un PDF.
+  pdfProductIds: string[];
   matches: LineMatch[];
   decisions: Record<number, LineLink | undefined>;
   keepDecisions: Record<string, boolean>;

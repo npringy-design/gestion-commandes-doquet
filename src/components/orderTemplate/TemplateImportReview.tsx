@@ -20,7 +20,8 @@ interface TemplateImportReviewProps {
   onSave: () => void;
 }
 
-const CHANGE_LABELS: Record<string, string> = { storageUnit: 'unité de stock', packagingUnit: 'unité de colisage' };
+const CHANGE_LABELS: Record<string, string> = { storageUnit: 'unité de stockage', packagingUnit: 'conditionnement' };
+const unitText = (value: string | undefined): string => ((value ?? '').trim() === '' ? '(vide)' : (value as string).trim());
 
 // Écrans 2 et 2 bis : on vérifie avant d'enregistrer. Rien n'est écrit tant que « Enregistrer la trame » n'est pas cliqué.
 const TemplateImportReview: React.FC<TemplateImportReviewProps> = ({
@@ -34,7 +35,8 @@ const TemplateImportReview: React.FC<TemplateImportReviewProps> = ({
     keepDecisions: review.keepDecisions,
     mode: review.mode,
     supplierProducts,
-  }), [review.lines, review.matches, review.decisions, review.keepDecisions, review.mode, supplierProducts]);
+    pdfProductIds: review.pdfProductIds,
+  }), [review.lines, review.matches, review.decisions, review.keepDecisions, review.mode, review.pdfProductIds, supplierProducts]);
 
   const pickerProducts = supplierProducts.map(product => ({ id: product.id, name: product.name }));
   const productName = (id: string): string => supplierProducts.find(product => product.id === id)?.name ?? id;
@@ -54,6 +56,9 @@ const TemplateImportReview: React.FC<TemplateImportReviewProps> = ({
         <td className="w-1/2 p-2 text-sm">
           <p className="whitespace-pre-wrap break-words font-semibold">{lineLabel(index)}</p>
           {reasonsOf(index).map(reason => <p key={reason} className="text-xs text-amber-800">{reason}</p>)}
+          {view.duplicateArticleLineIndexes.includes(index) && (
+            <p className="text-xs font-black text-[#9B3F21]">Cet article figure déjà plus haut dans le PDF : indique à quel produit il correspond (ou « Nouveau produit »).</p>
+          )}
           {duplicate && <p className="text-xs font-black text-[#9B3F21]">Deux lignes du PDF sont reliées à ce même produit : choisis-en un autre pour l’une d’elles.</p>}
         </td>
         <td className="w-1/2 p-2">
@@ -69,7 +74,44 @@ const TemplateImportReview: React.FC<TemplateImportReviewProps> = ({
     );
   };
 
+  // Unités modifiées : avant et après (le conditionnement change les quantités commandées).
+  const renderModified = () => (diff.modified.length === 0 ? null : (
+    <div className="mt-4">
+      <h3 className="font-black">Modifiés ({diff.modified.length})</h3>
+      <p className="text-xs text-[#6A432D]">Le conditionnement change les quantités commandées : vérifie l’avant et l’après.</p>
+      <ul className="mt-1 text-sm">
+        {diff.modified.map(item => {
+          const product = supplierProducts.find(candidate => candidate.id === item.productId);
+          const line = review.lines[item.lineIndex];
+          return (
+            <li key={`m-${item.lineIndex}`} className="py-1">
+              <p className="break-words font-semibold">{productName(item.productId)}</p>
+              {item.changes.map(change => (
+                <p key={change} className="pl-3">
+                  {CHANGE_LABELS[change]} : {unitText(product?.[change])} → <span className="font-black">{unitText(line?.[change])}</span>
+                </p>
+              ))}
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  ));
+
+  const removalWarning = view.removalWarning && (
+    <p role="alert" className="mt-4 rounded-lg border border-amber-400 bg-amber-50 p-3 text-sm font-black text-amber-900">
+      {view.removalWarning.message}
+    </p>
+  );
+
   const firstImport = isFirst ? orderFirstImportRows(review.matches) : null;
+  // Premier import : le tableau, plus toute ligne qui demande une réponse (article en double, produit en double).
+  const firstShown: number[] = firstImport
+    ? [
+      ...view.questionLineIndexes.filter(index => !firstImport.rows.some(match => match.lineIndex === index)),
+      ...firstImport.rows.map(match => match.lineIndex),
+    ]
+    : [];
   const hasProposals = review.matches.some(match => match.level === 'toConfirm' && match.preselectedProductId !== undefined
     && review.decisions[match.lineIndex] === undefined);
 
@@ -101,7 +143,7 @@ const TemplateImportReview: React.FC<TemplateImportReviewProps> = ({
               Accepter les propositions
             </button>
           )}
-          {firstImport.rows.length > 0 && (
+          {firstShown.length > 0 && (
             <table className="mt-3 w-full table-fixed">
               <thead>
                 <tr className="text-left text-xs font-black uppercase text-[#6A432D]">
@@ -109,9 +151,28 @@ const TemplateImportReview: React.FC<TemplateImportReviewProps> = ({
                   <th className="p-2">Produit</th>
                 </tr>
               </thead>
-              <tbody>{firstImport.rows.map(match => renderQuestionRow(match.lineIndex))}</tbody>
+              <tbody>{firstShown.map(renderQuestionRow)}</tbody>
             </table>
           )}
+          {renderModified()}
+          {diff.removed.length > 0 && (
+            <details className="mt-4">
+              <summary className="cursor-pointer font-black">
+                Produits existants non reliés à une ligne du PDF ({diff.removed.length})
+              </summary>
+              <ul className="mt-1 text-sm">
+                {diff.removed.map(item => (
+                  <li key={`u-${item.productId}`} className="flex flex-wrap items-center gap-2 py-1">
+                    <span className="break-words">{productName(item.productId)}</span>
+                    <button type="button" onClick={() => onSetKeep(item.productId, !item.kept)} className={secondaryButtonClass}>
+                      {item.kept ? 'Gardé — retirer' : 'Retiré — garder'}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
+          {removalWarning}
         </div>
       ) : (
         <>
@@ -136,18 +197,7 @@ const TemplateImportReview: React.FC<TemplateImportReviewProps> = ({
               </ul>
             </div>
           )}
-          {diff.modified.length > 0 && (
-            <div className="mt-4">
-              <h3 className="font-black">Modifiés ({diff.modified.length})</h3>
-              <ul className="mt-1 list-disc pl-5 text-sm">
-                {diff.modified.map(item => (
-                  <li key={`m-${item.lineIndex}`} className="break-words">
-                    {productName(item.productId)} : {item.changes.map(change => CHANGE_LABELS[change] ?? change).join(', ')}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
+          {renderModified()}
           {diff.removed.length > 0 && (
             <div className="mt-4">
               <h3 className="font-black">Retirés du PDF ({diff.removed.length})</h3>
@@ -167,6 +217,7 @@ const TemplateImportReview: React.FC<TemplateImportReviewProps> = ({
               </ul>
             </div>
           )}
+          {removalWarning}
           <p className="mt-4 text-sm text-[#6A432D]">{diff.unchangedCount} produit(s) inchangé(s).</p>
         </>
       )}

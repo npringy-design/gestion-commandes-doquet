@@ -484,3 +484,21 @@ tous les mots sont retrouvés ; « PET L » lu comme un litre ; « Bière 1664 b
   `test:order-template-diff`.
 - **Reste** : bloc « Produits (Vente calcul ratio) » et ancien `useTemplateProductSave` (lot 4) ; « Revenir à la
   trame d'avant » (lot 4).
+
+## 16. Corrections du lot 3 après essai à l'écran
+
+- **Origine des lignes** (`origin: 'pdf' | 'manual'` sur chaque ligne de trame, `orderTemplateRowOrigin.ts`) : une ligne lue dans un PDF
+  est « pdf » ; une ligne gardée ou saisie à la main est « manual ». Les lignes déjà enregistrées sans ce champ comptent « manual »,
+  sauf si elles ont un code source.
+- **Retirés par défaut** : seulement si la ligne venait d'un PDF. Sinon « Garder » est choisi par défaut, à chaque import.
+- **Premier import** : aucune ligne de la trame enregistrée ne vient d'un PDF (une trame saisie à la main, ou corrigée à la main,
+  reste un premier import). Une ligne sans proposition n'est jamais créée sans question.
+- **Plan sans perte ni liaison silencieuse** : `buildImportPlan` n'utilise plus `synchronizeOrderTemplateProducts`. « Nouveau produit »
+  crée toujours un nouveau produit (jamais relié par nom ou alias). Un article présent deux fois dans le PDF demande une réponse
+  explicite pour la seconde ligne. Nombre de lignes enregistrées = lignes du PDF + lignes gardées, sinon l'enregistrement est bloqué.
+- **Écrans** : premier import avec les produits existants non reliés, repliés, avec leur nombre et « Garder » / « Retirer » ; unités
+  modifiées affichées avec avant et après (écrans 2 et 2 bis) ; avertissement « N produits sur M seraient retirés : le PDF est-il
+  complet ? » à partir de 5 produits retirés ET 25 % des produits du fournisseur (seuil proposé, constantes dans
+  `orderTemplateImportReview.ts`).
+- **Lisibilité** : « conditionnement inattendu » / « unité de stockage inattendue » ne sont plus signalés pour une unité déjà utilisée
+  sur le site (produits et trames) ; message de succès unique (« Trame enregistrée : N nouveau(x), … »).

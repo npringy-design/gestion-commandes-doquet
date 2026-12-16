@@ -14,6 +14,7 @@ const { modules, tempDir } = await loadOrderTemplateModules([
   'orderTemplateImportReview',
   'orderTemplateImportPlan',
   'orderTemplateImportJournal',
+  'orderTemplateRowOrigin',
 ]);
 try {
   const { matchImportLines } = modules.orderTemplateProductMatching;
@@ -21,7 +22,9 @@ try {
   const { computeImportReview, orderFirstImportRows, getUnlinkedProductIds } = modules.orderTemplateImportReview;
   const { buildImportPlan } = modules.orderTemplateImportPlan;
   const { buildImportJournal, commitImportPlan, getImportJournalKey } = modules.orderTemplateImportJournal;
-  const { mergeTemplateProductChanges } = modules.orderTemplateCatalog;
+  const { mergeTemplateProductChanges, buildTemplateRowsFromProducts } = modules.orderTemplateCatalog;
+  const { hasPdfRows, getPdfProductIds, getRowOrigin } = modules.orderTemplateRowOrigin;
+  const { getRemovalWarning } = modules.orderTemplateImportReview;
 
   const product = (id, name, extra = {}) => ({
     id, supplierId: 'frais', name, searchName: name, storageUnit: 'Kg', packagingUnit: 'carton x 5', packaging: 5,
@@ -94,13 +97,13 @@ try {
     let products = [];
     let savedRows = undefined;
     const runImport = () => {
-      const mode = savedRows && savedRows.length > 0 ? 'reimport' : 'first';
+      const mode = hasPdfRows(savedRows) ? 'reimport' : 'first';
       const supplierProducts = products.filter((item) => item.supplierId === 'frais');
       const matches = matchImportLines(lines, {
         products: supplierProducts.map(({ id, name, searchName }) => ({ id, name, searchName })),
         rows: savedRows ?? [],
       }, { mode }).matches;
-      const view = computeImportReview({ lines, matches, decisions: acceptPreselectedProposals(matches, {}), keepDecisions: {}, mode, supplierProducts });
+      const view = computeImportReview({ lines, matches, decisions: acceptPreselectedProposals(matches, {}), keepDecisions: {}, mode, supplierProducts, pdfProductIds: getPdfProductIds(savedRows) });
       return { matches, view };
     };
     // Premier import : tout est nouveau (aucun produit existant).
@@ -215,7 +218,7 @@ try {
       { lineIndex: 4, level: 'toConfirm', candidates: [], reasons: [] },
     ];
     const ordered = orderFirstImportRows(matches);
-    assert.deepEqual(ordered.rows.map((match) => match.lineIndex), [4, 3, 2, 1]);
+    assert.deepEqual(ordered.rows.map((match) => match.lineIndex), [1, 4, 3, 2], 'Sans proposition d’abord');
     assert.equal(ordered.sureCount, 1);
   }
 
@@ -233,8 +236,144 @@ try {
     assert.match(screen, /Accepter les propositions/);
     assert.match(screen, /réponse\(s\) manquante\(s\)/);
     assert.match(screen, /Ce n’est pas lui/);
+    assert.match(screen, /Produits existants non reliés/);
+    assert.match(screen, /<details/);
+    assert.match(screen, /→/, 'Unités modifiées : avant et après');
+    assert.match(screen, /removalWarning/);
     const editor = readFileSync(join(process.cwd(), 'src', 'components', 'orderTemplate', 'TemplateSupplierEditor.tsx'), 'utf8');
     assert.match(editor, /Trame enregistrée/);
+    assert.doesNotMatch(hook, /const message = `✓ Trame enregistrée/, 'Message de succès : un seul « Trame enregistrée »');
+    assert.match(hook, /showToast\(`✓ Trame enregistrée : \$\{details\}`/);
+  }
+
+  // 9. Corrections du lot 3 (essai à l'écran).
+  {
+    // Origine des lignes : sans champ, un code source prouve un PDF, sinon « à la main ».
+    assert.equal(getRowOrigin({ sourceCode: 'A12' }), 'pdf');
+    assert.equal(getRowOrigin({}), 'manual');
+    assert.equal(getRowOrigin({ origin: 'manual', sourceCode: 'A12' }), 'manual');
+    assert.equal(hasPdfRows([{ productId: 'a' }, { productId: 'b', origin: 'manual' }]), false);
+    assert.deepEqual(getPdfProductIds([{ productId: 'a', origin: 'pdf' }, { productId: 'b' }, { productId: 'c', sourceCode: 'X' }]), ['a', 'c']);
+    assert.ok(buildTemplateRowsFromProducts([product('p1', 'x')], 'frais').every((row) => row.origin === 'manual'), 'Une ligne gardée est « à la main »');
+
+    // 46 produits saisis à la main, trame enregistrée sans PDF, puis import.
+    const names = Array.from({ length: 46 }, (_, index) => `Produit numéro ${index + 1} ${['farine', 'sucre', 'beurre', 'crème', 'lait', 'oeuf'][index % 6]}`);
+    let products = names.map((name, index) => product(`h${index}`, name, { searchName: '' }));
+    let savedRows = buildTemplateRowsFromProducts(products, 'frais');
+    assert.equal(hasPdfRows(savedRows), false, 'Trame sans PDF : un import reste un premier import');
+    // Une simple correction d'unité à la main ne change pas ça.
+    const corrected = savedRows.map((row, index) => (index === 0 ? { ...row, storageUnit: 'sac' } : row));
+    assert.equal(hasPdfRows(corrected), false);
+    // Le PDF ne reprend que 30 produits, avec des articles légèrement différents et 3 articles inconnus.
+    const pdfLines = [
+      ...names.slice(0, 30).map((name, index) => lineOf(name, `C${index}`)),
+      lineOf('Article inconnu alpha', 'Z1'), lineOf('Article inconnu beta', 'Z2'), lineOf('Article inconnu gamma', 'Z3'),
+    ];
+    const runFirst = (rows, items, decisions = {}) => {
+      const mode = hasPdfRows(rows) ? 'reimport' : 'first';
+      const supplierProducts = items.filter((item) => item.supplierId === 'frais');
+      const matches = matchImportLines(pdfLines, { products: supplierProducts.map(({ id, name, searchName }) => ({ id, name, searchName })), rows }, { mode }).matches;
+      const input = { lines: pdfLines, matches, decisions, keepDecisions: {}, mode, supplierProducts, pdfProductIds: getPdfProductIds(rows) };
+      return { mode, matches, input, view: computeImportReview(input) };
+    };
+    const first = runFirst(savedRows, products);
+    assert.equal(first.mode, 'first');
+    assert.deepEqual(first.view.diff.added, [], 'Aucune création sans question');
+    assert.ok(first.view.missingAnswers >= 3, 'Les 3 articles inconnus demandent une réponse');
+    assert.ok(first.view.diff.removed.every((item) => item.kept), 'Aucun retrait par défaut');
+    assert.equal(first.view.removalWarning, null, 'Rien de retiré : pas d’avertissement');
+    // Réponses : les inconnus sont de nouveaux produits (réponse explicite).
+    const answered = { ...first.input.decisions };
+    first.matches.forEach((match) => { if (match.level !== 'sure' && answered[match.lineIndex] === undefined && match.lineIndex >= 30) answered[match.lineIndex] = { kind: 'new' }; });
+    const afterAnswers = runFirst(savedRows, products, acceptPreselectedProposals(first.matches, answered));
+    assert.equal(afterAnswers.view.missingAnswers, 0);
+    const keptIds = afterAnswers.view.keptProductIds;
+    assert.equal(keptIds.length, 16, '46 - 30 produits non repris : gardés');
+    const plan1 = buildImportPlan({ supplierId: 'frais', lines: pdfLines, links: afterAnswers.view.links, products, keptProductIds: keptIds, makeProductId, makeRowId });
+    assert.equal(plan1.ok, true);
+    assert.deepEqual(plan1.plan.removedProductIds, [], 'Aucun retrait sans action');
+    assert.equal(plan1.plan.createdProductIds.length, 3);
+    assert.equal(plan1.plan.result.linkedRows.length, pdfLines.length + 16, 'Lignes enregistrées = lignes du PDF + gardées');
+    products = mergeTemplateProductChanges({ products, updates: plan1.plan.result.updates, creations: plan1.plan.result.creations, removals: plan1.plan.result.removals, supplierId: 'frais' });
+    savedRows = plan1.plan.result.linkedRows;
+    assert.equal(hasPdfRows(savedRows), true);
+    // Second import identique : 0 nouveau, 0 modifié, 0 retiré par défaut ; les gardés restent gardés.
+    const second = runFirst(savedRows, products);
+    assert.equal(second.mode, 'reimport');
+    assert.equal(second.view.missingAnswers, 0);
+    assert.equal(second.view.diff.added.length, 0);
+    assert.equal(second.view.diff.modified.length, 0);
+    assert.ok(second.view.diff.removed.every((item) => item.kept), 'Une ligne gardée (à la main) reste gardée à chaque import');
+    const plan2 = buildImportPlan({ supplierId: 'frais', lines: pdfLines, links: second.view.links, products, keptProductIds: second.view.keptProductIds, makeProductId, makeRowId });
+    assert.deepEqual([plan2.plan.createdProductIds, plan2.plan.modifiedProductIds, plan2.plan.removedProductIds], [[], [], []]);
+    assert.equal(plan2.plan.result.linkedRows.length, pdfLines.length + 16);
+
+    // Au réimport, un produit dont la ligne venait d'un PDF est retiré par défaut.
+    const shorter = pdfLines.slice(0, 20);
+    const sup = products.filter((item) => item.supplierId === 'frais');
+    const matchesShort = matchImportLines(shorter, { products: sup.map(({ id, name, searchName }) => ({ id, name, searchName })), rows: savedRows }, { mode: 'reimport' }).matches;
+    const viewShort = computeImportReview({ lines: shorter, matches: matchesShort, decisions: acceptPreselectedProposals(matchesShort, {}), keepDecisions: {}, mode: 'reimport', supplierProducts: sup, pdfProductIds: getPdfProductIds(savedRows) });
+    const removedShort = viewShort.diff.removed.filter((item) => !item.kept);
+    assert.ok(removedShort.length >= 10, 'Produits venus du PDF absents du nouveau PDF : retirés par défaut');
+    assert.ok(viewShort.diff.removed.filter((item) => item.kept).length >= 16, 'Produits à la main : gardés par défaut');
+    assert.match(viewShort.removalWarning?.message ?? '', /produits sur \d+ seraient retirés : le PDF est-il complet \?/);
+
+    // Seuil d'avertissement : au moins 5 produits ET au moins 25 %.
+    assert.equal(getRemovalWarning(4, 8), null);
+    assert.equal(getRemovalWarning(5, 40), null);
+    assert.equal(getRemovalWarning(11, 25).message, '11 produits sur 25 seraient retirés : le PDF est-il complet ?');
+    assert.equal(getRemovalWarning(0, 0), null);
+  }
+
+  // 10. Aucune ligne perdue ni reliée en silence.
+  {
+    // « Nouveau produit » crée toujours un nouveau produit, même si un produit porte ce nom ou cet alias.
+    const products = [product('p1', 'beurre doux', { searchName: 'Beurre doux plaquette' })];
+    const built = buildImportPlan({
+      supplierId: 'frais', lines: [lineOf('Beurre doux', 'B1'), lineOf('Beurre doux plaquette', 'B2')],
+      links: [{ kind: 'new' }, { kind: 'new' }], products, keptProductIds: [], makeProductId, makeRowId,
+    });
+    assert.equal(built.ok, true);
+    assert.equal(built.plan.createdProductIds.length, 2, 'Deux nouveaux produits, même nom ou alias qu’un produit existant');
+    assert.ok(built.plan.result.linkedRows.every((row) => row.productId !== 'p1'), 'Jamais relié par le nom');
+    assert.equal(built.plan.result.linkedRows.length, 2, 'Deux lignes du PDF, deux lignes enregistrées');
+    assert.deepEqual(built.plan.removedProductIds, ['p1']);
+
+    // Même article deux fois dans le PDF : une réponse explicite est demandée, jamais d'écart silencieux.
+    const lines = [lineOf('Farine T55', 'F1'), lineOf('Farine  T55', 'F2')];
+    const known = [product('p1', 'farine t55')];
+    const matches = matchImportLines(lines, { products: [{ id: 'p1', name: 'farine t55', searchName: '' }], rows: [] }, { mode: 'reimport' }).matches;
+    const base = { lines, matches, keepDecisions: {}, mode: 'reimport', supplierProducts: known, pdfProductIds: [] };
+    const first0 = { kind: 'product', productId: 'p1' };
+    const asked = computeImportReview({ ...base, decisions: { 0: first0 } });
+    assert.deepEqual(asked.duplicateArticleLineIndexes, [1]);
+    assert.ok(asked.missingAnswers >= 1, 'La seconde ligne attend une réponse');
+    assert.ok(asked.questionLineIndexes.includes(1));
+    const blocked = buildImportPlan({ supplierId: 'frais', lines, links: asked.links, products: known, keptProductIds: [], makeProductId, makeRowId });
+    assert.equal(blocked.ok, false);
+    assert.deepEqual(blocked.blocked.unresolvedLineIndexes, [1]);
+    const answeredNew = computeImportReview({ ...base, decisions: { 0: first0, 1: { kind: 'new' } } });
+    assert.equal(answeredNew.missingAnswers, 0);
+    const saved = buildImportPlan({ supplierId: 'frais', lines, links: answeredNew.links, products: known, keptProductIds: [], makeProductId, makeRowId });
+    assert.equal(saved.ok, true);
+    assert.equal(saved.plan.result.linkedRows.length, 2, 'Les deux lignes du PDF sont enregistrées');
+    // Les deux lignes reliées au même produit restent bloquées.
+    const sameProduct = computeImportReview({ ...base, decisions: { 0: first0, 1: { kind: 'product', productId: 'p1' } } });
+    assert.ok(sameProduct.missingAnswers >= 1);
+
+    // Une ligne vide du PDF n'est pas une ligne.
+    const withBlank = buildImportPlan({
+      supplierId: 'frais', lines: [lineOf('Farine', 'F'), { article: '  ', code: '' }], links: [{ kind: 'new' }, { kind: 'new' }],
+      products: [], keptProductIds: [], makeProductId, makeRowId,
+    });
+    assert.equal(withBlank.plan.result.linkedRows.length, 1);
+  }
+
+  // 11. « Conditionnement inattendu » : jamais pour une unité déjà connue sur le site.
+  {
+    const source = readFileSync(join(process.cwd(), 'src', 'utils', 'orderTemplateRowExtraction.ts'), 'utf8');
+    assert.match(source, /knownUnits/);
+    assert.match(source, /isExpectedUnit\(packagingUnit\)/);
   }
 
   console.log('Vérification avant enregistrement : plan unique, produits reliés intacts, journal écrit avant toute modification : OK');

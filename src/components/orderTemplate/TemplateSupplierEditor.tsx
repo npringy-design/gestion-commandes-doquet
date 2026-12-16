@@ -36,7 +36,7 @@ const TemplateSupplierEditor: React.FC<TemplateSupplierEditorProps> = ({
   <>
           {savedNotice && (
             <div role="status" className="mb-6 rounded-lg border border-emerald-300 bg-emerald-50 p-3 text-sm font-black text-emerald-900">
-              Trame enregistrée. {savedNotice}
+              Trame enregistrée : {savedNotice}
             </div>
           )}
           {importQualityReport && (

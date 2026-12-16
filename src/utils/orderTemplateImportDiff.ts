@@ -93,6 +93,9 @@ export const diffTemplateImport = (input: {
   // « Garder » choisi par produit retiré ; absent : keepByDefault (vrai au premier import).
   keepDecisions?: Record<string, boolean>;
   keepByDefault?: boolean;
+  // « Garder » par défaut, produit par produit (prioritaire sur keepByDefault) : vrai pour un produit dont la
+  // ligne n'est pas venue d'un PDF.
+  keepByDefaultFor?: (productId: string) => boolean;
 }): TemplateImportDiff => {
   const productsById = new Map(input.products.map(product => [product.id, product]));
   const added: number[] = [];
@@ -121,7 +124,8 @@ export const diffTemplateImport = (input: {
     .filter(product => !linkedCount.has(product.id))
     .map((product): RemovedProduct => ({
       productId: product.id,
-      kept: input.keepDecisions?.[product.id] ?? input.keepByDefault === true,
+      kept: input.keepDecisions?.[product.id]
+        ?? (input.keepByDefaultFor ? input.keepByDefaultFor(product.id) : input.keepByDefault === true),
     }));
 
   return {

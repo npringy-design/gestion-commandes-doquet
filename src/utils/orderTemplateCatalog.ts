@@ -40,6 +40,7 @@ export const buildTemplateRowsFromProducts = (
   .map(product => ({
     id: `template-${product.id}`,
     productId: product.id,
+    origin: 'manual' as const,
     article: product.name,
     storageUnit: product.storageUnit || '',
     packagingUnit: product.packagingUnit

@@ -8,7 +8,7 @@ import { readOrderTemplateSources } from './helpers/order-template-sources.mjs';
 
 const root = process.cwd();
 const tempDir = mkdtempSync(join(tmpdir(), 'gestion-pdf-table-layout-'));
-const moduleNames = ['pdfTableLayout', 'orderTemplateColumnRoles', 'orderTemplateRowExtraction', 'ocrOrientation'];
+const moduleNames = ['pdfTableLayout', 'orderTemplateColumnRoles', 'ratioImportNames', 'orderTemplateRowExtraction', 'ocrOrientation'];
 
 try {
   writeFileSync(join(tempDir, 'package.json'), JSON.stringify({ type: 'module' }), 'utf8');
@@ -29,7 +29,7 @@ try {
     writeFileSync(
       join(tempDir, `${name}.mjs`),
       outputText
-        .replace(/from '\.\/(pdfTableLayout|orderTemplateColumnRoles)'/g, "from './$1.mjs'")
+        .replace(/from '\.\/(pdfTableLayout|orderTemplateColumnRoles|ratioImportNames)'/g, "from './$1.mjs'")
         .replace("'../config/columnKeywords'", "'./columnKeywords.mjs'"),
       'utf8',
     );
@@ -388,6 +388,14 @@ try {
   assert.equal(kaRow.article, 'Farine de blé', 'Seuls les espaces sont compactés');
   assert.deepEqual(kaRow.reasons, ['unité de stockage inattendue'], 'La valeur « ka » est signalée à contrôler');
   assert.equal(kaExtracted.flaggedCount, 1);
+
+  // Unité déjà connue sur le site (« fût », « bonbonne ») : plus signalée, « ka » reste signalé.
+  const futLayout = { ...codeLayout, rows: [...codeLayout.rows, ['100007', 'Bière blonde', '', 'fût', 'bonbonne'], ['100008', 'Farine', '', 'ka', 'sac']] };
+  const unknownFut = rowsLib.extractTemplateRows([futLayout], rolesForCodeLayout, codeSuggestion.headerTexts);
+  assert.deepEqual(unknownFut.rows.find((row) => row.code === '100007').reasons, ['unité de stockage inattendue', 'conditionnement inattendu'], 'Inconnues : signalées');
+  const knownFut = rowsLib.extractTemplateRows([futLayout], rolesForCodeLayout, codeSuggestion.headerTexts, new Set(['fut', 'bonbonne']));
+  assert.deepEqual(knownFut.rows.find((row) => row.code === '100007').reasons, [], 'Unités connues du site : plus signalées');
+  assert.deepEqual(knownFut.rows.find((row) => row.code === '100008').reasons, ['unité de stockage inattendue'], '« ka » reste signalé');
 
   // Cellules vides signalées
   const emptyLayout = { ...codeLayout, rows: [codeLayout.rows[0], ['100005', '', '', '', ''], ['100006', 'Sel', '', '', 'sac']] };

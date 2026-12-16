@@ -3,6 +3,7 @@
 // aucune correction d'unité. Tout doute produit un signalement « à contrôler ».
 
 import type { TableLayout } from './pdfTableLayout';
+import { normalizeUnitName } from './ratioImportNames';
 import {
   mapColumnsToReference,
   normalizeHeaderText,
@@ -43,11 +44,15 @@ export const isReferenceUnit = (value: string): boolean =>
     .filter(Boolean)
     .some((word) => REFERENCE_UNIT_WORDS.has(word) || REFERENCE_UNIT_WORDS.has(singular(word)));
 
+// `knownUnits` : unités (normalisées avec normalizeUnitName) déjà utilisées sur le site ; une unité connue
+// n'est jamais signalée comme inattendue (« fût », « bonbonne »…).
 export const extractTemplateRows = (
   layouts: TableLayout[],
   roles: ColumnRole[],
   headerTexts: string[],
+  knownUnits: ReadonlySet<string> = new Set<string>(),
 ): ExtractedTemplate => {
+  const isExpectedUnit = (value: string): boolean => isReferenceUnit(value) || knownUnits.has(normalizeUnitName(value));
   const [reference] = layouts;
   if (!reference) return { rows: [], flaggedCount: 0 };
 
@@ -108,9 +113,9 @@ export const extractTemplateRows = (
       });
       if (!article) reasons.push('article vide');
       if (!storageUnit) reasons.push('unité de stockage vide');
-      else if (!isReferenceUnit(storageUnit)) reasons.push('unité de stockage inattendue');
+      else if (!isExpectedUnit(storageUnit)) reasons.push('unité de stockage inattendue');
       if (!packagingUnit) reasons.push('conditionnement vide');
-      else if (!isReferenceUnit(packagingUnit)) reasons.push('conditionnement inattendu');
+      else if (!isExpectedUnit(packagingUnit)) reasons.push('conditionnement inattendu');
 
       rows.push({ code, article, storageUnit, packagingUnit, reasons });
     });

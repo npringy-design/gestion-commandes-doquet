@@ -2,18 +2,23 @@
 // utils/orderTemplateImportPlan.ts
 // Plan d'enregistrement unique d'un import de trame : la nouvelle trame, les produits créés, modifiés,
 // retirés ou gardés. Le plan est construit entièrement en mémoire ; rien n'est écrit ici.
-// Les produits reliés gardent leur identifiant (donc historique, ratio, stock et liaison d'inventaire) :
-// seules leurs unités changent, et seulement si le PDF en donne une qui diffère (comparaison avec
-// normalizeUnitName). Les produits inchangés ne sont jamais réécrits.
+//
+// Le plan ne passe PAS par la synchronisation de l'ancien enregistrement : celle-ci ignore une ligne au
+// même article et relie par nom ou alias une ligne sans produit. Ici :
+//  - « Nouveau produit » crée toujours un nouveau produit, même si un produit porte déjà ce nom ;
+//  - une ligne du PDF n'est jamais ignorée : le nombre de lignes enregistrées est celui des lignes du PDF
+//    plus les lignes gardées, sinon l'enregistrement est bloqué ;
+//  - les produits reliés gardent leur identifiant (donc historique, ratio, stock et liaison d'inventaire) ;
+//    seules leurs unités changent, et seulement si le PDF en donne une qui diffère (normalizeUnitName).
 // =============================================================
 
 import type { ProductWithHistory } from '../data';
 import type { OrderTemplateRow } from '../types';
 import {
   keepRemovedProductsInTemplate,
-  synchronizeOrderTemplateProducts,
+  normalizeTemplateProductName,
+  parseTemplatePackagingQuantity,
   type OrderTemplateSyncResult,
-  type ProductUpdate,
 } from './orderTemplateCatalog';
 import { hasUnit, sameUnit, type LineLink } from './orderTemplateImportDiff';
 import type { ImportedTemplateLine } from './orderTemplateProductMatching';
@@ -25,7 +30,7 @@ export interface ImportPlanInput {
   links: Array<LineLink | undefined>;
   // Tous les produits du site (liste reconstruite).
   products: ProductWithHistory[];
-  // Produits retirés par le PDF que l'utilisateur garde.
+  // Produits non reliés que l'utilisateur garde dans la trame.
   keptProductIds: string[];
   makeProductId: (index: number) => string;
   makeRowId: (index: number) => string;
@@ -33,8 +38,6 @@ export interface ImportPlanInput {
 
 export interface ImportPlan {
   supplierId: string;
-  // Résultat final : nouvelle trame (linkedRows), créations, mises à jour (modifiés seulement),
-  // suppressions (retirés non gardés).
   result: OrderTemplateSyncResult;
   createdProductIds: string[];
   modifiedProductIds: string[];
@@ -46,6 +49,8 @@ export interface ImportPlanBlock {
   unresolvedLineIndexes: number[];
   // Produits auxquels deux lignes du PDF (ou plus) sont reliées : jamais écarter une ligne en silence.
   duplicateProductIds: string[];
+  // Le nombre de lignes de la trame ne correspond pas aux lignes du PDF plus les lignes gardées.
+  rowCountMismatch: boolean;
 }
 
 export type ImportPlanResult =
@@ -58,60 +63,88 @@ export const buildImportPlan = (input: ImportPlanInput): ImportPlanResult => {
 
   const unresolvedLineIndexes: number[] = [];
   const linkedCount = new Map<string, number>();
-  const rows: OrderTemplateRow[] = [];
-  const rowProducts: Array<ProductWithHistory | undefined> = [];
-
+  const filledLines: number[] = [];
   input.lines.forEach((line, lineIndex) => {
-    if (line.article.trim() === '') return;
+    if (normalizeTemplateProductName(line.article) === '') return;
+    filledLines.push(lineIndex);
     const link = input.links[lineIndex];
     if (link === undefined) { unresolvedLineIndexes.push(lineIndex); return; }
-    const product = link.kind === 'product' ? productsById.get(link.productId) : undefined;
-    if (product) linkedCount.set(product.id, (linkedCount.get(product.id) ?? 0) + 1);
-    rowProducts.push(product);
-    rows.push({
-      id: input.makeRowId(lineIndex),
-      productId: product?.id,
-      sourceCode: line.code || undefined,
-      article: line.article,
-      storageUnit: line.storageUnit ?? '',
-      packagingUnit: line.packagingUnit ?? '',
-    });
+    if (link.kind === 'product' && productsById.has(link.productId)) {
+      linkedCount.set(link.productId, (linkedCount.get(link.productId) ?? 0) + 1);
+    }
   });
-
   const duplicateProductIds = Array.from(linkedCount.entries()).filter(([, count]) => count > 1).map(([id]) => id);
   if (unresolvedLineIndexes.length > 0 || duplicateProductIds.length > 0) {
-    return { ok: false, blocked: { unresolvedLineIndexes, duplicateProductIds } };
+    return { ok: false, blocked: { unresolvedLineIndexes, duplicateProductIds, rowCountMismatch: false } };
   }
 
-  // Une unité absente du PDF reste celle du produit : ni la trame ni le produit ne la perdent.
-  const preparedRows = rows.map((row, index) => {
-    const product = rowProducts[index];
-    if (!product) return row;
-    return {
-      ...row,
-      storageUnit: hasUnit(row.storageUnit) ? row.storageUnit : (product.storageUnit ?? ''),
-      packagingUnit: hasUnit(row.packagingUnit) ? row.packagingUnit : (product.packagingUnit ?? ''),
+  const linkedRows: OrderTemplateRow[] = [];
+  const updates: OrderTemplateSyncResult['updates'] = [];
+  const creations: ProductWithHistory[] = [];
+
+  filledLines.forEach(lineIndex => {
+    const line = input.lines[lineIndex];
+    const link = input.links[lineIndex] as LineLink;
+    const article = normalizeTemplateProductName(line.article);
+    const product = link.kind === 'product' ? productsById.get(link.productId) : undefined;
+    const base = {
+      id: input.makeRowId(lineIndex),
+      sourceCode: line.code || undefined,
+      origin: 'pdf' as const,
+      article,
     };
+
+    if (product) {
+      // Une unité absente du PDF reste celle du produit : ni la trame ni le produit ne la perdent.
+      const storageUnit = hasUnit(line.storageUnit) ? (line.storageUnit as string).trim() : (product.storageUnit ?? '');
+      const packagingUnit = hasUnit(line.packagingUnit) ? (line.packagingUnit as string).trim() : (product.packagingUnit ?? '');
+      if (!sameUnit(storageUnit, product.storageUnit) || !sameUnit(packagingUnit, product.packagingUnit)) {
+        updates.push({
+          id: product.id,
+          storageUnit: storageUnit || undefined,
+          packagingUnit,
+          packaging: parseTemplatePackagingQuantity(packagingUnit),
+        });
+      }
+      linkedRows.push({ ...base, productId: product.id, storageUnit, packagingUnit });
+      return;
+    }
+
+    // « Nouveau produit » : toujours un nouveau produit, jamais relié à un produit du même nom.
+    const storageUnit = (line.storageUnit ?? '').trim();
+    const packagingUnit = (line.packagingUnit ?? '').trim();
+    const id = input.makeProductId(lineIndex);
+    creations.push({
+      id,
+      supplierId: input.supplierId,
+      name: article,
+      searchName: article,
+      storageUnit: storageUnit || undefined,
+      packagingUnit,
+      packaging: parseTemplatePackagingQuantity(packagingUnit),
+      defaultMargin: 0,
+      salesHistory: {},
+    });
+    linkedRows.push({ ...base, productId: id, storageUnit, packagingUnit });
   });
 
-  const synced = synchronizeOrderTemplateProducts({
-    rows: preparedRows,
-    products: input.products,
-    supplierId: input.supplierId,
-    makeProductId: input.makeProductId,
-  });
+  const linked = new Set(linkedRows.map(row => row.productId));
+  const removals = supplierProducts.filter(product => !linked.has(product.id));
+  const synced: OrderTemplateSyncResult = {
+    linkedRows,
+    updates,
+    creations,
+    removals,
+    productIdsToOpen: creations.map(product => product.id),
+    duplicateCount: 0,
+  };
+  const result = keepRemovedProductsInTemplate(synced, input.keptProductIds, input.products, input.supplierId);
+  const keptNow = removals.filter(product => input.keptProductIds.includes(product.id));
 
-  // Mises à jour : seulement les produits dont une unité change vraiment.
-  const modifiedUpdates: ProductUpdate[] = synced.updates.filter(update => {
-    const existing = productsById.get(update.id);
-    if (!existing) return false;
-    return !sameUnit(update.storageUnit, existing.storageUnit) || !sameUnit(update.packagingUnit, existing.packagingUnit);
-  });
-
-  const withModified: OrderTemplateSyncResult = { ...synced, updates: modifiedUpdates };
-  const kept = new Set(input.keptProductIds);
-  const keptNow = synced.removals.filter(product => kept.has(product.id)).map(product => product.id);
-  const result = keepRemovedProductsInTemplate(withModified, input.keptProductIds, input.products, input.supplierId);
+  // Aucune ligne perdue : lignes du PDF + lignes gardées.
+  if (result.linkedRows.length !== filledLines.length + keptNow.length) {
+    return { ok: false, blocked: { unresolvedLineIndexes: [], duplicateProductIds: [], rowCountMismatch: true } };
+  }
 
   return {
     ok: true,
@@ -121,7 +154,7 @@ export const buildImportPlan = (input: ImportPlanInput): ImportPlanResult => {
       createdProductIds: result.creations.map(product => product.id),
       modifiedProductIds: result.updates.map(update => update.id),
       removedProductIds: result.removals.map(product => product.id),
-      keptProductIds: keptNow,
+      keptProductIds: keptNow.map(product => product.id),
     },
   };
 };

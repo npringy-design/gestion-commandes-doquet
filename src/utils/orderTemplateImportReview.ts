@@ -12,6 +12,7 @@ import {
   type TemplateImportDiff,
 } from './orderTemplateImportDiff';
 import type { ImportedTemplateLine, LineMatch, MatchMode } from './orderTemplateProductMatching';
+import { normalizeTemplateProductKey } from './orderTemplateCatalog';
 
 export interface ImportReviewInput {
   lines: ImportedTemplateLine[];
@@ -23,6 +24,8 @@ export interface ImportReviewInput {
   mode: MatchMode;
   // Produits du fournisseur retenu.
   supplierProducts: DiffProduct[];
+  // Produits dont la ligne de trame enregistrée vient d'un PDF : seuls ceux-là sont « retirés » par défaut.
+  pdfProductIds: string[];
 }
 
 export interface ImportReviewView {
@@ -30,29 +33,81 @@ export interface ImportReviewView {
   diff: TemplateImportDiff;
   // Lignes à afficher en « questions » : à confirmer (répondues ou non) et lignes reliées à un même produit.
   questionLineIndexes: number[];
+  // Lignes dont l'article figure déjà plus haut dans le PDF : une réponse explicite est demandée.
+  duplicateArticleLineIndexes: number[];
   duplicateProductIds: string[];
+  removalWarning: RemovalWarning | null;
   // Réponses qui manquent avant de pouvoir enregistrer (questions ouvertes + produits en double).
   missingAnswers: number;
   keptProductIds: string[];
 }
 
+// Seuil d'avertissement : au moins 5 produits retirés ET au moins 25 % des produits du fournisseur : le PDF est peut-être incomplet.
+export const REMOVAL_WARNING_MIN_COUNT = 5;
+export const REMOVAL_WARNING_MIN_SHARE = 0.25;
+
+export interface RemovalWarning {
+  removedCount: number;
+  totalCount: number;
+  message: string;
+}
+
+export const getRemovalWarning = (removedCount: number, totalCount: number): RemovalWarning | null => {
+  if (totalCount <= 0 || removedCount < REMOVAL_WARNING_MIN_COUNT) return null;
+  if (removedCount / totalCount < REMOVAL_WARNING_MIN_SHARE) return null;
+  return {
+    removedCount,
+    totalCount,
+    message: `${removedCount} produit${removedCount > 1 ? 's' : ''} sur ${totalCount} seraient retirés : le PDF est-il complet ?`,
+  };
+};
+
 export const computeImportReview = (input: ImportReviewInput): ImportReviewView => {
-  const { links, unresolvedLineIndexes } = resolveLineLinks(input.matches, input.decisions);
+  const resolved = resolveLineLinks(input.matches, input.decisions);
+  const links = [...resolved.links];
+  const filled = (index: number): boolean => (input.lines[index]?.article ?? '').trim() !== '';
+
+  // Premier import d'un fournisseur qui a déjà des produits : une ligne sans proposition n'est jamais
+  // créée sans question.
+  if (input.mode === 'first' && input.supplierProducts.length > 0) {
+    input.matches.forEach((match, index) => {
+      if (match.level === 'none' && input.decisions[match.lineIndex] === undefined) links[index] = undefined;
+    });
+  }
+
+  // Un même article deux fois dans le PDF : jamais relié ni créé tout seul, la réponse est demandée.
+  const seenArticles = new Set<string>();
+  const duplicateArticleLineIndexes: number[] = [];
+  input.lines.forEach((line, index) => {
+    if (!filled(index)) return;
+    const key = normalizeTemplateProductKey('', line.article);
+    if (seenArticles.has(key)) {
+      duplicateArticleLineIndexes.push(index);
+      links[index] = input.decisions[index];
+    } else {
+      seenArticles.add(key);
+    }
+  });
+
+  const unresolvedLineIndexes = input.lines.flatMap((_, index) => (filled(index) && links[index] === undefined ? [index] : []));
+  const pdfProducts = new Set(input.pdfProductIds);
   const diff = diffTemplateImport({
     lines: input.lines,
     links,
     products: input.supplierProducts,
     keepDecisions: input.keepDecisions,
-    // Premier import : un produit existant sans correspondance n'est jamais retiré d'office.
-    keepByDefault: input.mode === 'first',
+    // Retiré par défaut seulement si la ligne venait d'un PDF ; sinon « Garder », à chaque import.
+    keepByDefaultFor: productId => !pdfProducts.has(productId),
   });
   const duplicates = new Set(diff.duplicateProductIds);
   const duplicateLineIndexes = input.lines.flatMap((line, lineIndex) => {
     const link = links[lineIndex];
-    return line.article.trim() !== '' && link?.kind === 'product' && duplicates.has(link.productId) ? [lineIndex] : [];
+    return filled(lineIndex) && link?.kind === 'product' && duplicates.has(link.productId) ? [lineIndex] : [];
   });
   const questionSet = new Set<number>([
     ...input.matches.filter(match => match.level === 'toConfirm').map(match => match.lineIndex),
+    ...unresolvedLineIndexes,
+    ...duplicateArticleLineIndexes,
     ...duplicateLineIndexes,
   ]);
   const questionLineIndexes = Array.from(questionSet).sort((left, right) => {
@@ -60,11 +115,14 @@ export const computeImportReview = (input: ImportReviewInput): ImportReviewView 
     const rightOpen = unresolvedLineIndexes.includes(right) ? 0 : 1;
     return leftOpen - rightOpen || left - right;
   });
+  const removedCount = diff.removed.filter(item => !item.kept).length;
   return {
     links,
-    diff,
+    diff: { ...diff, unresolvedLineIndexes },
     questionLineIndexes,
+    duplicateArticleLineIndexes,
     duplicateProductIds: diff.duplicateProductIds,
+    removalWarning: getRemovalWarning(removedCount, input.supplierProducts.length),
     missingAnswers: unresolvedLineIndexes.length + diff.duplicateProductIds.length,
     keptProductIds: diff.removed.filter(item => item.kept).map(item => item.productId),
   };
@@ -76,7 +134,7 @@ const FIRST_IMPORT_RANK: Record<LineMatch['level'], number> = { toConfirm: 1, pr
 // proposition, puis les probables, puis les nouveaux. Les « sûrs » ne sont qu'un nombre.
 export const orderFirstImportRows = (matches: LineMatch[]): { rows: LineMatch[]; sureCount: number } => {
   const rank = (match: LineMatch): number => (
-    match.level === 'toConfirm' && match.preselectedProductId === undefined ? 0 : FIRST_IMPORT_RANK[match.level]
+    (match.level === 'toConfirm' && match.preselectedProductId === undefined) || match.level === 'none' ? 0 : FIRST_IMPORT_RANK[match.level]
   );
   const shown = matches.filter(match => match.level !== 'sure');
   const rows = shown

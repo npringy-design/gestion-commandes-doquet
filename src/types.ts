@@ -160,6 +160,9 @@ export interface OrderTemplateRow {
   id: string;
   productId?: string;
   sourceCode?: string;
+  // D'où vient la ligne : lue dans un PDF, ou saisie / gardée à la main. Absent : « à la main », sauf si la
+  // ligne a un code source (lignes enregistrées avant l'ajout de ce champ).
+  origin?: 'pdf' | 'manual';
   article: string;
   storageUnit: string;
   packagingUnit: string;

@@ -8,12 +8,13 @@
 // tout ce qui précède vit en mémoire, « Annuler » ou quitter la page ne laisse aucune trace.
 // =============================================================
 
-import { useCallback, useState, type Dispatch, type SetStateAction } from 'react';
+import { useCallback, useMemo, useState, type Dispatch, type SetStateAction } from 'react';
 import { useToast } from '../components/Toast';
 import type { SupplierId } from '../constants';
 import type { OrderLineField, OrderLineState, OrderTemplateRow, OrderTemplatesBySupplier } from '../types';
 import type { ProductWithHistory } from '../data';
 import { buildStoredMapping, saveStoredColumnMapping, type ColumnRole } from '../utils/orderTemplateColumnRoles';
+import { normalizeUnitName } from '../utils/ratioImportNames';
 import { extractTemplateRows } from '../utils/orderTemplateRowExtraction';
 import { mergeTemplateProductChanges } from '../utils/orderTemplateCatalog';
 import { resolveImportTarget } from '../utils/orderTemplateImportTarget';
@@ -23,6 +24,7 @@ import {
   type ImportedTemplateLine,
   type MatchMode,
 } from '../utils/orderTemplateProductMatching';
+import { getPdfProductIds, hasPdfRows } from '../utils/orderTemplateRowOrigin';
 import { acceptPreselectedProposals, type LineLink } from '../utils/orderTemplateImportDiff';
 import { computeImportReview } from '../utils/orderTemplateImportReview';
 import { buildImportPlan } from '../utils/orderTemplateImportPlan';
@@ -97,7 +99,9 @@ export const useOrderTemplateImportFlow = ({
   // Ouvre l'écran de vérification pour le fournisseur retenu : rapprochement des lignes avec ses produits.
   const startReview = useCallback((imported: ImportedPdf, supplierId: string, recognized: boolean) => {
     const saved = orderTemplatesBySupplier[supplierId];
-    const mode: MatchMode = Array.isArray(saved) && saved.length > 0 ? 'reimport' : 'first';
+    // Premier import : aucune ligne de la trame enregistrée ne vient d'un PDF (une trame saisie à la main, ou
+    // corrigée à la main, reste un premier import).
+    const mode: MatchMode = hasPdfRows(saved) ? 'reimport' : 'first';
     const knowledge = buildSupplierKnowledge(supplierId, products, saved);
     const matches = matchImportLines(imported.lines, knowledge, { mode }).matches;
     setTargetPrompt(null);
@@ -106,6 +110,7 @@ export const useOrderTemplateImportFlow = ({
       supplierId,
       recognized,
       mode,
+      pdfProductIds: getPdfProductIds(saved),
       matches,
       decisions: {},
       keepDecisions: {},
@@ -113,9 +118,18 @@ export const useOrderTemplateImportFlow = ({
     });
   }, [orderTemplatesBySupplier, products]);
 
+  // Unités déjà utilisées sur le site (produits et trames) : une unité connue n'est jamais « inattendue ».
+  const knownUnits = useMemo(() => {
+    const units = new Set<string>();
+    const add = (value: string | undefined) => { const unit = normalizeUnitName(value); if (unit) units.add(unit); };
+    products.forEach(product => { add(product.storageUnit); add(product.packagingUnit); });
+    Object.values(orderTemplatesBySupplier).forEach(rows => rows.forEach(row => { add(row.storageUnit); add(row.packagingUnit); }));
+    return units;
+  }, [orderTemplatesBySupplier, products]);
+
   // Colonnes arrêtées : on reconnaît le fournisseur et on arrive directement sur l'écran de vérification.
   const routeImport = useCallback((pending: PendingImport, roles: ColumnRole[], unmatchedPages: number[] = []) => {
-    const extracted = extractTemplateRows(pending.layouts, roles, pending.headerTexts);
+    const extracted = extractTemplateRows(pending.layouts, roles, pending.headerTexts, knownUnits);
     const lines: ImportedTemplateLine[] = extracted.rows.map(row => ({
       article: row.article,
       code: row.code || undefined,
@@ -141,7 +155,7 @@ export const useOrderTemplateImportFlow = ({
     }
     setReview(null);
     setTargetPrompt({ ...imported, ranking: decision.kind === 'ask' ? decision.ranking : [] });
-  }, [recognitionInput, showToast, startReview]);
+  }, [knownUnits, recognitionInput, showToast, startReview]);
 
   const {
     fileInputRef,
@@ -252,6 +266,7 @@ export const useOrderTemplateImportFlow = ({
       keepDecisions: review.keepDecisions,
       mode: review.mode,
       supplierProducts,
+      pdfProductIds: review.pdfProductIds,
     });
     if (view.missingAnswers > 0) return;
     const stamp = Date.now();
@@ -264,7 +279,13 @@ export const useOrderTemplateImportFlow = ({
       makeProductId: index => `custom-${stamp}-${++productCounter}-${index}`,
       makeRowId: () => makeTemplateRowId(),
     });
-    if (!built.ok) return;
+    if ('blocked' in built) {
+      const reason = built.blocked.rowCountMismatch
+        ? 'Le nombre de lignes de la trame ne correspond pas aux lignes du PDF plus les lignes gardées : rien n’a été enregistré.'
+        : 'Des réponses manquent encore : rien n’a été enregistré.';
+      setReview(current => (current ? { ...current, error: reason } : current));
+      return;
+    }
     const { plan } = built;
     const { result } = plan;
     const journal = buildImportJournal({
@@ -312,14 +333,14 @@ export const useOrderTemplateImportFlow = ({
       return;
     }
 
-    const message = `✓ Trame enregistrée : ${result.creations.length} nouveau(x), ${result.updates.length} modifié(s), ${result.removals.length} retiré(s)`;
+    const details = `${result.creations.length} nouveau(x), ${result.updates.length} modifié(s), ${result.removals.length} retiré(s).`;
     setReview(null);
     setPendingImport(null);
     disposeRasterSession();
     setStep('done');
     enterSavedSupplier(supplierId as SupplierId, result.linkedRows);
-    onSaved(message);
-    showToast(message, 'success');
+    onSaved(details);
+    showToast(`✓ Trame enregistrée : ${details}`, 'success');
   };
 
   return {
