@@ -642,8 +642,22 @@ try {
     assert.equal(allKept.removalWarning, null);
     assert.equal(getRemovalSummary(viewOf(setKeepDecisions({ s: true, p: true }, ['s', 'p'], false)).diff.removed), '2 retiré(s), 0 gardé(s)');
     const screen = readFileSync(join(process.cwd(), 'src', 'components', 'orderTemplate', 'TemplateImportReview.tsx'), 'utf8');
-    ['Produits absents du PDF (', 'Tout garder', 'Tout retirer', 'aria-pressed={item.kept}', 'aria-pressed={!item.kept}']
-      .forEach((text) => assert.ok(screen.includes(text), text));
+    const shared = readFileSync(join(process.cwd(), 'src', 'components', 'orderTemplate', 'TemplateAbsentProducts.tsx'), 'utf8');
+    ['Tout garder', 'Tout retirer', 'aria-pressed={item.kept}', 'aria-pressed={!item.kept}']
+      .forEach((text) => assert.ok(shared.includes(text), text));
+    assert.equal(screen.match(/<TemplateAbsentProducts /g).length, 2, 'Même composant au premier import et au réimport');
+    assert.doesNotMatch(screen, /Retiré — garder|Gardé — retirer/);
+    assert.ok(screen.includes('Un produit venu d’un ancien PDF est retiré par défaut ; un produit saisi à la main est gardé par défaut. Choisis pour chacun.'));
+
+    // Premier import : produits saisis à la main, gardés par défaut, puis « Tout retirer » et retour.
+    const first = (keepDecisions) => computeImportReview({
+      lines: [lineOf('Farine', 'F1')], matches: [{ lineIndex: 0, level: 'sure', preselectedProductId: 'f', candidates: [], reasons: [] }],
+      decisions: {}, keepDecisions, mode: 'first', supplierProducts: products, pdfProductIds: [],
+    });
+    assert.equal(getRemovalSummary(first({}).diff.removed), '0 retiré(s), 2 gardé(s)');
+    const removedAll = setKeepDecisions({}, ['s', 'p'], false);
+    assert.equal(getRemovalSummary(first(removedAll).diff.removed), '2 retiré(s), 0 gardé(s)');
+    assert.equal(getRemovalSummary(first(setKeepDecisions(removedAll, ['p'], true)).diff.removed), '1 retiré(s), 1 gardé(s)');
   }
 
   console.log('Vérification avant enregistrement : plan unique, produits reliés intacts, journal écrit avant toute modification : OK');

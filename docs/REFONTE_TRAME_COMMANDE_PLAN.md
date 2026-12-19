@@ -523,6 +523,8 @@ tous les mots sont retrouvés ; « PET L » lu comme un litre ; « Bière 1664 b
   bouton « Ignorer tous les doublons identiques » (même code et même article que la première occurrence).
 - **Produits absents du PDF (réimport)** : boutons « Retirer » / « Garder » (actif plein), « Tout garder », « Tout retirer » ;
   récapitulatif « N retiré(s), M gardé(s) ». Règles, seuil et contrôle du nombre de lignes inchangés.
+- **Premier import** : « Produits existants non reliés » utilise le même composant (`TemplateAbsentProducts`), liste
+  ouverte ; la phrase du réimport précise les deux cas par défaut (ancien PDF : retiré ; saisi à la main : gardé).
 
 ## 17. Lot 4 : retour, ancien code supprimé (réalisé)
 

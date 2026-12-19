@@ -3,6 +3,7 @@ import type { ProductWithHistory } from '../../data';
 import { computeImportReview, getRemovalKey, getRemovalSummary, orderFirstImportRows } from '../../utils/orderTemplateImportReview';
 import type { LineLink } from '../../utils/orderTemplateImportDiff';
 import TemplateLinkPicker from './TemplateLinkPicker';
+import TemplateAbsentProducts from './TemplateAbsentProducts';
 import type { ImportReview } from './orderTemplateTypes';
 import { cardClass, primaryButtonClass, secondaryButtonClass } from './orderTemplateStyles';
 
@@ -25,11 +26,6 @@ interface TemplateImportReviewProps {
 
 const CHANGE_LABELS: Record<string, string> = { storageUnit: 'unité de stockage', packagingUnit: 'conditionnement' };
 const unitText = (value: string | undefined): string => ((value ?? '').trim() === '' ? '(vide)' : (value as string).trim());
-
-// « Retirer » / « Garder » : le bouton actif est plein, l'autre vide.
-const choiceClass = (active: boolean, filled: string, outline: string): string => (
-  `rounded-lg border-2 px-3 py-1 text-xs font-black uppercase ${active ? `${filled} text-white` : `bg-white ${outline}`}`
-);
 
 // Écrans 2 et 2 bis : on vérifie avant d'enregistrer. Rien n'est écrit tant que « Enregistrer la trame » n'est pas cliqué.
 const TemplateImportReview: React.FC<TemplateImportReviewProps> = ({
@@ -202,20 +198,11 @@ const TemplateImportReview: React.FC<TemplateImportReviewProps> = ({
           )}
           {renderModified()}
           {diff.removed.length > 0 && (
-            <details className="mt-4" open={removedItems.length > 0 || undefined}>
+            <details className="mt-4" open>
               <summary className="cursor-pointer font-black">
                 Produits existants non reliés à une ligne du PDF ({diff.removed.length})
               </summary>
-              <ul className="mt-1 text-sm">
-                {diff.removed.map(item => (
-                  <li key={`u-${item.productId}`} className="flex flex-wrap items-center gap-2 py-1">
-                    <span className="break-words">{productName(item.productId)}</span>
-                    <button type="button" onClick={() => onSetKeep([item.productId], !item.kept)} className={secondaryButtonClass}>
-                      {item.kept ? 'Gardé — retirer' : 'Retiré — garder'}
-                    </button>
-                  </li>
-                ))}
-              </ul>
+              <TemplateAbsentProducts items={diff.removed} productName={productName} onSetKeep={onSetKeep} />
             </details>
           )}
         </div>
@@ -247,36 +234,8 @@ const TemplateImportReview: React.FC<TemplateImportReviewProps> = ({
           {diff.removed.length > 0 && (
             <div className="mt-4">
               <h3 className="font-black">Produits absents du PDF ({diff.removed.length})</h3>
-              <p className="text-xs text-[#6A432D]">Par défaut, ils seront retirés de la trame. Clique sur « Garder » pour conserver un produit.</p>
-              <div className="mt-2 flex flex-wrap gap-2">
-                <button type="button" onClick={() => onSetKeep(diff.removed.map(item => item.productId), true)} className={secondaryButtonClass}>Tout garder</button>
-                <button type="button" onClick={() => onSetKeep(diff.removed.map(item => item.productId), false)} className={secondaryButtonClass}>Tout retirer</button>
-              </div>
-              <ul className="mt-1 text-sm">
-                {diff.removed.map(item => (
-                  <li key={`r-${item.productId}`} className="flex flex-wrap items-center gap-2 py-1">
-                    <span className="break-words">{productName(item.productId)}</span>
-                    <span className="flex gap-1">
-                      <button
-                        type="button"
-                        onClick={() => onSetKeep([item.productId], false)}
-                        aria-pressed={!item.kept}
-                        className={choiceClass(!item.kept, 'border-[#B5412D] bg-[#B5412D]', 'border-[#B5412D] text-[#B5412D]')}
-                      >
-                        Retirer
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onSetKeep([item.productId], true)}
-                        aria-pressed={item.kept}
-                        className={choiceClass(item.kept, 'border-green-700 bg-green-700', 'border-green-700 text-green-800')}
-                      >
-                        Garder
-                      </button>
-                    </span>
-                  </li>
-                ))}
-              </ul>
+              <p className="text-xs text-[#6A432D]">Un produit venu d’un ancien PDF est retiré par défaut ; un produit saisi à la main est gardé par défaut. Choisis pour chacun.</p>
+              <TemplateAbsentProducts items={diff.removed} productName={productName} onSetKeep={onSetKeep} />
             </div>
           )}
           <p className="mt-4 text-sm text-[#6A432D]">{diff.unchangedCount} produit(s) inchangé(s).</p>
