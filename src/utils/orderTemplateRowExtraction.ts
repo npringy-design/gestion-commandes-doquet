@@ -2,7 +2,7 @@
 // l'utilisateur. Les valeurs sont recopiées telles quelles (espaces compactés) :
 // aucune correction d'unité. Tout doute produit un signalement « à contrôler ».
 
-import type { TableLayout } from './pdfTableLayout';
+import { isCodeCell, type TableLayout } from './pdfTableLayout';
 import { normalizeUnitName } from './ratioImportNames';
 import {
   mapColumnsToReference,
@@ -32,7 +32,7 @@ export interface ExtractedTemplate {
   noArticleRows: NoArticleRow[];
   // Toutes les lignes de produits lues : avec article (`rows`) et sans article.
   readRowCount: number;
-  // Pages sans colonne article, ou à qui il manque une colonne d'unité ou de code de la page de référence.
+  // Pages sans aucune ligne retenue, sans colonne article, ou à qui il manque une colonne d'unité ou de code.
   unmatchedPages: number[];
 }
 
@@ -76,6 +76,14 @@ export const extractTemplateRows = (
   const headerStorage = referenceHeader('storageUnit');
   const headerPackaging = referenceHeader('packagingUnit');
 
+  // Lignes d'en-tête de la page de référence, pour les reconnaître quand une page de suite les répète.
+  const rowKey = (row: string[]): string => row.map(value => normalizeHeaderText(value ?? '')).filter(Boolean).join('|');
+  const referenceStart = resolveBodyStart(reference);
+  const headerKeys = new Set(reference.rows.slice(0, referenceStart).map(rowKey).filter(Boolean));
+  const referenceCodeColumn = roleColumn('code');
+  const hasCodes = referenceCodeColumn >= 0
+    && reference.rows.slice(referenceStart).some(row => isCodeCell(row[referenceCodeColumn] ?? ''));
+
   const rows: ImportedTemplateRow[] = [];
   const noArticleRows: NoArticleRow[] = [];
   const unmatchedPages: number[] = [];
@@ -102,7 +110,12 @@ export const extractTemplateRows = (
 
     const cell = (row: string[], column: number): string => (column >= 0 ? compactText(row[column] ?? '') : '');
 
-    const bodyStart = resolveBodyStart(layout);
+    const isHeaderRow = (row: string[]): boolean => headerKeys.has(rowKey(row))
+      || (headerArticle !== '' && normalizeHeaderText(cell(row, articleColumn)) === headerArticle);
+    // Une page de suite a son propre en-tête, ou pas d'en-tête : dans ce cas on lit tout depuis le haut.
+    const hasOwnHeader = layoutIndex === 0 || layout.rows.some(isHeaderRow);
+    const bodyStart = hasOwnHeader ? resolveBodyStart(layout) : 0;
+    const keptBefore = rows.length;
     layout.rows.slice(bodyStart).forEach((row, offset) => {
       const rowIndex = bodyStart + offset;
       const article = cell(row, articleColumn);
@@ -122,8 +135,12 @@ export const extractTemplateRows = (
         return;
       }
 
+      // Sans en-tête propre, rien ne dit que la ligne fait partie du tableau : il lui faut un code, comme aux
+      // autres lignes du PDF. Si le PDF n'a aucun code, il faut que la page porte son propre quadrillage.
+      const belongsToTable = hasOwnHeader || (hasCodes ? isCodeCell(code) : layout.source === 'grille');
+
       readRowCount += 1;
-      if (!article) {
+      if (!article || !belongsToTable) {
         noArticleRows.push({ page: pageNumber, text: rawCells.join(' | ') });
         return;
       }
@@ -143,6 +160,7 @@ export const extractTemplateRows = (
 
       rows.push({ code, article, storageUnit, packagingUnit, reasons });
     });
+    if (rows.length === keptBefore && !unmatchedPages.includes(pageNumber)) unmatchedPages.push(pageNumber);
   });
 
   return {

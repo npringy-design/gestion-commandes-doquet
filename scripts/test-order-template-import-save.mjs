@@ -452,6 +452,56 @@ try {
     assert.equal(getRemovalKey([{ productId: 'b', kept: false }, { productId: 'c', kept: true }, { productId: 'a', kept: false }]), 'a|b');
   }
 
+  // 14. Page de texte libre après le tableau, et page de suite sans en-tête avec des codes.
+  {
+    const { buildTable } = modules.pdfTableLayout;
+    const { extractTemplateRows } = modules.orderTemplateRowExtraction;
+    const edges = [0, 100, 300, 400, 500];
+    const lineWords = (cells, y) => cells.flatMap((text, column) => (text
+      ? [{ text, x: edges[column] + 5, yTop: y + 4, width: 60, height: 10 }]
+      : []));
+    const body = Array.from({ length: 9 }, (_, index) => ['10000' + index, 'Article ' + index, 'Kg', 'carton']);
+    const table = [['Code', 'Désignation', 'Unité', 'Colisage'], ...body];
+    const grid = { columnEdges: edges, rowEdges: Array.from({ length: table.length + 1 }, (_, index) => index * 20) };
+    const page1 = { ...buildTable(table.flatMap((cells, index) => lineWords(cells, index * 20)), grid), pageNumber: 1 };
+    const roles = ['code', 'article', 'storageUnit', 'packagingUnit'];
+    const read = (next) => extractTemplateRows([page1, { ...next, pageNumber: 2 }], roles, table[0]);
+    const freeText = [
+      ['Conditions', 'générales de vente', '', ''],
+      ['Les', 'marchandises voyagent aux risques', 'du', 'client'],
+      ['Toute', 'réclamation sous 48 heures', '', ''],
+      ['Aucun', 'article repris sans accord', 'de', 'unité'],
+    ];
+    const terms = buildTable(freeText.flatMap((cells, index) => lineWords(cells, index * 20)), null, edges);
+    const withTerms = read(terms);
+    assert.equal(withTerms.rows.length, 9, '9 lignes lues : aucun nouveau produit tiré du texte libre');
+    assert.equal(withTerms.noArticleRows.length, 4);
+    assert.ok(withTerms.noArticleRows.every((row) => row.page === 2));
+    assert.deepEqual(withTerms.unmatchedPages, [2]);
+    const lines = withTerms.rows.map((row) => ({ article: row.article, code: row.code }));
+    const save = (skippedChecked) => buildImportPlan({
+      supplierId: 'frais', lines, links: lines.map(() => ({ kind: 'new' })), products: [], keptProductIds: [], makeProductId, makeRowId,
+      readRowCount: withTerms.readRowCount, noArticleRowCount: withTerms.noArticleRows.length,
+      unmatchedPageCount: withTerms.unmatchedPages.length, skippedChecked,
+    });
+    assert.equal(save(false).blocked.unconfirmedSkipped, true);
+    assert.equal(save(true).plan.createdProductIds.length, 9);
+
+    const nextCells = [['100010', 'Poivre', 'Kg', 'boîte'], ['100011', 'Sel', 'Kg', 'sac']];
+    const continuation = read(buildTable(nextCells.flatMap((cells, index) => lineWords(cells, index * 20)), null, edges));
+    assert.equal(continuation.rows.length, 11, 'Page de suite sans en-tête, avec codes : lue normalement');
+    assert.deepEqual([continuation.noArticleRows, continuation.unmatchedPages], [[], []]);
+
+    // PDF sans aucun code : la page de suite n'est lue que si elle porte son propre quadrillage.
+    const bare = { ...page1, rows: page1.rows.map((row) => ['', ...row.slice(1)]) };
+    const bareRoles = ['ignore', 'article', 'storageUnit', 'packagingUnit'];
+    const readBare = (next) => extractTemplateRows([bare, { ...next, pageNumber: 2 }], bareRoles, table[0]);
+    assert.equal(readBare(terms).rows.length, 9);
+    const nextGrid = { columnEdges: edges, rowEdges: [0, 20, 40] };
+    const bareCells = nextCells.map((cells) => ['', ...cells.slice(1)]);
+    assert.equal(readBare(buildTable(bareCells.flatMap((cells, index) => lineWords(cells, index * 20)), nextGrid)).rows.length, 11);
+  }
+
   console.log('Vérification avant enregistrement : plan unique, produits reliés intacts, journal écrit avant toute modification : OK');
 } finally {
   rmSync(tempDir, { recursive: true, force: true });

@@ -509,3 +509,8 @@ tous les mots sont retrouvés ; « PET L » lu comme un litre ; « Bière 1664 b
   les colonnes à rôle sont lues.
 - **Retraits à valider** : dès 1 produit retiré, « N produit(s) seront retirés » avec la liste et « Je valide ces retraits » ;
   la validation tombe si la liste change.
+- **Page de suite sans en-tête** (essai TEST : conditions générales en page 2 lues comme 4 produits, la page étant découpée
+  avec les colonnes de la page 1) : sur une page sans en-tête propre, une ligne n'est un article que si sa cellule Code a la
+  forme d'un code. Si le PDF n'a aucun code, la page doit porter son propre quadrillage. Les autres lignes vont dans « Lignes
+  sans article ». Une page sans aucune ligne retenue est signalée par son numéro. Limite : sans code ni quadrillage, les
+  lignes d'une page de suite sont à saisir à la main.

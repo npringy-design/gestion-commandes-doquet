@@ -131,7 +131,7 @@ const TemplateImportReview: React.FC<TemplateImportReviewProps> = ({
     <section className={cardClass}>
       <h2 className="text-xl font-black">Vérifier avant d’enregistrer</h2>
       <p className="mt-2 text-sm font-black">
-        {review.recognized ? 'Fournisseur reconnu' : 'Fournisseur choisi'} : « {supplierNameOf(review.supplierId)} » ({review.readRowCount} ligne(s) lue(s))
+        {review.recognized ? 'Fournisseur reconnu' : 'Fournisseur choisi'} : « {supplierNameOf(review.supplierId)} » ({review.lines.length} ligne(s) lue(s))
       </p>
       <div className="mt-2">
         <button type="button" onClick={onNotThisSupplier} className={secondaryButtonClass}>
@@ -142,7 +142,7 @@ const TemplateImportReview: React.FC<TemplateImportReviewProps> = ({
         <div className="mt-3 rounded-lg border border-amber-400 bg-amber-50 p-3 text-sm text-amber-900">
           {review.unmatchedPages.length > 0 && (
             <p className="font-black">
-              {review.unmatchedPages.map(page => `Page ${page}`).join(', ')} : colonnes non reconnues, des lignes peuvent manquer.
+              {review.unmatchedPages.map(page => `Page ${page}`).join(', ')} : aucune ligne retenue ou colonnes non reconnues, des lignes peuvent manquer.
             </p>
           )}
           {review.noArticleRows.length > 0 && (
