@@ -26,7 +26,7 @@ import {
 } from '../utils/orderTemplateProductMatching';
 import { getPdfProductIds, hasPdfRows } from '../utils/orderTemplateRowOrigin';
 import { acceptPreselectedProposals, type LineLink } from '../utils/orderTemplateImportDiff';
-import { computeImportReview } from '../utils/orderTemplateImportReview';
+import { computeImportReview, getRemovalKey } from '../utils/orderTemplateImportReview';
 import { buildImportPlan } from '../utils/orderTemplateImportPlan';
 import {
   buildImportJournal,
@@ -114,6 +114,8 @@ export const useOrderTemplateImportFlow = ({
       matches,
       decisions: {},
       keepDecisions: {},
+      skippedChecked: false,
+      confirmedRemovalKey: '',
       saving: false,
     });
   }, [orderTemplatesBySupplier, products]);
@@ -136,6 +138,8 @@ export const useOrderTemplateImportFlow = ({
       storageUnit: row.storageUnit,
       packagingUnit: row.packagingUnit,
     }));
+    const skippedPages = Array.from(new Set([...unmatchedPages, ...extracted.unmatchedPages, ...pending.unreadPages]))
+      .sort((left, right) => left - right);
     if (lines.length === 0) {
       showToast('Aucune ligne produit trouvée avec ces colonnes. Vérifie leur rôle ou saisis la trame manuellement.', 'warning');
       return;
@@ -143,8 +147,10 @@ export const useOrderTemplateImportFlow = ({
     const imported: ImportedPdf = {
       pending,
       roles,
-      unmatchedPages,
+      unmatchedPages: skippedPages,
       lines,
+      noArticleRows: extracted.noArticleRows,
+      readRowCount: extracted.readRowCount,
       reasons: extracted.rows.map(row => row.reasons),
       rejected: [],
     };
@@ -254,6 +260,14 @@ export const useOrderTemplateImportFlow = ({
     setReview(current => (current ? { ...current, keepDecisions: { ...current.keepDecisions, [productId]: kept } } : current));
   };
 
+  const setSkippedChecked = (checked: boolean) => {
+    setReview(current => (current ? { ...current, skippedChecked: checked, error: undefined } : current));
+  };
+
+  const confirmRemovals = (key: string) => {
+    setReview(current => (current ? { ...current, confirmedRemovalKey: key, error: undefined } : current));
+  };
+
   // Enregistrement unique : plan construit en mémoire, journal écrit d'abord, puis les modifications.
   const saveReview = async () => {
     if (!review || review.saving || !canImport) return;
@@ -269,6 +283,8 @@ export const useOrderTemplateImportFlow = ({
       pdfProductIds: review.pdfProductIds,
     });
     if (view.missingAnswers > 0) return;
+    const removalKey = getRemovalKey(view.diff.removed);
+    if (removalKey !== '' && removalKey !== review.confirmedRemovalKey) return;
     const stamp = Date.now();
     const built = buildImportPlan({
       supplierId,
@@ -278,11 +294,18 @@ export const useOrderTemplateImportFlow = ({
       keptProductIds: view.keptProductIds,
       makeProductId: index => `custom-${stamp}-${++productCounter}-${index}`,
       makeRowId: () => makeTemplateRowId(),
+      readRowCount: review.readRowCount,
+      noArticleRowCount: review.noArticleRows.length,
+      unmatchedPageCount: review.unmatchedPages.length,
+      skippedChecked: review.skippedChecked,
     });
     if ('blocked' in built) {
-      const reason = built.blocked.rowCountMismatch
-        ? 'Le nombre de lignes de la trame ne correspond pas aux lignes du PDF plus les lignes gardées : rien n’a été enregistré.'
-        : 'Des réponses manquent encore : rien n’a été enregistré.';
+      let reason = 'Des réponses manquent encore : rien n’a été enregistré.';
+      if (built.blocked.unconfirmedSkipped) {
+        reason = 'Des lignes ou des pages écartées n’ont pas été vérifiées : rien n’a été enregistré.';
+      } else if (built.blocked.rowCountMismatch) {
+        reason = 'Le nombre de lignes de la trame ne correspond pas aux lignes lues : rien n’a été enregistré.';
+      }
       setReview(current => (current ? { ...current, error: reason } : current));
       return;
     }
@@ -366,6 +389,8 @@ export const useOrderTemplateImportFlow = ({
     chooseLink,
     acceptProposals,
     setKeep,
+    setSkippedChecked,
+    confirmRemovals,
     saveReview,
   };
 };

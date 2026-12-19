@@ -364,7 +364,8 @@ export const createRasterScanSession = ({
           release(page);
           const layout = await readPageByWords(pageNumber, reference);
           wordPages.push(pageNumber);
-          if (layout) layouts.push(layout);
+          if (layout) layouts.push({ ...layout, pageNumber });
+          else unmatchedPages.push(pageNumber);
           continue;
         }
 
@@ -384,7 +385,7 @@ export const createRasterScanSession = ({
           const referenceColumn = mapping[index] >= 0 ? reference.columns[mapping[index]] : null;
           return referenceColumn ? { xStart: referenceColumn.xStart, xEnd: referenceColumn.xEnd } : own;
         });
-        layouts.push(buildLayout(structure, null, results, positions));
+        layouts.push({ ...buildLayout(structure, null, results, positions), pageNumber });
         release(page);
       }
       return { layouts, wordPages, unmatchedPages };

@@ -9,14 +9,11 @@ export type TemplateRowOrigin = 'pdf' | 'manual';
 
 interface OriginRow {
   productId?: string;
-  sourceCode?: string;
   origin?: TemplateRowOrigin;
 }
 
-// Les lignes enregistrées avant ce champ : un code source prouve un PDF, sinon elles comptent « à la main ».
-export const getRowOrigin = (row: OriginRow): TemplateRowOrigin => (
-  row.origin ?? (typeof row.sourceCode === 'string' && row.sourceCode.trim() !== '' ? 'pdf' : 'manual')
-);
+// Les lignes enregistrées avant ce champ comptent « à la main », qu'elles aient un code source ou non.
+export const getRowOrigin = (row: OriginRow): TemplateRowOrigin => row.origin ?? 'manual';
 
 export const hasPdfRows = (rows: OriginRow[] | undefined): boolean => (
   Array.isArray(rows) && rows.some(row => getRowOrigin(row) === 'pdf')

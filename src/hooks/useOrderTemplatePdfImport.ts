@@ -21,6 +21,7 @@ import type { TableLayout } from '../utils/pdfTableLayout';
 import {
   NATIVE_TEXT_MIN_CHARS,
   buildPageLayouts,
+  findUnreadPages,
   readNativePages,
   readScannedPages,
 } from '../utils/orderTemplatePdfSource';
@@ -196,7 +197,8 @@ export const useOrderTemplatePdfImport = ({
       }
       throwIfImportAborted(controller.signal);
 
-      const layouts = rasterLayout ? [rasterLayout] : buildPageLayouts(pages);
+      const layouts = rasterLayout ? [{ ...rasterLayout, pageNumber: 1 }] : buildPageLayouts(pages);
+      const unreadPages = rasterLayout ? [] : findUnreadPages(pages, layouts);
       if (layouts.length === 0) {
         showToast('Aucun tableau reconnu dans ce PDF. Vérifie le fichier ou saisis la trame manuellement.', 'warning');
         setStep('done');
@@ -218,7 +220,7 @@ export const useOrderTemplatePdfImport = ({
       if (storedRoleSets.length > 0) {
         storedRoles = storedRoleSets[0];
         const probe: PendingImport = {
-          layouts, mode: reference.source, scanned: false, raster: false, suggestion, roles: [], headerTexts: suggestion.headerTexts,
+          layouts, unreadPages, mode: reference.source, scanned: false, raster: false, suggestion, roles: [], headerTexts: suggestion.headerTexts,
           allSure: true, imported: false, editing: false, visibleColumns: [], previewRows: [],
         };
         const recognizedSet = storedRoleSets.find(set => (
@@ -229,6 +231,7 @@ export const useOrderTemplatePdfImport = ({
       const roles = storedRoles ?? suggestion.roles;
       const pending: PendingImport = {
         layouts,
+        unreadPages,
         mode: scanned ? 'scan' : reference.source,
         scanned,
         raster: rasterLayout !== null,
@@ -307,7 +310,9 @@ export const useOrderTemplatePdfImport = ({
           'La lecture des pages a dépassé 8 minutes et a été arrêtée.',
           () => disposeRasterSession(),
         );
-        const pending: PendingImport = { ...pendingImport, layouts: [result.first, ...result.layouts], raster: false };
+        const pending: PendingImport = {
+          ...pendingImport, layouts: [{ ...result.first, pageNumber: 1 }, ...result.layouts], raster: false,
+        };
         if (result.wordPages.length > 0) {
           showToast(
             `Page(s) ${result.wordPages.join(', ')} sans quadrillage détecté : lues par colonnes, à contrôler.`,

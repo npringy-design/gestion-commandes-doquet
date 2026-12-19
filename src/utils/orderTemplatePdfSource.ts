@@ -322,10 +322,16 @@ export const readScannedPages = async (
 export const buildPageLayouts = (pages: PageContent[]): TableLayout[] => {
   const layouts: TableLayout[] = [];
   let columnEdgesHint: number[] | undefined;
-  pages.forEach(({ words, grid }) => {
+  pages.forEach(({ words, grid }, index) => {
     const layout = buildTable(words, grid, columnEdgesHint);
     if (grid) columnEdgesHint = grid.columnEdges;
-    if (layout) layouts.push(layout);
+    if (layout) layouts.push({ ...layout, pageNumber: index + 1 });
   });
   return layouts;
+};
+
+// Pages qui portent du texte mais dont aucun tableau n'a été tiré : à signaler, jamais écartées en silence.
+export const findUnreadPages = (pages: PageContent[], layouts: TableLayout[]): number[] => {
+  const read = new Set(layouts.map(layout => layout.pageNumber));
+  return pages.flatMap((page, index) => (page.words.length > 0 && !read.has(index + 1) ? [index + 1] : []));
 };

@@ -20,9 +20,20 @@ export interface ImportedTemplateRow {
   reasons: string[];
 }
 
+// Ligne lue sans article : montrée à l'écran avec son texte brut, jamais écartée en silence.
+export interface NoArticleRow {
+  page: number;
+  text: string;
+}
+
 export interface ExtractedTemplate {
   rows: ImportedTemplateRow[];
   flaggedCount: number;
+  noArticleRows: NoArticleRow[];
+  // Toutes les lignes de produits lues : avec article (`rows`) et sans article.
+  readRowCount: number;
+  // Pages sans colonne article, ou à qui il manque une colonne d'unité ou de code de la page de référence.
+  unmatchedPages: number[];
 }
 
 const compactText = (value: string): string => value.replace(/\s+/g, ' ').trim();
@@ -54,7 +65,7 @@ export const extractTemplateRows = (
 ): ExtractedTemplate => {
   const isExpectedUnit = (value: string): boolean => isReferenceUnit(value) || knownUnits.has(normalizeUnitName(value));
   const [reference] = layouts;
-  if (!reference) return { rows: [], flaggedCount: 0 };
+  if (!reference) return { rows: [], flaggedCount: 0, noArticleRows: [], readRowCount: 0, unmatchedPages: [] };
 
   const roleColumn = (role: ColumnRole): number => roles.indexOf(role);
   const referenceHeader = (role: ColumnRole): string => {
@@ -66,6 +77,9 @@ export const extractTemplateRows = (
   const headerPackaging = referenceHeader('packagingUnit');
 
   const rows: ImportedTemplateRow[] = [];
+  const noArticleRows: NoArticleRow[] = [];
+  const unmatchedPages: number[] = [];
+  let readRowCount = 0;
 
   layouts.forEach((layout, layoutIndex) => {
     // Les pages suivantes sont rattachées aux colonnes de la page de référence
@@ -80,6 +94,10 @@ export const extractTemplateRows = (
     const storageColumn = columnOf('storageUnit');
     const packagingColumn = columnOf('packagingUnit');
     const codeColumn = columnOf('code');
+    const pageNumber = layout.pageNumber ?? layoutIndex + 1;
+    const missingColumn = [articleColumn, storageColumn, packagingColumn, codeColumn]
+      .some((column, roleIndex) => column < 0 && roleColumn((['article', 'storageUnit', 'packagingUnit', 'code'] as const)[roleIndex]) >= 0);
+    if (missingColumn || articleColumn < 0) unmatchedPages.push(pageNumber);
     if (articleColumn < 0) return;
 
     const cell = (row: string[], column: number): string => (column >= 0 ? compactText(row[column] ?? '') : '');
@@ -91,7 +109,8 @@ export const extractTemplateRows = (
       const storageUnit = cell(row, storageColumn);
       const packagingUnit = cell(row, packagingColumn);
       const code = cell(row, codeColumn);
-      if (!article && !storageUnit && !packagingUnit && !code) return;
+      const rawCells = row.map((value) => compactText(value ?? '')).filter(Boolean);
+      if (rawCells.length === 0) return;
 
       // En-tête répété sur une page suivante : même texte que l'en-tête retenu.
       if (
@@ -103,6 +122,12 @@ export const extractTemplateRows = (
         return;
       }
 
+      readRowCount += 1;
+      if (!article) {
+        noArticleRows.push({ page: pageNumber, text: rawCells.join(' | ') });
+        return;
+      }
+
       // Doutes relevés à la lecture des cellules (OCR cellule par cellule).
       const reasons: string[] = [];
       [articleColumn, storageColumn, packagingColumn, codeColumn].forEach((column) => {
@@ -111,7 +136,6 @@ export const extractTemplateRows = (
           if (!reasons.includes(reason)) reasons.push(reason);
         });
       });
-      if (!article) reasons.push('article vide');
       if (!storageUnit) reasons.push('unité de stockage vide');
       else if (!isExpectedUnit(storageUnit)) reasons.push('unité de stockage inattendue');
       if (!packagingUnit) reasons.push('conditionnement vide');
@@ -121,5 +145,11 @@ export const extractTemplateRows = (
     });
   });
 
-  return { rows, flaggedCount: rows.filter((row) => row.reasons.length > 0).length };
+  return {
+    rows,
+    flaggedCount: rows.filter((row) => row.reasons.length > 0).length,
+    noArticleRows,
+    readRowCount,
+    unmatchedPages,
+  };
 };

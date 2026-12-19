@@ -4,6 +4,7 @@ import type { ColumnRole, ColumnRoleSuggestion } from '../../utils/orderTemplate
 import type { ImportedTemplateLine, LineMatch, MatchMode } from '../../utils/orderTemplateProductMatching';
 import type { LineLink } from '../../utils/orderTemplateImportDiff';
 import type { SupplierScore } from '../../utils/orderTemplateSupplierRecognition';
+import type { NoArticleRow } from '../../utils/orderTemplateRowExtraction';
 import type { TemplateSupplierState } from '../../utils/orderTemplateSupplierStatus';
 
 export type ProcessingStep = 'idle' | 'reading' | 'ocr' | 'confirming' | 'done' | 'error';
@@ -28,6 +29,8 @@ export const IMPORT_MODE_LABELS: Record<ImportMode, string> = {
 // Lecture d'un PDF en attente de confirmation des colonnes, ou déjà importée.
 export interface PendingImport {
   layouts: TableLayout[];
+  // Pages avec du texte dont aucun tableau n'a été tiré.
+  unreadPages: number[];
   mode: ImportMode;
   scanned: boolean;
   // Page 1 seulement lue (lecture cellule par cellule) : les pages suivantes
@@ -50,6 +53,8 @@ export interface ImportedPdf {
   roles: ColumnRole[];
   unmatchedPages: number[];
   lines: ImportedTemplateLine[];
+  noArticleRows: NoArticleRow[];
+  readRowCount: number;
   // Raisons de doute de chaque ligne lue (même ordre que `lines`).
   reasons: string[][];
   // Fournisseurs écartés par « Ce n'est pas lui ».
@@ -77,6 +82,10 @@ export interface ImportReview extends ImportedPdf {
   matches: LineMatch[];
   decisions: Record<number, LineLink | undefined>;
   keepDecisions: Record<string, boolean>;
+  // « J'ai vérifié ces lignes » (lignes sans article, pages non reconnues).
+  skippedChecked: boolean;
+  // Liste de retraits validée (getRemovalKey) ; vide : rien de validé.
+  confirmedRemovalKey: string;
   saving: boolean;
   error?: string;
 }

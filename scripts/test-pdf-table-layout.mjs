@@ -400,8 +400,9 @@ try {
   // Cellules vides signalées
   const emptyLayout = { ...codeLayout, rows: [codeLayout.rows[0], ['100005', '', '', '', ''], ['100006', 'Sel', '', '', 'sac']] };
   const emptyExtracted = rowsLib.extractTemplateRows([emptyLayout], rolesForCodeLayout, codeSuggestion.headerTexts);
-  assert.deepEqual(emptyExtracted.rows[0].reasons, ['article vide', 'unité de stockage vide', 'conditionnement vide']);
-  assert.deepEqual(emptyExtracted.rows[1].reasons, ['unité de stockage vide']);
+  assert.deepEqual(emptyExtracted.noArticleRows, [{ page: 1, text: '100005' }], 'Ligne sans article : listée à part, avec son texte');
+  assert.equal(emptyExtracted.readRowCount, 2);
+  assert.deepEqual(emptyExtracted.rows[0].reasons, ['unité de stockage vide']);
 
   // En-tête répété sur la page 2 : ignoré
   const page2 = {

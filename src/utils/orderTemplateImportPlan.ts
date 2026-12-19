@@ -6,8 +6,8 @@
 // Le plan ne passe PAS par la synchronisation de l'ancien enregistrement : celle-ci ignore une ligne au
 // même article et relie par nom ou alias une ligne sans produit. Ici :
 //  - « Nouveau produit » crée toujours un nouveau produit, même si un produit porte déjà ce nom ;
-//  - une ligne du PDF n'est jamais ignorée : le nombre de lignes enregistrées est celui des lignes du PDF
-//    plus les lignes gardées, sinon l'enregistrement est bloqué ;
+//  - une ligne du PDF n'est jamais ignorée : lignes enregistrées = lignes lues, moins les lignes sans article
+//    vérifiées par l'utilisateur, plus les lignes gardées ; sinon l'enregistrement est bloqué ;
 //  - les produits reliés gardent leur identifiant (donc historique, ratio, stock et liaison d'inventaire) ;
 //    seules leurs unités changent, et seulement si le PDF en donne une qui diffère (normalizeUnitName).
 // =============================================================
@@ -34,6 +34,12 @@ export interface ImportPlanInput {
   keptProductIds: string[];
   makeProductId: (index: number) => string;
   makeRowId: (index: number) => string;
+  // Toutes les lignes lues dans le PDF, dont `noArticleRowCount` sans article (absentes de `lines`).
+  readRowCount: number;
+  noArticleRowCount: number;
+  unmatchedPageCount: number;
+  // « J'ai vérifié ces lignes ».
+  skippedChecked: boolean;
 }
 
 export interface ImportPlan {
@@ -49,8 +55,10 @@ export interface ImportPlanBlock {
   unresolvedLineIndexes: number[];
   // Produits auxquels deux lignes du PDF (ou plus) sont reliées : jamais écarter une ligne en silence.
   duplicateProductIds: string[];
-  // Le nombre de lignes de la trame ne correspond pas aux lignes du PDF plus les lignes gardées.
+  // Le nombre de lignes de la trame ne correspond pas aux lignes lues plus les lignes gardées.
   rowCountMismatch: boolean;
+  // Lignes sans article ou pages non reconnues que l'utilisateur n'a pas vérifiées.
+  unconfirmedSkipped?: boolean;
 }
 
 export type ImportPlanResult =
@@ -60,6 +68,13 @@ export type ImportPlanResult =
 export const buildImportPlan = (input: ImportPlanInput): ImportPlanResult => {
   const supplierProducts = input.products.filter(product => String(product.supplierId || '') === input.supplierId);
   const productsById = new Map(supplierProducts.map(product => [product.id, product]));
+
+  if ((input.noArticleRowCount > 0 || input.unmatchedPageCount > 0) && !input.skippedChecked) {
+    return {
+      ok: false,
+      blocked: { unresolvedLineIndexes: [], duplicateProductIds: [], rowCountMismatch: false, unconfirmedSkipped: true },
+    };
+  }
 
   const unresolvedLineIndexes: number[] = [];
   const linkedCount = new Map<string, number>();
@@ -141,8 +156,8 @@ export const buildImportPlan = (input: ImportPlanInput): ImportPlanResult => {
   const result = keepRemovedProductsInTemplate(synced, input.keptProductIds, input.products, input.supplierId);
   const keptNow = removals.filter(product => input.keptProductIds.includes(product.id));
 
-  // Aucune ligne perdue : lignes du PDF + lignes gardées.
-  if (result.linkedRows.length !== filledLines.length + keptNow.length) {
+  // Aucune ligne perdue : lignes lues, moins les lignes sans article vérifiées, plus les lignes gardées.
+  if (result.linkedRows.length !== input.readRowCount - input.noArticleRowCount + keptNow.length) {
     return { ok: false, blocked: { unresolvedLineIndexes: [], duplicateProductIds: [], rowCountMismatch: true } };
   }
 

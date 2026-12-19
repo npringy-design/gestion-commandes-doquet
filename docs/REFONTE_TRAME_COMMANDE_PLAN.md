@@ -489,16 +489,23 @@ tous les mots sont retrouvés ; « PET L » lu comme un litre ; « Bière 1664 b
 
 - **Origine des lignes** (`origin: 'pdf' | 'manual'` sur chaque ligne de trame, `orderTemplateRowOrigin.ts`) : une ligne lue dans un PDF
   est « pdf » ; une ligne gardée ou saisie à la main est « manual ». Les lignes déjà enregistrées sans ce champ comptent « manual »,
-  sauf si elles ont un code source.
+  qu'elles aient un code source ou non ; après un import PDF, chaque ligne issue du PDF reçoit « pdf ».
 - **Retirés par défaut** : seulement si la ligne venait d'un PDF. Sinon « Garder » est choisi par défaut, à chaque import.
 - **Premier import** : aucune ligne de la trame enregistrée ne vient d'un PDF (une trame saisie à la main, ou corrigée à la main,
   reste un premier import). Une ligne sans proposition n'est jamais créée sans question.
 - **Plan sans perte ni liaison silencieuse** : `buildImportPlan` n'utilise plus `synchronizeOrderTemplateProducts`. « Nouveau produit »
   crée toujours un nouveau produit (jamais relié par nom ou alias). Un article présent deux fois dans le PDF demande une réponse
-  explicite pour la seconde ligne. Nombre de lignes enregistrées = lignes du PDF + lignes gardées, sinon l'enregistrement est bloqué.
+  explicite pour la seconde ligne. Nombre de lignes enregistrées = lignes lues − lignes sans
+  article vérifiées + lignes gardées, sinon l'enregistrement est bloqué.
 - **Écrans** : premier import avec les produits existants non reliés, repliés, avec leur nombre et « Garder » / « Retirer » ; unités
   modifiées affichées avec avant et après (écrans 2 et 2 bis) ; avertissement « N produits sur M seraient retirés : le PDF est-il
-  complet ? » à partir de 5 produits retirés ET 25 % des produits du fournisseur (seuil proposé, constantes dans
-  `orderTemplateImportReview.ts`).
+  complet ? » dès 25 % des produits du fournisseur, quel que soit leur nombre (constante dans `orderTemplateImportReview.ts`).
 - **Lisibilité** : « conditionnement inattendu » / « unité de stockage inattendue » ne sont plus signalés pour une unité déjà utilisée
   sur le site (produits et trames) ; message de succès unique (« Trame enregistrée : N nouveau(x), … »).
+- **Aucune ligne écartée sans le dire** : une ligne lue sans article est listée (« Lignes sans article (N) », page et texte
+  brut) ; une page avec du texte mais sans tableau, sans colonne article ou sans une colonne d'unité ou de code de la page de
+  référence est signalée par son numéro. Dans les deux cas l'enregistrement est bloqué tant que « J'ai vérifié ces lignes »
+  n'est pas coché. Limites : une page sans aucun texte n'est pas signalée ; en lecture cellule par cellule (PDF scanné), seules
+  les colonnes à rôle sont lues.
+- **Retraits à valider** : dès 1 produit retiré, « N produit(s) seront retirés » avec la liste et « Je valide ces retraits » ;
+  la validation tombe si la liste change.

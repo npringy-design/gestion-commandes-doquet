@@ -1,6 +1,6 @@
 import React, { useMemo } from 'react';
 import type { ProductWithHistory } from '../../data';
-import { computeImportReview, orderFirstImportRows } from '../../utils/orderTemplateImportReview';
+import { computeImportReview, getRemovalKey, orderFirstImportRows } from '../../utils/orderTemplateImportReview';
 import type { LineLink } from '../../utils/orderTemplateImportDiff';
 import TemplateLinkPicker from './TemplateLinkPicker';
 import type { ImportReview } from './orderTemplateTypes';
@@ -14,6 +14,8 @@ interface TemplateImportReviewProps {
   onChooseLink: (lineIndex: number, link: LineLink | undefined) => void;
   onAcceptProposals: () => void;
   onSetKeep: (productId: string, kept: boolean) => void;
+  onSetSkippedChecked: (checked: boolean) => void;
+  onConfirmRemovals: (key: string) => void;
   onNotThisSupplier: () => void;
   onEditColumns: () => void;
   onCancel: () => void;
@@ -26,7 +28,7 @@ const unitText = (value: string | undefined): string => ((value ?? '').trim() ==
 // Écrans 2 et 2 bis : on vérifie avant d'enregistrer. Rien n'est écrit tant que « Enregistrer la trame » n'est pas cliqué.
 const TemplateImportReview: React.FC<TemplateImportReviewProps> = ({
   review, supplierProducts, supplierNameOf, onChooseLink, onAcceptProposals, onSetKeep,
-  onNotThisSupplier, onEditColumns, onCancel, onSave,
+  onSetSkippedChecked, onConfirmRemovals, onNotThisSupplier, onEditColumns, onCancel, onSave,
 }) => {
   const view = useMemo(() => computeImportReview({
     lines: review.lines,
@@ -45,7 +47,17 @@ const TemplateImportReview: React.FC<TemplateImportReviewProps> = ({
   const matchOf = (index: number) => review.matches.find(match => match.lineIndex === index);
   const isFirst = review.mode === 'first';
   const { diff } = view;
-  const canSave = view.missingAnswers === 0 && !review.saving;
+  const removedItems = diff.removed.filter(item => !item.kept);
+  const removalKey = getRemovalKey(diff.removed);
+  const removalsToConfirm = removalKey !== '' && removalKey !== review.confirmedRemovalKey;
+  const hasSkipped = review.noArticleRows.length > 0 || review.unmatchedPages.length > 0;
+  const skippedToCheck = hasSkipped && !review.skippedChecked;
+  const canSave = view.missingAnswers === 0 && !removalsToConfirm && !skippedToCheck && !review.saving;
+  let saveLabel = 'Enregistrer la trame';
+  if (review.saving) saveLabel = 'Enregistrement…';
+  else if (view.missingAnswers > 0) saveLabel = `Enregistrer la trame (${view.missingAnswers} réponse(s) manquante(s))`;
+  else if (skippedToCheck) saveLabel = 'Enregistrer la trame (lignes écartées à vérifier)';
+  else if (removalsToConfirm) saveLabel = 'Enregistrer la trame (retraits à valider)';
 
   const renderQuestionRow = (index: number) => {
     const match = matchOf(index);
@@ -119,17 +131,36 @@ const TemplateImportReview: React.FC<TemplateImportReviewProps> = ({
     <section className={cardClass}>
       <h2 className="text-xl font-black">Vérifier avant d’enregistrer</h2>
       <p className="mt-2 text-sm font-black">
-        {review.recognized ? 'Fournisseur reconnu' : 'Fournisseur choisi'} : « {supplierNameOf(review.supplierId)} » ({review.lines.length} ligne(s) lue(s))
+        {review.recognized ? 'Fournisseur reconnu' : 'Fournisseur choisi'} : « {supplierNameOf(review.supplierId)} » ({review.readRowCount} ligne(s) lue(s))
       </p>
       <div className="mt-2">
         <button type="button" onClick={onNotThisSupplier} className={secondaryButtonClass}>
           {review.recognized ? 'Ce n’est pas lui' : 'Changer de fournisseur'}
         </button>
       </div>
-      {review.unmatchedPages.length > 0 && (
-        <p className="mt-2 text-sm font-semibold text-amber-900">
-          {review.unmatchedPages.map(page => `page ${page}`).join(', ')} : colonnes non reconnues, lignes à vérifier.
-        </p>
+      {hasSkipped && (
+        <div className="mt-3 rounded-lg border border-amber-400 bg-amber-50 p-3 text-sm text-amber-900">
+          {review.unmatchedPages.length > 0 && (
+            <p className="font-black">
+              {review.unmatchedPages.map(page => `Page ${page}`).join(', ')} : colonnes non reconnues, des lignes peuvent manquer.
+            </p>
+          )}
+          {review.noArticleRows.length > 0 && (
+            <div className="mt-2">
+              <h3 className="font-black">Lignes sans article ({review.noArticleRows.length})</h3>
+              <p>Elles ne seront pas enregistrées.</p>
+              <ul className="mt-1 list-disc pl-5">
+                {review.noArticleRows.map((row, index) => (
+                  <li key={`n-${index}`} className="break-words">Page {row.page} : {row.text}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+          <label className="mt-2 flex items-center gap-2 font-black">
+            <input type="checkbox" checked={review.skippedChecked} onChange={event => onSetSkippedChecked(event.target.checked)} />
+            J’ai vérifié ces lignes
+          </label>
+        </div>
       )}
 
       {isFirst && firstImport ? (
@@ -222,13 +253,24 @@ const TemplateImportReview: React.FC<TemplateImportReviewProps> = ({
         </>
       )}
 
+      {removedItems.length > 0 && (
+        <div className="mt-4 rounded-lg border border-[#E2C39B] p-3 text-sm">
+          <h3 className="font-black">{removedItems.length} produit(s) seront retirés</h3>
+          <ul className="mt-1 list-disc pl-5">
+            {removedItems.map(item => <li key={`c-${item.productId}`} className="break-words">{productName(item.productId)}</li>)}
+          </ul>
+          <label className="mt-2 flex items-center gap-2 font-black">
+            <input type="checkbox" checked={!removalsToConfirm} onChange={event => onConfirmRemovals(event.target.checked ? removalKey : '')} />
+            Je valide ces retraits
+          </label>
+        </div>
+      )}
+
       {review.error && <p className="mt-4 rounded-lg border border-red-300 bg-red-50 p-3 text-sm font-black text-red-900">{review.error}</p>}
 
       <div className="mt-5 flex flex-wrap items-center gap-3">
         <button type="button" onClick={onSave} disabled={!canSave} className={primaryButtonClass(canSave)}>
-          {review.saving ? 'Enregistrement…' : view.missingAnswers > 0
-            ? `Enregistrer la trame (${view.missingAnswers} réponse(s) manquante(s))`
-            : 'Enregistrer la trame'}
+          {saveLabel}
         </button>
         {!review.pending.raster && (
           <button type="button" onClick={onEditColumns} disabled={review.saving} className={secondaryButtonClass}>Modifier les colonnes</button>

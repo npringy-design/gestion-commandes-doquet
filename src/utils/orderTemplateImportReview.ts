@@ -42,8 +42,7 @@ export interface ImportReviewView {
   keptProductIds: string[];
 }
 
-// Seuil d'avertissement : au moins 5 produits retirés ET au moins 25 % des produits du fournisseur : le PDF est peut-être incomplet.
-export const REMOVAL_WARNING_MIN_COUNT = 5;
+// Seuil d'avertissement : au moins 25 % des produits du fournisseur retirés, quel que soit leur nombre.
 export const REMOVAL_WARNING_MIN_SHARE = 0.25;
 
 export interface RemovalWarning {
@@ -53,7 +52,7 @@ export interface RemovalWarning {
 }
 
 export const getRemovalWarning = (removedCount: number, totalCount: number): RemovalWarning | null => {
-  if (totalCount <= 0 || removedCount < REMOVAL_WARNING_MIN_COUNT) return null;
+  if (totalCount <= 0 || removedCount <= 0) return null;
   if (removedCount / totalCount < REMOVAL_WARNING_MIN_SHARE) return null;
   return {
     removedCount,
@@ -61,6 +60,11 @@ export const getRemovalWarning = (removedCount: number, totalCount: number): Rem
     message: `${removedCount} produit${removedCount > 1 ? 's' : ''} sur ${totalCount} seraient retirés : le PDF est-il complet ?`,
   };
 };
+
+// Identifie la liste des produits qui seront retirés : la validation tombe dès que la liste change.
+export const getRemovalKey = (removed: TemplateImportDiff['removed']): string => (
+  removed.filter(item => !item.kept).map(item => item.productId).sort().join('|')
+);
 
 export const computeImportReview = (input: ImportReviewInput): ImportReviewView => {
   const resolved = resolveLineLinks(input.matches, input.decisions);

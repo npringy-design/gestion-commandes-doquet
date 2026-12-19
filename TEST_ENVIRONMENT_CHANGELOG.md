@@ -338,3 +338,5 @@ Ne jamais mettre la `SUPABASE_SERVICE_ROLE_KEY` dans une variable commencant par
 - Refonte de la page Trame commande, corrections du lot 3 apres essai (origine des lignes, gardes par defaut, premier import sans ligne PDF, plan sans liaison silencieuse ni ligne perdue, produits non relies repliés, unites avant/apres, avertissement de retraits, unites connues, message de succes unique). Voir `docs/REFONTE_TRAME_COMMANDE_PLAN.md` §16. `npm run verify` vert. Rien sur `main`.
 
 - Corrections du lot 3 : commit TEST 337d58d, deploiement dpl_5fHHytAGJqTyaJpL9CganrSoHSqT READY. Rien sur main.
+
+- Refonte de la page Trame commande, lot 3, seconde série de corrections : toute ligne sans `origin` compte « à la main » ; lignes sans article et pages non reconnues affichées et bloquantes tant qu'elles ne sont pas vérifiées ; retraits à valider dès le premier, avertissement « PDF complet ? » dès 25 %. Voir `docs/REFONTE_TRAME_COMMANDE_PLAN.md` §16. `npm run verify` vert. Aucun SQL, aucune donnée modifiée. Rien sur `main`.
