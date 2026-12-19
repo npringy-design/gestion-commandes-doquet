@@ -372,6 +372,19 @@ export const matchImportLines = (
     };
   });
 
+  // Article déjà lu plus haut dans le PDF : la première occurrence garde sa proposition, la suivante demande
+  // une réponse et ne dispute pas le produit à la première.
+  const seenArticles = new Set<string>();
+  matches.forEach(match => {
+    const key = (lines[match.lineIndex]?.article ?? '').replace(/\s+/g, ' ').trim().toLowerCase();
+    if (!key) return;
+    if (!seenArticles.has(key)) { seenArticles.add(key); return; }
+    if (!match.preselectedProductId) return;
+    match.level = 'toConfirm';
+    match.preselectedProductId = undefined;
+    if (!match.reasons.includes('duplicate-claim')) match.reasons.push('duplicate-claim');
+  });
+
   // 3. Un produit revendiqué par deux lignes : une ligne « sûre » ou la seule revendication strictement la plus
   // forte garde sa proposition ; sinon toutes passent en « à confirmer », sans présélection.
   const strength = (match: LineMatch): number => {

@@ -31,9 +31,8 @@ import { buildImportPlan } from '../utils/orderTemplateImportPlan';
 import {
   buildImportJournal,
   commitImportPlan,
-  type JournalWriter,
 } from '../utils/orderTemplateImportJournal';
-import { isSupabaseConfigured, saveToSupabase } from '../utils/supabase';
+import { writeJournalValue } from '../utils/orderTemplateJournalStore';
 import { useOrderTemplatePdfImport } from './useOrderTemplatePdfImport';
 import { makeTemplateRowId } from './useTemplateWorkingTable';
 import type {
@@ -57,17 +56,6 @@ interface ImportFlowOptions {
   enterSavedSupplier: (supplierId: SupplierId, rows: OrderTemplateRow[]) => void;
   onSaved: (message: string) => void;
 }
-
-// Journal : Supabase quand il est configuré, sinon le stockage local (essais hors ligne).
-const writeJournal: JournalWriter = async (key, value, ts) => {
-  if (isSupabaseConfigured()) return saveToSupabase(key, value, ts);
-  try {
-    window.localStorage.setItem(key, JSON.stringify(value));
-    return ts;
-  } catch {
-    return null;
-  }
-};
 
 let productCounter = 0;
 
@@ -141,7 +129,7 @@ export const useOrderTemplateImportFlow = ({
     const skippedPages = Array.from(new Set([...unmatchedPages, ...extracted.unmatchedPages, ...pending.unreadPages]))
       .sort((left, right) => left - right);
     if (lines.length === 0) {
-      showToast('Aucune ligne produit trouvée avec ces colonnes. Vérifie leur rôle ou saisis la trame manuellement.', 'warning');
+      showToast('Aucune ligne produit trouvée avec ces colonnes. Vérifie leur rôle ou saisis la trame manuellement.', 'warning', { persistent: true });
       return;
     }
     const imported: ImportedPdf = {
@@ -322,7 +310,7 @@ export const useOrderTemplateImportFlow = ({
     setReview({ ...review, saving: true, error: undefined });
     const outcome = await commitImportPlan({
       journal,
-      writeJournal,
+      writeJournal: writeJournalValue,
       effects: {
         applyProducts: () => setProducts(prev => mergeTemplateProductChanges({
           products: prev,

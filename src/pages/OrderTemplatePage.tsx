@@ -15,21 +15,18 @@ import { canAccessRatiosPage } from '../lib/permissions';
 import { OrderLineField, OrderLineState, OrderTemplateRow, OrderTemplatesBySupplier, SupplierConfig } from '../types';
 import { ProductWithHistory } from '../data';
 import { useTemplateWorkingTable, makeTemplateRowId } from '../hooks/useTemplateWorkingTable';
-import { useTemplateProductSave } from '../hooks/useTemplateProductSave';
+import { useTemplateImportRestore } from '../hooks/useTemplateImportRestore';
 import { useOrderTemplateImportFlow } from '../hooks/useOrderTemplateImportFlow';
 import TemplateSupplierList from '../components/orderTemplate/TemplateSupplierList';
 import TemplateImportReview from '../components/orderTemplate/TemplateImportReview';
 import TemplateSupplierEditor from '../components/orderTemplate/TemplateSupplierEditor';
 import type { ImportQualityReport } from '../components/orderTemplate/orderTemplateTypes';
-import TemplateSavePlanDialog from '../components/TemplateSavePlanDialog';
 import TemplateChoiceDialog from '../components/TemplateChoiceDialog';
 import {
-  buildTemplateRowsFromProducts,
+  createProductForAddedRow,
   getOrderTemplateSupplierOptions,
-  insertRestoredTemplateRows,
   linkTemplateRowsToExistingProducts,
   mergeTemplateProductChanges,
-  synchronizeOrderTemplateProducts,
 } from '../utils/orderTemplateCatalog';
 import { getTemplateSupplierStatus, sortTemplateSupplierStatuses } from '../utils/orderTemplateSupplierStatus';
 
@@ -46,6 +43,7 @@ interface OrderTemplatePageProps {
   openNewRatioProducts: (supplierId: string, productIds: string[]) => void;
   supabaseLoaded: boolean;
   orderLineStates: Record<string, OrderLineState | undefined>;
+  deleteOrderLineForProduct: (productId: string) => void;
 }
 
 
@@ -62,6 +60,7 @@ const OrderTemplatePage: React.FC<OrderTemplatePageProps> = ({
   openNewRatioProducts,
   supabaseLoaded,
   orderLineStates,
+  deleteOrderLineForProduct,
 }) => {
   const { profile } = useAuth();
   const canImport = canAccessRatiosPage(profile);
@@ -69,7 +68,6 @@ const OrderTemplatePage: React.FC<OrderTemplatePageProps> = ({
   // Lignes importées à contrôler, surlignées dans le tableau. Non persisté.
   const [flaggedRowIds, setFlaggedRowIds] = useState<Set<string>>(() => new Set());
   const [flaggedRowReasons, setFlaggedRowReasons] = useState<Record<string, string[]>>({});
-  // Enregistrement en attente de confirmation (suppressions, reprises d'historique, doublons).
   const supplierOptions = useMemo(
     () => getOrderTemplateSupplierOptions(supplierConfigs),
     [supplierConfigs]
@@ -113,18 +111,6 @@ const OrderTemplatePage: React.FC<OrderTemplatePageProps> = ({
     onResetImportDisplay: resetImportDisplay,
   });
 
-  const { savePlan, setSavePlan, commitTemplateSave, handleCreateProducts } = useTemplateProductSave({
-    canImport,
-    selectedSupplierId,
-    orderTemplateRows,
-    setOrderTemplateRows,
-    setOrderTemplatesBySupplier,
-    products,
-    setProducts,
-    updateOrderLineField,
-    openNewRatioProducts,
-  });
-
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
   const {
     targetPrompt,
@@ -164,38 +150,29 @@ const OrderTemplatePage: React.FC<OrderTemplatePageProps> = ({
     onSaved: (message) => { resetImportDisplay(); setSavedNotice(message); },
   });
 
-  const currentSupplierHasProducts = !!selectedSupplierId
-    && products.some(product => product.supplierId === selectedSupplierId);
-  // Produits du catalogue absents de la trame affichée : ils restent dans Calcul vente ratio
-  // tant que l'utilisateur ne choisit pas de les retirer ou de les remettre dans la trame.
-  const catalogOnlyProducts = useMemo(() => {
-    if (!selectedSupplierId) return [];
-    return synchronizeOrderTemplateProducts({
-      rows: orderTemplateRows,
-      products,
-      supplierId: selectedSupplierId,
-      makeProductId: index => `preview-${index}`,
-    }).removals;
-  }, [orderTemplateRows, products, selectedSupplierId]);
-  const catalogOnlyProductCount = catalogOnlyProducts.length;
   const [choicePrompt, setChoicePrompt] = useState<
     { kind: 'row'; rowId: string; productId: string; productName: string } | null
   >(null);
 
-  const hasRowsToCreate = !!selectedSupplierId && orderTemplateRows.some(row => {
-    if (!row.article.trim()) return false;
-    return !row.productId || !products.some(product => (
-      product.id === row.productId && product.supplierId === selectedSupplierId
-    ));
+  const restore = useTemplateImportRestore({
+    canImport,
+    supabaseLoaded,
+    supplierId: selectedSupplierId,
+    products,
+    setProducts,
+    setOrderTemplatesBySupplier,
+    orderLineStates,
+    updateOrderLineField,
+    deleteOrderLineForProduct,
+    enterSavedSupplier,
+    onRestored: () => setSavedNotice(null),
   });
-
 
   const updateRow = (id: string, field: keyof Omit<OrderTemplateRow, 'id'>, value: string) => {
     setOrderTemplateRows((prev) => prev.map((row) => (row.id === id ? { ...row, [field]: value } : row)));
   };
 
-  // Retire des produits du catalogue (Calcul vente ratio) comme le fait « Créer les
-  // nouveaux produits » : même fusion, mêmes états associés.
+  // Retire des produits du catalogue (Calcul vente ratio).
   const removeCatalogProducts = (removals: ProductWithHistory[]) => {
     if (removals.length === 0 || !selectedSupplierId) return;
     setProducts(prev => mergeTemplateProductChanges({
@@ -231,15 +208,31 @@ const OrderTemplatePage: React.FC<OrderTemplatePageProps> = ({
   };
 
   const addEmptyRow = () => {
-    setOrderTemplateRows((prev) => [...prev, { id: makeTemplateRowId(), article: '', storageUnit: '', packagingUnit: '' }]);
+    setOrderTemplateRows((prev) => [...prev, { id: makeTemplateRowId(), origin: 'manual', article: '', storageUnit: '', packagingUnit: '' }]);
   };
 
-  // Remet dans la trame les produits de Calcul vente ratio qui n'y figurent plus.
-  const restoreCatalogProductsInTemplate = () => {
-    if (!selectedSupplierId || catalogOnlyProducts.length === 0) return;
+  const commitArticle = (rowId: string) => {
+    if (!canImport || !selectedSupplierId) return;
+    const added = createProductForAddedRow({
+      rows: orderTemplateRows,
+      rowId,
+      products,
+      supplierId: selectedSupplierId,
+      makeProductId: () => `custom-${Date.now()}-${rowId}`,
+    });
+    if (!added) return;
     userEditedTemplateRef.current = true;
-    const restoredRows = buildTemplateRowsFromProducts(catalogOnlyProducts, selectedSupplierId);
-    setOrderTemplateRows((prev) => insertRestoredTemplateRows(prev, restoredRows, products, selectedSupplierId));
+    setOrderTemplateRows(added.rows);
+    const { creation } = added;
+    if (!creation) return;
+    setProducts(prev => mergeTemplateProductChanges({
+      products: prev, updates: [], creations: [creation], removals: [], supplierId: selectedSupplierId,
+    }));
+    updateOrderLineField(creation.id, 'stock', 0);
+    updateOrderLineField(creation.id, 'upcomingDelivery', 0);
+    updateOrderLineField(creation.id, 'targetStock', 0);
+    updateOrderLineField(creation.id, 'packaging', creation.packaging);
+    openNewRatioProducts(selectedSupplierId, [creation.id]);
   };
 
   const onDropFile = (event: React.DragEvent<HTMLElement>) => {
@@ -324,11 +317,8 @@ const OrderTemplatePage: React.FC<OrderTemplatePageProps> = ({
               importQualityReport={importQualityReport}
               flaggedRowIds={flaggedRowIds}
               flaggedRowReasons={flaggedRowReasons}
-              showProductsBlock={hasRowsToCreate || catalogOnlyProductCount > 0}
-              currentSupplierHasProducts={currentSupplierHasProducts}
-              catalogOnlyProductCount={catalogOnlyProductCount}
-              onCreateProducts={handleCreateProducts}
-              onRestoreCatalogProducts={restoreCatalogProductsInTemplate}
+              onRestorePrevious={restore.canRestore ? restore.askRestore : undefined}
+              onArticleCommit={commitArticle}
               onUpdateRow={updateRow}
               onDeleteRow={deleteRow}
               onAddRow={addEmptyRow}
@@ -360,18 +350,15 @@ const OrderTemplatePage: React.FC<OrderTemplatePageProps> = ({
           ]}
         />
       )}
-      {savePlan && (
-        <TemplateSavePlanDialog
-          removals={savePlan.result.removals}
-          creations={savePlan.result.creations}
-          existingProducts={products}
-          analysis={savePlan.analysis}
-          onCancel={() => setSavePlan(null)}
-          onConfirm={(transfers, keptProductIds) => {
-            const plan = savePlan;
-            setSavePlan(null);
-            commitTemplateSave(plan.result, transfers, keptProductIds);
-          }}
+      {restore.confirming && (
+        <TemplateChoiceDialog
+          title="Revenir à la trame d’avant"
+          message={restore.message}
+          onClose={restore.cancelRestore}
+          actions={[
+            { label: 'Revenir à la trame d’avant', variant: 'dangerOutline', onClick: restore.confirmRestore },
+            { label: 'Annuler', variant: 'cancel', onClick: restore.cancelRestore },
+          ]}
         />
       )}
     </div>

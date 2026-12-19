@@ -802,3 +802,8 @@ Lot développé sur `codex-setup-staging-workflow`, promu sur `main` le 15/12/20
 - Une liaison enregistrée n'est jamais proposée « à confirmer » (les propositions ne concernent que les produits sans liaison) : une liaison du classeur est donc confirmée même si le prix diffère. Les alertes « à vérifier » sur les liaisons déjà enregistrées (nom court, doublon) restent inchangées.
 - Récapitulatif avant import : liaisons ajoutées (libellés nouveaux sur un produit), remplacées (anciennes liaisons abandonnées), retirées (libellés pris à un produit sans cellule) + détail par produit. Annuler n'écrit rien. Mois figés : snapshot de l'ancienne carte inchangé.
 - Fichiers : `takeRateMarginParser.js`, `takeRateMarginImportPlan.ts`, `TakeRateMarginImportDialog.tsx`, `TakeRatePage.tsx`, tests `test-margin-parser` et `test-take-rate-margin-import`. Aucun calcul de marge modifié, aucune migration. Testé dans le navigateur sur TEST (import avec colonne « Libellé caisse » validé) avant la promotion. Promu sur `main` le 15/12/2026 : commit 8e1dd25 (731905b inclus), déploiement PROD dpl_FpJcTVaM5dGv827HCMgVesEN9AQk READY. Retour arrière : dpl_GHMbbiWVXjoYdiYf7GY5XFg2Udj9 (a280bdb).
+
+## Refonte Trame commande, lot 4 (19/12/2026, TEST)
+
+Retour à la trame d'avant, suppression de l'ancien enregistrement, corrections du contrôle à l'écran. Détail :
+`docs/REFONTE_TRAME_COMMANDE_PLAN.md` §16 et §17. `npm run verify` vert. Aucun SQL. Rien sur `main`.

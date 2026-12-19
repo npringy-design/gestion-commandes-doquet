@@ -7,7 +7,6 @@ import { loadOrderTemplateModules } from './helpers/load-order-template-modules.
 
 const { modules, tempDir } = await loadOrderTemplateModules([
   'ratioImportNames',
-  'templateHistoryTransfer',
   'orderTemplateCatalog',
   'orderTemplateProductMatching',
   'orderTemplateImportDiff',
@@ -19,6 +18,7 @@ const { modules, tempDir } = await loadOrderTemplateModules([
   'pdfTableLayout',
   'orderTemplateColumnRoles',
   'orderTemplateRowExtraction',
+  'orderTemplateImportRestore',
 ]);
 try {
   const { matchImportLines } = modules.orderTemplateProductMatching;
@@ -500,6 +500,79 @@ try {
     const nextGrid = { columnEdges: edges, rowEdges: [0, 20, 40] };
     const bareCells = nextCells.map((cells) => ['', ...cells.slice(1)]);
     assert.equal(readBare(buildTable(bareCells.flatMap((cells, index) => lineWords(cells, index * 20)), nextGrid)).rows.length, 11);
+  }
+
+  // 15. Article deux fois dans le PDF : la première occurrence est reliée seule, la seconde demande une réponse.
+  //     Un produit relié ou en attente de réponse n'est jamais listé comme retiré.
+  {
+    const products = Array.from({ length: 9 }, (_, index) => product('d' + index, 'Produit doublon ' + 'ABCDEFGHI'[index], { searchName: '' }));
+    const lines = [...products, ...products].map((item, index) => lineOf(item.name, 'K' + (index % 9)));
+    const rows = products.map((item, index) => ({ id: 'r' + index, productId: item.id, article: item.name, sourceCode: 'K' + index, origin: 'pdf' }));
+    const matches = matchImportLines(lines, { products: products.map(({ id, name, searchName }) => ({ id, name, searchName })), rows }, { mode: 'reimport' }).matches;
+    assert.ok(matches.slice(0, 9).every((match, index) => match.level === 'sure' && match.preselectedProductId === 'd' + index));
+    assert.ok(matches.slice(9).every((match) => match.level === 'toConfirm' && match.preselectedProductId === undefined));
+    const view = computeImportReview({ lines, matches, decisions: {}, keepDecisions: {}, mode: 'reimport', supplierProducts: products, pdfProductIds: getPdfProductIds(rows) });
+    assert.equal(view.missingAnswers, 9, '9 questions pour 9 doublons');
+    assert.deepEqual(view.diff.removed, []);
+
+    // Question ouverte : le produit proposé n'est pas annoncé comme retiré ; les autres le restent.
+    const open = computeImportReview({
+      lines: [lineOf('Ligne douteuse', 'Z')],
+      matches: [{ lineIndex: 0, level: 'toConfirm', candidates: [{ productId: 'd0' }], reasons: [] }],
+      decisions: {}, keepDecisions: {}, mode: 'reimport', supplierProducts: products.slice(0, 2), pdfProductIds: ['d0', 'd1'],
+    });
+    assert.deepEqual(open.diff.removed.map((item) => item.productId), ['d1']);
+  }
+
+  // 16. Une seule liste des retraits ; les échecs d'import restent affichés.
+  {
+    const read = (...parts) => readFileSync(join(process.cwd(), 'src', ...parts), 'utf8').replace(/\r\n/g, '\n');
+    const screen = read('components', 'orderTemplate', 'TemplateImportReview.tsx');
+    assert.doesNotMatch(screen, /removedItems\.map/, 'Le récapitulatif ne répète pas la liste');
+    assert.match(screen, /seront retirés<\/h3>\s*\{removalWarning\}/);
+    assert.equal(screen.match(/\{removalWarning\}/g).length, 1);
+    const toast = read('components', 'Toast.tsx');
+    assert.match(toast, /if \(options\?\.persistent\) return;/);
+    assert.match(toast, /aria-label="Fermer"/);
+    const pdfHook = read('hooks', 'useOrderTemplatePdfImport.ts');
+    assert.match(pdfHook, /Aucun tableau reconnu[^\n]*persistent: true/);
+    assert.equal(pdfHook.match(/'error', \{ persistent: true \}/g).length, 2, 'Page non remise à l’endroit : message gardé');
+  }
+
+  // 17. Revenir à la trame d'avant.
+  {
+    const { parseImportJournal, restoreProducts, restoreTemplates, getOrderLineRestores, summarizeRestore } = modules.orderTemplateImportRestore;
+    const other = product('z', 'autre', { supplierId: 'vins' });
+    const products = [product('p1', 'farine'), other, product('p2', 'sucre'), product('p3', 'sel')];
+    const lines = [lineOf('Farine', 'F', 'sac', 'carton x 8'), lineOf('Sel', 'S'), lineOf('Poivre', 'P')];
+    const built = buildImportPlan({
+      supplierId: 'frais', lines, links: [{ kind: 'product', productId: 'p1' }, { kind: 'product', productId: 'p3' }, { kind: 'new' }],
+      products, keptProductIds: [], makeProductId, makeRowId, ...clean(lines),
+    });
+    const previousRows = [{ id: 'a', productId: 'p1', article: 'Farine', storageUnit: 'Kg', packagingUnit: 'carton x 5' }];
+    const journal = buildImportJournal({
+      plan: built.plan, products, previousRows, orderLineStates: { p2: { stock: 7, packaging: 5 }, p1: { stock: 2, packaging: 5 } },
+      importedAt: '2026-12-19T10:00:00.000Z',
+    });
+    let after = mergeTemplateProductChanges({ products, updates: built.plan.result.updates, creations: built.plan.result.creations, removals: built.plan.result.removals, supplierId: 'frais' });
+    // Ventes importées après l'import : conservées par le retour.
+    after = after.map((item) => (item.id === 'p1' ? { ...item, salesHistory: { '2026-12': 3 } } : item));
+    const restored = restoreProducts(after, parseImportJournal(JSON.parse(JSON.stringify(journal)), 'frais'));
+    assert.deepEqual(restored.map((item) => item.id), ['p1', 'z', 'p2', 'p3'], 'Créés retirés, retiré revenu, ordre d’avant');
+    assert.deepEqual(restored[0], { ...products[0], salesHistory: { '2026-12': 3 } });
+    assert.deepEqual(restored[2], products[2], 'Produit retiré : objet complet, même identifiant');
+    assert.deepEqual(restoreProducts(restored, journal), restored, 'Deux fois de suite : même résultat');
+    assert.deepEqual(getOrderLineRestores(after, journal), [
+      { productId: 'p1', field: 'packaging', value: 5 },
+      { productId: 'p2', field: 'stock', value: 7 },
+      { productId: 'p2', field: 'packaging', value: 5 },
+    ], 'Le stock d’un produit modifié n’est pas écrasé');
+    assert.deepEqual(restoreTemplates({ frais: [], vins: [] }, journal), { frais: previousRows, vins: [] });
+    assert.deepEqual(restoreTemplates({ frais: [] }, { ...journal, previousRows: null }), {});
+    const createdId = built.plan.createdProductIds[0];
+    assert.deepEqual(summarizeRestore(after, { [createdId]: { stock: 4 } }, journal), { createdCount: 1, createdWithDataCount: 1 });
+    assert.equal(parseImportJournal({ version: 1, supplierId: 'frais', restoredAt: 'x' }, 'frais'), null, 'Journal vidé : plus de bouton');
+    assert.equal(parseImportJournal(journal, 'vins'), null);
   }
 
   console.log('Vérification avant enregistrement : plan unique, produits reliés intacts, journal écrit avant toute modification : OK');

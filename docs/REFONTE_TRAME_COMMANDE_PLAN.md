@@ -514,3 +514,18 @@ tous les mots sont retrouvés ; « PET L » lu comme un litre ; « Bière 1664 b
   forme d'un code. Si le PDF n'a aucun code, la page doit porter son propre quadrillage. Les autres lignes vont dans « Lignes
   sans article ». Une page sans aucune ligne retenue est signalée par son numéro. Limite : sans code ni quadrillage, les
   lignes d'une page de suite sont à saisir à la main.
+- **Contrôle à l'écran, 4 corrections** : (A) article présent deux fois : la première occurrence garde sa proposition, seule
+  la suivante est demandée ; (B) un produit proposé pour une ligne sans réponse n'est pas listé comme retiré ; (C) une seule
+  liste des retraits, celle avec les boutons, le récapitulatif gardant le nombre, l'avertissement et la case ; (D) les échecs
+  d'import restent affichés jusqu'à fermeture.
+
+## 17. Lot 4 : retour, ancien code supprimé (réalisé)
+
+- « Revenir à la trame d'avant » sur la trame d'un fournisseur, à partir du journal du dernier import (lu à la demande, sans
+  nouvelle clé synchronisée) ; confirmation avec le nombre de produits créés qui seront supprimés ; journal vidé ensuite.
+- **Écart au §6** : sur un produit modifié, seules les unités et le colisage reviennent (ventes et stock saisis depuis
+  conservés).
+- Supprimés : bloc « Produits (Vente calcul ratio) », « Créer les nouveaux produits », `useTemplateProductSave`,
+  `TemplateSavePlanDialog`, `templateHistoryTransfer`, `synchronizeOrderTemplateProducts`, `test-template-keep-removed`.
+- Conséquence : une ligne ajoutée à la main devient un produit à la sortie de la case « Produit » (lignes `origin: 'manual'`
+  sans produit ; les lignes anciennes sans `origin` ne créent rien).

@@ -95,7 +95,7 @@ export const computeImportReview = (input: ImportReviewInput): ImportReviewView 
 
   const unresolvedLineIndexes = input.lines.flatMap((_, index) => (filled(index) && links[index] === undefined ? [index] : []));
   const pdfProducts = new Set(input.pdfProductIds);
-  const diff = diffTemplateImport({
+  const fullDiff = diffTemplateImport({
     lines: input.lines,
     links,
     products: input.supplierProducts,
@@ -103,6 +103,11 @@ export const computeImportReview = (input: ImportReviewInput): ImportReviewView 
     // Retiré par défaut seulement si la ligne venait d'un PDF ; sinon « Garder », à chaque import.
     keepByDefaultFor: productId => !pdfProducts.has(productId),
   });
+  // Un produit proposé pour une ligne encore sans réponse n'est pas « retiré » : la question n'est pas tranchée.
+  const pendingProducts = new Set(unresolvedLineIndexes.flatMap(index => (
+    input.matches.find(match => match.lineIndex === index)?.candidates.map(candidate => candidate.productId) ?? []
+  )));
+  const diff = { ...fullDiff, removed: fullDiff.removed.filter(item => !pendingProducts.has(item.productId)) };
   const duplicates = new Set(diff.duplicateProductIds);
   const duplicateLineIndexes = input.lines.flatMap((line, lineIndex) => {
     const link = links[lineIndex];

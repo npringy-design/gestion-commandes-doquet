@@ -14,10 +14,17 @@ Après une courte pause de saisie :
 
 ## Création et suppression
 
-Une ligne sans produit lié n'est jamais créée silencieusement. Le bouton `Créer les produits` ou `Créer les nouveaux produits` reste nécessaire dans ce seul cas.
-Il reste toujours visible dans la page : il est simplement désactivé tant qu'aucune nouvelle ligne exploitable n'attend d'être créée.
+Les produits sont créés par l'enregistrement d'un import PDF (écran « Vérifier avant d'enregistrer ») ou par une ligne
+ajoutée avec « Ajouter un produit » : à la sortie de la case « Produit », la ligne retrouve le produit de même nom s'il
+est libre, sinon un produit est créé. Les autres lignes sans produit ne créent rien.
 
 Retirer une ligne de la trame ne supprime pas automatiquement le produit ni son historique.
+
+## Revenir à la trame d'avant
+
+Après un import, la trame du fournisseur propose « Revenir à la trame d'avant » (un seul retour, le dernier import).
+Le retour remet la trame, les produits retirés (même identifiant), les unités et le colisage des produits modifiés, et
+supprime les produits créés par l'import. Les ventes et le stock enregistrés depuis sur les produits conservés restent.
 
 ## Nouveau produit sur un mois figé
 
@@ -34,4 +41,6 @@ ses douze mois sont ouverts de la même façon, pour lui seul.
 
 ## Non-régression
 
-`scripts/test-order-template-catalog.mjs` vérifie qu'une ligne liée produit une mise à jour automatique du produit et du colisage, qu'une ligne inchangée n'entraîne aucune écriture, que le bouton de création reste visible, qu'une ligne nouvelle n'est jamais créée sans action explicite, qu'un produit existant mais caché est réactivé sans duplication et que les créations sont insérées alphabétiquement. `scripts/test-ratio-freeze-model.mjs` protège l'ouverture isolée des douze mois d'un nouveau produit.
+`scripts/test-order-template-catalog.mjs` vérifie la mise à jour automatique d'une ligne liée et la création d'une ligne
+ajoutée ; `scripts/test-order-template-import-save.mjs` l'enregistrement d'un import et le retour à la trame d'avant ;
+`scripts/test-ratio-freeze-model.mjs` l'ouverture isolée des douze mois d'un nouveau produit.

@@ -1,7 +1,7 @@
 // =============================================================
 // components/Toast.tsx
 // Système de notifications toast (messages d'erreur/succès)
-// Affiché en bas à droite, disparaît automatiquement après 4s
+// Affiché en bas à droite, disparaît après 4s, sauf message « persistent » (fermé par l'utilisateur).
 //
 // Usage depuis n'importe quelle page :
 //   const { showToast } = useToast();
@@ -21,7 +21,7 @@ interface ToastMessage {
 }
 
 interface ToastContextValue {
-  showToast: (message: string, type?: ToastType) => void;
+  showToast: (message: string, type?: ToastType, options?: { persistent?: boolean }) => void;
 }
 
 // --- Contexte React ---
@@ -31,9 +31,10 @@ const ToastContext = createContext<ToastContextValue | null>(null);
 export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
-  const showToast = useCallback((message: string, type: ToastType = 'info') => {
+  const showToast = useCallback((message: string, type: ToastType = 'info', options?: { persistent?: boolean }) => {
     const id = Date.now();
     setToasts(prev => [...prev, { id, message, type }]);
+    if (options?.persistent) return;
     // Disparaît automatiquement après 4 secondes
     setTimeout(() => {
       setToasts(prev => prev.filter(t => t.id !== id));
@@ -128,6 +129,7 @@ const ToastItem: React.FC<{ toast: ToastMessage; onDismiss: (id: number) => void
       <p className="flex-1 text-sm font-bold text-slate-700 leading-snug">{toast.message}</p>
       <button
         onClick={() => onDismiss(toast.id)}
+        aria-label="Fermer"
         className="text-slate-300 hover:text-slate-500 transition-colors shrink-0 mt-0.5"
       >
         <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">

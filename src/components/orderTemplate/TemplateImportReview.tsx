@@ -111,7 +111,7 @@ const TemplateImportReview: React.FC<TemplateImportReviewProps> = ({
   ));
 
   const removalWarning = view.removalWarning && (
-    <p role="alert" className="mt-4 rounded-lg border border-amber-400 bg-amber-50 p-3 text-sm font-black text-amber-900">
+    <p role="alert" className="mt-2 rounded-lg border border-amber-400 bg-amber-50 p-3 text-sm font-black text-amber-900">
       {view.removalWarning.message}
     </p>
   );
@@ -187,7 +187,7 @@ const TemplateImportReview: React.FC<TemplateImportReviewProps> = ({
           )}
           {renderModified()}
           {diff.removed.length > 0 && (
-            <details className="mt-4">
+            <details className="mt-4" open={removedItems.length > 0 || undefined}>
               <summary className="cursor-pointer font-black">
                 Produits existants non reliés à une ligne du PDF ({diff.removed.length})
               </summary>
@@ -203,7 +203,6 @@ const TemplateImportReview: React.FC<TemplateImportReviewProps> = ({
               </ul>
             </details>
           )}
-          {removalWarning}
         </div>
       ) : (
         <>
@@ -248,7 +247,6 @@ const TemplateImportReview: React.FC<TemplateImportReviewProps> = ({
               </ul>
             </div>
           )}
-          {removalWarning}
           <p className="mt-4 text-sm text-[#6A432D]">{diff.unchangedCount} produit(s) inchangé(s).</p>
         </>
       )}
@@ -256,9 +254,7 @@ const TemplateImportReview: React.FC<TemplateImportReviewProps> = ({
       {removedItems.length > 0 && (
         <div className="mt-4 rounded-lg border border-[#E2C39B] p-3 text-sm">
           <h3 className="font-black">{removedItems.length} produit(s) seront retirés</h3>
-          <ul className="mt-1 list-disc pl-5">
-            {removedItems.map(item => <li key={`c-${item.productId}`} className="break-words">{productName(item.productId)}</li>)}
-          </ul>
+          {removalWarning}
           <label className="mt-2 flex items-center gap-2 font-black">
             <input type="checkbox" checked={!removalsToConfirm} onChange={event => onConfirmRemovals(event.target.checked ? removalKey : '')} />
             Je valide ces retraits

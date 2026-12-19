@@ -200,7 +200,7 @@ export const useOrderTemplatePdfImport = ({
       const layouts = rasterLayout ? [{ ...rasterLayout, pageNumber: 1 }] : buildPageLayouts(pages);
       const unreadPages = rasterLayout ? [] : findUnreadPages(pages, layouts);
       if (layouts.length === 0) {
-        showToast('Aucun tableau reconnu dans ce PDF. Vérifie le fichier ou saisis la trame manuellement.', 'warning');
+        showToast('Aucun tableau reconnu dans ce PDF. Vérifie le fichier ou saisis la trame manuellement.', 'warning', { persistent: true });
         setStep('done');
         return;
       }
@@ -261,7 +261,7 @@ export const useOrderTemplatePdfImport = ({
         showToast(toSafeImportErrorMessage(
           err,
           'Impossible de traiter ce PDF. Vérifie qu’il n’est pas corrompu.',
-        ), 'error');
+        ), 'error', { persistent: true });
         setStep('error');
       }
     } finally {
@@ -323,7 +323,7 @@ export const useOrderTemplatePdfImport = ({
         onRolesReady(pending, roles, result.unmatchedPages);
         setStep('done');
       } catch (err) {
-        showToast(toSafeImportErrorMessage(err, 'La lecture des pages suivantes a échoué.'), 'error');
+        showToast(toSafeImportErrorMessage(err, 'La lecture des pages suivantes a échoué.'), 'error', { persistent: true });
         setPendingImport(null);
         setStep('error');
       } finally {

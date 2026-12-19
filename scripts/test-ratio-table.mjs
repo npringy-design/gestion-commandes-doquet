@@ -206,8 +206,6 @@ try {
   assert.match(choiceDialog, /dangerOutline: [^\n]*border-\[#B5412D\] bg-white/);
   assert.doesNotMatch(choiceDialog, /danger:|neutral:/, 'plus de bouton définitif plein');
   assert.match(templatePage, /label: 'Supprimer seulement la ligne, garder le produit',\s*variant: 'primary'[\s\S]*?label: 'Supprimer la ligne ET le produit de Calcul vente ratio \(définitif\)',\s*variant: 'dangerOutline'/);
-  assert.match(templatePage, /border-\[#2F1D14\] bg-\[#2F1D14\][^"]*"\s*>\s*Les garder et les remettre dans la trame[\s\S]*?Les retirer de Calcul vente ratio/, 'option sûre avant l’option définitive');
-  assert.match(templatePage, /border-\[#B5412D\] bg-white[^"]*"\s*>\s*Les retirer de Calcul vente ratio/, '« Les retirer » : rouge contour');
 
   console.log('Tableau OK : une ligne par produit, À vérifier = badge, recherche/filtre sans écriture, même panneau depuis cartes et lignes.');
 } finally {
