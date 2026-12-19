@@ -1,6 +1,7 @@
 import React, { useMemo } from 'react';
 import type { ProductWithHistory } from '../../data';
-import { computeImportReview, getRemovalKey, getRemovalSummary, orderFirstImportRows } from '../../utils/orderTemplateImportReview';
+import { computeImportReview, orderFirstImportRows } from '../../utils/orderTemplateImportReview';
+import type { ImportReviewView } from '../../utils/orderTemplateImportReview';
 import type { LineLink } from '../../utils/orderTemplateImportDiff';
 import TemplateLinkPicker from './TemplateLinkPicker';
 import TemplateAbsentProducts from './TemplateAbsentProducts';
@@ -17,7 +18,7 @@ interface TemplateImportReviewProps {
   onSkipLines: (lineIndexes: number[]) => void;
   onSetKeep: (productIds: string[], kept: boolean) => void;
   onSetSkippedChecked: (checked: boolean) => void;
-  onConfirmRemovals: (key: string) => void;
+  onApplyDefaultKeeps: (undecided: ImportReviewView['undecidedRemovals']) => void;
   onNotThisSupplier: () => void;
   onEditColumns: () => void;
   onCancel: () => void;
@@ -30,7 +31,7 @@ const unitText = (value: string | undefined): string => ((value ?? '').trim() ==
 // Écrans 2 et 2 bis : on vérifie avant d'enregistrer. Rien n'est écrit tant que « Enregistrer la trame » n'est pas cliqué.
 const TemplateImportReview: React.FC<TemplateImportReviewProps> = ({
   review, supplierProducts, supplierNameOf, onChooseLink, onAcceptProposals, onSkipLines, onSetKeep,
-  onSetSkippedChecked, onConfirmRemovals, onNotThisSupplier, onEditColumns, onCancel, onSave,
+  onSetSkippedChecked, onApplyDefaultKeeps, onNotThisSupplier, onEditColumns, onCancel, onSave,
 }) => {
   const view = useMemo(() => computeImportReview({
     lines: review.lines,
@@ -49,17 +50,14 @@ const TemplateImportReview: React.FC<TemplateImportReviewProps> = ({
   const matchOf = (index: number) => review.matches.find(match => match.lineIndex === index);
   const isFirst = review.mode === 'first';
   const { diff } = view;
-  const removedItems = diff.removed.filter(item => !item.kept);
-  const removalKey = getRemovalKey(diff.removed);
-  const removalsToConfirm = removalKey !== '' && removalKey !== review.confirmedRemovalKey;
   const hasSkipped = review.noArticleRows.length > 0 || review.unmatchedPages.length > 0;
   const skippedToCheck = hasSkipped && !review.skippedChecked;
-  const canSave = view.missingAnswers === 0 && !removalsToConfirm && !skippedToCheck && !review.saving;
+  const canSave = view.missingAnswers === 0 && view.undecidedRemovals.length === 0 && !skippedToCheck && !review.saving;
   let saveLabel = 'Enregistrer la trame';
   if (review.saving) saveLabel = 'Enregistrement…';
   else if (view.missingAnswers > 0) saveLabel = `Enregistrer la trame (${view.missingAnswers} réponse(s) manquante(s))`;
   else if (skippedToCheck) saveLabel = 'Enregistrer la trame (lignes écartées à vérifier)';
-  else if (removalsToConfirm) saveLabel = 'Enregistrer la trame (retraits à valider)';
+  else if (view.undecidedRemovals.length > 0) saveLabel = `Enregistrer la trame (${view.undecidedRemovals.length} produit(s) à décider)`;
 
   const renderQuestionRow = (index: number) => {
     const match = matchOf(index);
@@ -113,10 +111,15 @@ const TemplateImportReview: React.FC<TemplateImportReviewProps> = ({
     </div>
   ));
 
-  const removalWarning = view.removalWarning && (
-    <p role="alert" className="mt-2 rounded-lg border border-amber-400 bg-amber-50 p-3 text-sm font-black text-amber-900">
-      {view.removalWarning.message}
-    </p>
+  const absentProducts = (
+    <TemplateAbsentProducts
+      undecided={view.undecidedRemovals}
+      decided={view.decidedRemovals}
+      warning={view.removalWarning}
+      productName={productName}
+      onSetKeep={onSetKeep}
+      onApplyDefaults={() => onApplyDefaultKeeps(view.undecidedRemovals)}
+    />
   );
 
   const firstImport = isFirst ? orderFirstImportRows(review.matches) : null;
@@ -177,7 +180,7 @@ const TemplateImportReview: React.FC<TemplateImportReviewProps> = ({
         <div className="mt-4">
           <p className="text-sm text-[#6A432D]">
             Premier import de ce fournisseur : un seul tableau. {firstImport.sureCount > 0 && `${firstImport.sureCount} ligne(s) sûre(s) ne sont pas listées. `}
-            Les produits déjà présents qui ne sont reliés à aucune ligne restent dans la trame.
+            Pour les produits déjà présents reliés à aucune ligne, choisis « Retirer » ou « Garder ».
           </p>
           {hasProposals && (
             <button type="button" onClick={onAcceptProposals} className={`mt-2 ${primaryButtonClass(true)}`}>
@@ -198,12 +201,10 @@ const TemplateImportReview: React.FC<TemplateImportReviewProps> = ({
           )}
           {renderModified()}
           {diff.removed.length > 0 && (
-            <details className="mt-4" open>
-              <summary className="cursor-pointer font-black">
-                Produits existants non reliés à une ligne du PDF ({diff.removed.length})
-              </summary>
-              <TemplateAbsentProducts items={diff.removed} productName={productName} onSetKeep={onSetKeep} />
-            </details>
+            <div className="mt-4">
+              <h3 className="font-black">Produits existants non reliés à une ligne du PDF ({diff.removed.length})</h3>
+              {absentProducts}
+            </div>
           )}
         </div>
       ) : (
@@ -235,24 +236,11 @@ const TemplateImportReview: React.FC<TemplateImportReviewProps> = ({
             <div className="mt-4">
               <h3 className="font-black">Produits absents du PDF ({diff.removed.length})</h3>
               <p className="text-xs text-[#6A432D]">Un produit venu d’un ancien PDF est retiré par défaut ; un produit saisi à la main est gardé par défaut. Choisis pour chacun.</p>
-              <TemplateAbsentProducts items={diff.removed} productName={productName} onSetKeep={onSetKeep} />
+              {absentProducts}
             </div>
           )}
           <p className="mt-4 text-sm text-[#6A432D]">{diff.unchangedCount} produit(s) inchangé(s).</p>
         </>
-      )}
-
-      {diff.removed.length > 0 && (
-        <div className="mt-4 rounded-lg border border-[#E2C39B] p-3 text-sm">
-          <h3 className="font-black">{getRemovalSummary(diff.removed)}</h3>
-          {removalWarning}
-          {removedItems.length > 0 && (
-            <label className="mt-2 flex items-center gap-2 font-black">
-              <input type="checkbox" checked={!removalsToConfirm} onChange={event => onConfirmRemovals(event.target.checked ? removalKey : '')} />
-              Je valide ces retraits
-            </label>
-          )}
-        </div>
       )}
 
       {review.error && <p className="mt-4 rounded-lg border border-red-300 bg-red-50 p-3 text-sm font-black text-red-900">{review.error}</p>}

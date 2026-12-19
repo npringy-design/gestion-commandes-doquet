@@ -84,8 +84,6 @@ export interface ImportReview extends ImportedPdf {
   keepDecisions: Record<string, boolean>;
   // « J'ai vérifié ces lignes » (lignes sans article, pages non reconnues).
   skippedChecked: boolean;
-  // Liste de retraits validée (getRemovalKey) ; vide : rien de validé.
-  confirmedRemovalKey: string;
   saving: boolean;
   error?: string;
 }

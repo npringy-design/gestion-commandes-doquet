@@ -41,6 +41,9 @@ export interface ImportReviewView {
   skippedCount: number;
   duplicateProductIds: string[];
   removalWarning: RemovalWarning | null;
+  // Produits absents du PDF : encore à décider (bloquent l'enregistrement), puis déjà décidés.
+  undecidedRemovals: TemplateImportDiff['removed'];
+  decidedRemovals: TemplateImportDiff['removed'];
   // Réponses qui manquent avant de pouvoir enregistrer (questions ouvertes + produits en double).
   missingAnswers: number;
   keptProductIds: string[];
@@ -65,17 +68,18 @@ export const getRemovalWarning = (removedCount: number, totalCount: number): Rem
   };
 };
 
-// Identifie la liste des produits qui seront retirés : la validation tombe dès que la liste change.
-export const getRemovalKey = (removed: TemplateImportDiff['removed']): string => (
-  removed.filter(item => !item.kept).map(item => item.productId).sort().join('|')
-);
-
 // « Tout garder » / « Tout retirer » : la même réponse pour tous les produits de la liste.
 export const setKeepDecisions = (
   current: Record<string, boolean>,
   productIds: string[],
   kept: boolean,
 ): Record<string, boolean> => ({ ...current, ...Object.fromEntries(productIds.map(id => [id, kept])) });
+
+// « Appliquer les choix par défaut » : retiré si la ligne venait d'un PDF, gardé si elle a été saisie à la main.
+export const applyDefaultKeeps = (
+  current: Record<string, boolean>,
+  undecided: TemplateImportDiff['removed'],
+): Record<string, boolean> => ({ ...current, ...Object.fromEntries(undecided.map(item => [item.productId, item.kept])) });
 
 export const getRemovalSummary = (removed: TemplateImportDiff['removed']): string => {
   const keptCount = removed.filter(item => item.kept).length;
@@ -144,7 +148,10 @@ export const computeImportReview = (input: ImportReviewInput): ImportReviewView 
     const rightOpen = unresolvedLineIndexes.includes(right) ? 0 : 1;
     return leftOpen - rightOpen || left - right;
   });
-  const removedCount = diff.removed.filter(item => !item.kept).length;
+  const undecidedRemovals = diff.removed.filter(item => input.keepDecisions[item.productId] === undefined);
+  const decidedRemovals = diff.removed.filter(item => input.keepDecisions[item.productId] !== undefined);
+  // Avertissement : sur les produits retirés ; tant que rien n'est décidé, sur les produits absents.
+  const removedCount = decidedRemovals.length === 0 ? diff.removed.length : decidedRemovals.filter(item => !item.kept).length;
   return {
     links,
     diff: { ...diff, unresolvedLineIndexes },
@@ -154,6 +161,8 @@ export const computeImportReview = (input: ImportReviewInput): ImportReviewView 
     skippedCount: links.filter(link => link?.kind === 'skip').length,
     duplicateProductIds: diff.duplicateProductIds,
     removalWarning: getRemovalWarning(removedCount, input.supplierProducts.length),
+    undecidedRemovals,
+    decidedRemovals,
     missingAnswers: unresolvedLineIndexes.length + diff.duplicateProductIds.length,
     keptProductIds: diff.removed.filter(item => item.kept).map(item => item.productId),
   };

@@ -26,7 +26,7 @@ import {
 } from '../utils/orderTemplateProductMatching';
 import { getPdfProductIds, hasPdfRows } from '../utils/orderTemplateRowOrigin';
 import { acceptPreselectedProposals, type LineLink } from '../utils/orderTemplateImportDiff';
-import { computeImportReview, getRemovalKey, setKeepDecisions } from '../utils/orderTemplateImportReview';
+import { applyDefaultKeeps, computeImportReview, setKeepDecisions, type ImportReviewView } from '../utils/orderTemplateImportReview';
 import { buildImportPlan } from '../utils/orderTemplateImportPlan';
 import {
   buildImportJournal,
@@ -103,7 +103,6 @@ export const useOrderTemplateImportFlow = ({
       decisions: {},
       keepDecisions: {},
       skippedChecked: false,
-      confirmedRemovalKey: '',
       saving: false,
     });
   }, [orderTemplatesBySupplier, products]);
@@ -263,8 +262,8 @@ export const useOrderTemplateImportFlow = ({
     setReview(current => (current ? { ...current, skippedChecked: checked, error: undefined } : current));
   };
 
-  const confirmRemovals = (key: string) => {
-    setReview(current => (current ? { ...current, confirmedRemovalKey: key, error: undefined } : current));
+  const applyDefaultRemovals = (undecided: ImportReviewView['undecidedRemovals']) => {
+    setReview(current => (current ? { ...current, keepDecisions: applyDefaultKeeps(current.keepDecisions, undecided), error: undefined } : current));
   };
 
   // Enregistrement unique : plan construit en mémoire, journal écrit d'abord, puis les modifications.
@@ -281,9 +280,7 @@ export const useOrderTemplateImportFlow = ({
       supplierProducts,
       pdfProductIds: review.pdfProductIds,
     });
-    if (view.missingAnswers > 0) return;
-    const removalKey = getRemovalKey(view.diff.removed);
-    if (removalKey !== '' && removalKey !== review.confirmedRemovalKey) return;
+    if (view.missingAnswers > 0 || view.undecidedRemovals.length > 0) return;
     const stamp = Date.now();
     const built = buildImportPlan({
       supplierId,
@@ -390,7 +387,7 @@ export const useOrderTemplateImportFlow = ({
     skipLines,
     setKeep,
     setSkippedChecked,
-    confirmRemovals,
+    applyDefaultRemovals,
     saveReview,
   };
 };
