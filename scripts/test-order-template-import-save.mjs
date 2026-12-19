@@ -447,7 +447,7 @@ try {
     const screen = readFileSync(join(process.cwd(), 'src', 'components', 'orderTemplate', 'TemplateImportReview.tsx'), 'utf8');
     assert.match(screen, /Lignes sans article \(/);
     assert.match(screen, /J’ai vérifié ces lignes/);
-    assert.match(screen, /produit\(s\) seront retirés/);
+    assert.match(screen, /getRemovalSummary/);
     const { getRemovalKey } = modules.orderTemplateImportReview;
     assert.equal(getRemovalKey([{ productId: 'b', kept: false }, { productId: 'c', kept: true }, { productId: 'a', kept: false }]), 'a|b');
   }
@@ -529,7 +529,7 @@ try {
     const read = (...parts) => readFileSync(join(process.cwd(), 'src', ...parts), 'utf8').replace(/\r\n/g, '\n');
     const screen = read('components', 'orderTemplate', 'TemplateImportReview.tsx');
     assert.doesNotMatch(screen, /removedItems\.map/, 'Le récapitulatif ne répète pas la liste');
-    assert.match(screen, /seront retirés<\/h3>\s*\{removalWarning\}/);
+    assert.match(screen, /getRemovalSummary\(diff\.removed\)\}<\/h3>\s*\{removalWarning\}/);
     assert.equal(screen.match(/\{removalWarning\}/g).length, 1);
     const toast = read('components', 'Toast.tsx');
     assert.match(toast, /if \(options\?\.persistent\) return;/);
@@ -623,6 +623,27 @@ try {
     assert.match(read('TemplateLinkPicker.tsx'), /Nouveau produit\s*<\/button>\s*<\/li>\s*\{allowSkip/);
     assert.match(read('TemplateImportReview.tsx'), /Ignorer tous les doublons identiques/);
     assert.match(read('TemplateImportReview.tsx'), /ligne\(s\) ignorée\(s\)/);
+  }
+
+  // 19. Produits absents du PDF : « Retirer » / « Garder », « Tout garder », « Tout retirer », compteur.
+  {
+    const { setKeepDecisions, getRemovalSummary } = modules.orderTemplateImportReview;
+    const products = [product('f', 'Farine', { searchName: '' }), product('s', 'Sel', { searchName: '' }), product('p', 'Poivre', { searchName: '' })];
+    const viewOf = (keepDecisions) => computeImportReview({
+      lines: [lineOf('Farine', 'F1')], matches: [{ lineIndex: 0, level: 'sure', preselectedProductId: 'f', candidates: [], reasons: [] }],
+      decisions: {}, keepDecisions, mode: 'reimport', supplierProducts: products, pdfProductIds: ['f', 's', 'p'],
+    });
+    assert.equal(getRemovalSummary(viewOf({}).diff.removed), '2 retiré(s), 0 gardé(s)', 'Par défaut : retirés');
+    const one = setKeepDecisions({}, ['s'], true);
+    assert.equal(getRemovalSummary(viewOf(one).diff.removed), '1 retiré(s), 1 gardé(s)');
+    assert.equal(getRemovalSummary(viewOf(setKeepDecisions(one, ['s'], false)).diff.removed), '2 retiré(s), 0 gardé(s)');
+    const allKept = viewOf(setKeepDecisions(one, ['s', 'p'], true));
+    assert.equal(getRemovalSummary(allKept.diff.removed), '0 retiré(s), 2 gardé(s)');
+    assert.equal(allKept.removalWarning, null);
+    assert.equal(getRemovalSummary(viewOf(setKeepDecisions({ s: true, p: true }, ['s', 'p'], false)).diff.removed), '2 retiré(s), 0 gardé(s)');
+    const screen = readFileSync(join(process.cwd(), 'src', 'components', 'orderTemplate', 'TemplateImportReview.tsx'), 'utf8');
+    ['Produits absents du PDF (', 'Tout garder', 'Tout retirer', 'aria-pressed={item.kept}', 'aria-pressed={!item.kept}']
+      .forEach((text) => assert.ok(screen.includes(text), text));
   }
 
   console.log('Vérification avant enregistrement : plan unique, produits reliés intacts, journal écrit avant toute modification : OK');

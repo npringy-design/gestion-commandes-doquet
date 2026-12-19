@@ -26,7 +26,7 @@ import {
 } from '../utils/orderTemplateProductMatching';
 import { getPdfProductIds, hasPdfRows } from '../utils/orderTemplateRowOrigin';
 import { acceptPreselectedProposals, type LineLink } from '../utils/orderTemplateImportDiff';
-import { computeImportReview, getRemovalKey } from '../utils/orderTemplateImportReview';
+import { computeImportReview, getRemovalKey, setKeepDecisions } from '../utils/orderTemplateImportReview';
 import { buildImportPlan } from '../utils/orderTemplateImportPlan';
 import {
   buildImportJournal,
@@ -255,8 +255,8 @@ export const useOrderTemplateImportFlow = ({
       : current));
   };
 
-  const setKeep = (productId: string, kept: boolean) => {
-    setReview(current => (current ? { ...current, keepDecisions: { ...current.keepDecisions, [productId]: kept } } : current));
+  const setKeep = (productIds: string[], kept: boolean) => {
+    setReview(current => (current ? { ...current, keepDecisions: setKeepDecisions(current.keepDecisions, productIds, kept) } : current));
   };
 
   const setSkippedChecked = (checked: boolean) => {

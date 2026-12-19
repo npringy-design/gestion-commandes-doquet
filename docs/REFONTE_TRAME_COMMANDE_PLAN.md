@@ -521,6 +521,8 @@ tous les mots sont retrouvés ; « PET L » lu comme un litre ; « Bière 1664 b
 - **Doublons ignorés (correction du lot 4)** : sur une ligne en double, « Ne pas importer (doublon) » (ni produit, ni ligne
   de trame, compte comme répondue) ; contrôle : enregistrées + ignorées = lues + gardées ; « N ligne(s) ignorée(s) » ;
   bouton « Ignorer tous les doublons identiques » (même code et même article que la première occurrence).
+- **Produits absents du PDF (réimport)** : boutons « Retirer » / « Garder » (actif plein), « Tout garder », « Tout retirer » ;
+  récapitulatif « N retiré(s), M gardé(s) ». Règles, seuil et contrôle du nombre de lignes inchangés.
 
 ## 17. Lot 4 : retour, ancien code supprimé (réalisé)
 

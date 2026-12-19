@@ -70,6 +70,18 @@ export const getRemovalKey = (removed: TemplateImportDiff['removed']): string =>
   removed.filter(item => !item.kept).map(item => item.productId).sort().join('|')
 );
 
+// « Tout garder » / « Tout retirer » : la même réponse pour tous les produits de la liste.
+export const setKeepDecisions = (
+  current: Record<string, boolean>,
+  productIds: string[],
+  kept: boolean,
+): Record<string, boolean> => ({ ...current, ...Object.fromEntries(productIds.map(id => [id, kept])) });
+
+export const getRemovalSummary = (removed: TemplateImportDiff['removed']): string => {
+  const keptCount = removed.filter(item => item.kept).length;
+  return `${removed.length - keptCount} retiré(s), ${keptCount} gardé(s)`;
+};
+
 export const computeImportReview = (input: ImportReviewInput): ImportReviewView => {
   const resolved = resolveLineLinks(input.matches, input.decisions);
   const links = [...resolved.links];

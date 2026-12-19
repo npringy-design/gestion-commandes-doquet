@@ -1,6 +1,6 @@
 import React, { useMemo } from 'react';
 import type { ProductWithHistory } from '../../data';
-import { computeImportReview, getRemovalKey, orderFirstImportRows } from '../../utils/orderTemplateImportReview';
+import { computeImportReview, getRemovalKey, getRemovalSummary, orderFirstImportRows } from '../../utils/orderTemplateImportReview';
 import type { LineLink } from '../../utils/orderTemplateImportDiff';
 import TemplateLinkPicker from './TemplateLinkPicker';
 import type { ImportReview } from './orderTemplateTypes';
@@ -14,7 +14,7 @@ interface TemplateImportReviewProps {
   onChooseLink: (lineIndex: number, link: LineLink | undefined) => void;
   onAcceptProposals: () => void;
   onSkipLines: (lineIndexes: number[]) => void;
-  onSetKeep: (productId: string, kept: boolean) => void;
+  onSetKeep: (productIds: string[], kept: boolean) => void;
   onSetSkippedChecked: (checked: boolean) => void;
   onConfirmRemovals: (key: string) => void;
   onNotThisSupplier: () => void;
@@ -25,6 +25,11 @@ interface TemplateImportReviewProps {
 
 const CHANGE_LABELS: Record<string, string> = { storageUnit: 'unité de stockage', packagingUnit: 'conditionnement' };
 const unitText = (value: string | undefined): string => ((value ?? '').trim() === '' ? '(vide)' : (value as string).trim());
+
+// « Retirer » / « Garder » : le bouton actif est plein, l'autre vide.
+const choiceClass = (active: boolean, filled: string, outline: string): string => (
+  `rounded-lg border-2 px-3 py-1 text-xs font-black uppercase ${active ? `${filled} text-white` : `bg-white ${outline}`}`
+);
 
 // Écrans 2 et 2 bis : on vérifie avant d'enregistrer. Rien n'est écrit tant que « Enregistrer la trame » n'est pas cliqué.
 const TemplateImportReview: React.FC<TemplateImportReviewProps> = ({
@@ -205,7 +210,7 @@ const TemplateImportReview: React.FC<TemplateImportReviewProps> = ({
                 {diff.removed.map(item => (
                   <li key={`u-${item.productId}`} className="flex flex-wrap items-center gap-2 py-1">
                     <span className="break-words">{productName(item.productId)}</span>
-                    <button type="button" onClick={() => onSetKeep(item.productId, !item.kept)} className={secondaryButtonClass}>
+                    <button type="button" onClick={() => onSetKeep([item.productId], !item.kept)} className={secondaryButtonClass}>
                       {item.kept ? 'Gardé — retirer' : 'Retiré — garder'}
                     </button>
                   </li>
@@ -241,18 +246,34 @@ const TemplateImportReview: React.FC<TemplateImportReviewProps> = ({
           {renderModified()}
           {diff.removed.length > 0 && (
             <div className="mt-4">
-              <h3 className="font-black">Retirés du PDF ({diff.removed.length})</h3>
+              <h3 className="font-black">Produits absents du PDF ({diff.removed.length})</h3>
+              <p className="text-xs text-[#6A432D]">Par défaut, ils seront retirés de la trame. Clique sur « Garder » pour conserver un produit.</p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                <button type="button" onClick={() => onSetKeep(diff.removed.map(item => item.productId), true)} className={secondaryButtonClass}>Tout garder</button>
+                <button type="button" onClick={() => onSetKeep(diff.removed.map(item => item.productId), false)} className={secondaryButtonClass}>Tout retirer</button>
+              </div>
               <ul className="mt-1 text-sm">
                 {diff.removed.map(item => (
                   <li key={`r-${item.productId}`} className="flex flex-wrap items-center gap-2 py-1">
                     <span className="break-words">{productName(item.productId)}</span>
-                    <button
-                      type="button"
-                      onClick={() => onSetKeep(item.productId, !item.kept)}
-                      className={secondaryButtonClass}
-                    >
-                      {item.kept ? 'Gardé — retirer' : 'Retiré — garder'}
-                    </button>
+                    <span className="flex gap-1">
+                      <button
+                        type="button"
+                        onClick={() => onSetKeep([item.productId], false)}
+                        aria-pressed={!item.kept}
+                        className={choiceClass(!item.kept, 'border-[#B5412D] bg-[#B5412D]', 'border-[#B5412D] text-[#B5412D]')}
+                      >
+                        Retirer
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onSetKeep([item.productId], true)}
+                        aria-pressed={item.kept}
+                        className={choiceClass(item.kept, 'border-green-700 bg-green-700', 'border-green-700 text-green-800')}
+                      >
+                        Garder
+                      </button>
+                    </span>
                   </li>
                 ))}
               </ul>
@@ -262,14 +283,16 @@ const TemplateImportReview: React.FC<TemplateImportReviewProps> = ({
         </>
       )}
 
-      {removedItems.length > 0 && (
+      {diff.removed.length > 0 && (
         <div className="mt-4 rounded-lg border border-[#E2C39B] p-3 text-sm">
-          <h3 className="font-black">{removedItems.length} produit(s) seront retirés</h3>
+          <h3 className="font-black">{getRemovalSummary(diff.removed)}</h3>
           {removalWarning}
-          <label className="mt-2 flex items-center gap-2 font-black">
-            <input type="checkbox" checked={!removalsToConfirm} onChange={event => onConfirmRemovals(event.target.checked ? removalKey : '')} />
-            Je valide ces retraits
-          </label>
+          {removedItems.length > 0 && (
+            <label className="mt-2 flex items-center gap-2 font-black">
+              <input type="checkbox" checked={!removalsToConfirm} onChange={event => onConfirmRemovals(event.target.checked ? removalKey : '')} />
+              Je valide ces retraits
+            </label>
+          )}
         </div>
       )}
 
