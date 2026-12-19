@@ -244,6 +244,17 @@ export const useOrderTemplateImportFlow = ({
       : current));
   };
 
+  // « Ignorer tous les doublons identiques » ; chaque ligne reste modifiable ensuite.
+  const skipLines = (lineIndexes: number[]) => {
+    setReview(current => (current
+      ? {
+        ...current,
+        decisions: { ...current.decisions, ...Object.fromEntries(lineIndexes.map(index => [index, { kind: 'skip' } as const])) },
+        error: undefined,
+      }
+      : current));
+  };
+
   const setKeep = (productId: string, kept: boolean) => {
     setReview(current => (current ? { ...current, keepDecisions: { ...current.keepDecisions, [productId]: kept } } : current));
   };
@@ -376,6 +387,7 @@ export const useOrderTemplateImportFlow = ({
     showAllSuppliers,
     chooseLink,
     acceptProposals,
+    skipLines,
     setKeep,
     setSkippedChecked,
     confirmRemovals,

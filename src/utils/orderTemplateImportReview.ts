@@ -35,6 +35,10 @@ export interface ImportReviewView {
   questionLineIndexes: number[];
   // Lignes dont l'article figure déjà plus haut dans le PDF : une réponse explicite est demandée.
   duplicateArticleLineIndexes: number[];
+  // Parmi elles, celles qui ont aussi le même code que la première occurrence.
+  identicalDuplicateLineIndexes: number[];
+  // Lignes en « Ne pas importer (doublon) ».
+  skippedCount: number;
   duplicateProductIds: string[];
   removalWarning: RemovalWarning | null;
   // Réponses qui manquent avant de pouvoir enregistrer (questions ouvertes + produits en double).
@@ -80,16 +84,20 @@ export const computeImportReview = (input: ImportReviewInput): ImportReviewView 
   }
 
   // Un même article deux fois dans le PDF : jamais relié ni créé tout seul, la réponse est demandée.
-  const seenArticles = new Set<string>();
+  const firstByArticle = new Map<string, ImportedTemplateLine>();
   const duplicateArticleLineIndexes: number[] = [];
+  const identicalDuplicateLineIndexes: number[] = [];
+  const codeOf = (line: ImportedTemplateLine): string => (line.code ?? '').trim();
   input.lines.forEach((line, index) => {
     if (!filled(index)) return;
     const key = normalizeTemplateProductKey('', line.article);
-    if (seenArticles.has(key)) {
+    const first = firstByArticle.get(key);
+    if (first) {
       duplicateArticleLineIndexes.push(index);
+      if (codeOf(first) === codeOf(line)) identicalDuplicateLineIndexes.push(index);
       links[index] = input.decisions[index];
     } else {
-      seenArticles.add(key);
+      firstByArticle.set(key, line);
     }
   });
 
@@ -130,6 +138,8 @@ export const computeImportReview = (input: ImportReviewInput): ImportReviewView 
     diff: { ...diff, unresolvedLineIndexes },
     questionLineIndexes,
     duplicateArticleLineIndexes,
+    identicalDuplicateLineIndexes,
+    skippedCount: links.filter(link => link?.kind === 'skip').length,
     duplicateProductIds: diff.duplicateProductIds,
     removalWarning: getRemovalWarning(removedCount, input.supplierProducts.length),
     missingAnswers: unresolvedLineIndexes.length + diff.duplicateProductIds.length,

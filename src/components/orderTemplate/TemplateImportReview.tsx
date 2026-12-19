@@ -13,6 +13,7 @@ interface TemplateImportReviewProps {
   supplierNameOf: (supplierId: string) => string;
   onChooseLink: (lineIndex: number, link: LineLink | undefined) => void;
   onAcceptProposals: () => void;
+  onSkipLines: (lineIndexes: number[]) => void;
   onSetKeep: (productId: string, kept: boolean) => void;
   onSetSkippedChecked: (checked: boolean) => void;
   onConfirmRemovals: (key: string) => void;
@@ -27,7 +28,7 @@ const unitText = (value: string | undefined): string => ((value ?? '').trim() ==
 
 // Écrans 2 et 2 bis : on vérifie avant d'enregistrer. Rien n'est écrit tant que « Enregistrer la trame » n'est pas cliqué.
 const TemplateImportReview: React.FC<TemplateImportReviewProps> = ({
-  review, supplierProducts, supplierNameOf, onChooseLink, onAcceptProposals, onSetKeep,
+  review, supplierProducts, supplierNameOf, onChooseLink, onAcceptProposals, onSkipLines, onSetKeep,
   onSetSkippedChecked, onConfirmRemovals, onNotThisSupplier, onEditColumns, onCancel, onSave,
 }) => {
   const view = useMemo(() => computeImportReview({
@@ -69,7 +70,7 @@ const TemplateImportReview: React.FC<TemplateImportReviewProps> = ({
           <p className="whitespace-pre-wrap break-words font-semibold">{lineLabel(index)}</p>
           {reasonsOf(index).map(reason => <p key={reason} className="text-xs text-amber-800">{reason}</p>)}
           {view.duplicateArticleLineIndexes.includes(index) && (
-            <p className="text-xs font-black text-[#9B3F21]">Cet article figure déjà plus haut dans le PDF : indique à quel produit il correspond (ou « Nouveau produit »).</p>
+            <p className="text-xs font-black text-[#9B3F21]">Cet article figure déjà plus haut dans le PDF : indique à quel produit il correspond, « Nouveau produit » ou « Ne pas importer ».</p>
           )}
           {duplicate && <p className="text-xs font-black text-[#9B3F21]">Deux lignes du PDF sont reliées à ce même produit : choisis-en un autre pour l’une d’elles.</p>}
         </td>
@@ -80,6 +81,7 @@ const TemplateImportReview: React.FC<TemplateImportReviewProps> = ({
             products={pickerProducts}
             suggestedIds={(match?.candidates ?? []).map(candidate => candidate.productId)}
             onChange={link => onChooseLink(index, link)}
+            allowSkip={view.duplicateArticleLineIndexes.includes(index)}
           />
         </td>
       </tr>
@@ -127,6 +129,12 @@ const TemplateImportReview: React.FC<TemplateImportReviewProps> = ({
   const hasProposals = review.matches.some(match => match.level === 'toConfirm' && match.preselectedProductId !== undefined
     && review.decisions[match.lineIndex] === undefined);
 
+  const skipDuplicatesButton = view.identicalDuplicateLineIndexes.some(index => view.links[index]?.kind !== 'skip') && (
+    <button type="button" onClick={() => onSkipLines(view.identicalDuplicateLineIndexes)} className={`mt-2 mr-2 ${secondaryButtonClass}`}>
+      Ignorer tous les doublons identiques
+    </button>
+  );
+
   return (
     <section className={cardClass}>
       <h2 className="text-xl font-black">Vérifier avant d’enregistrer</h2>
@@ -138,6 +146,7 @@ const TemplateImportReview: React.FC<TemplateImportReviewProps> = ({
           {review.recognized ? 'Ce n’est pas lui' : 'Changer de fournisseur'}
         </button>
       </div>
+      {view.skippedCount > 0 && <p className="mt-2 text-sm font-black">{view.skippedCount} ligne(s) ignorée(s)</p>}
       {hasSkipped && (
         <div className="mt-3 rounded-lg border border-amber-400 bg-amber-50 p-3 text-sm text-amber-900">
           {review.unmatchedPages.length > 0 && (
@@ -174,6 +183,7 @@ const TemplateImportReview: React.FC<TemplateImportReviewProps> = ({
               Accepter les propositions
             </button>
           )}
+          {skipDuplicatesButton}
           {firstShown.length > 0 && (
             <table className="mt-3 w-full table-fixed">
               <thead>
@@ -214,6 +224,7 @@ const TemplateImportReview: React.FC<TemplateImportReviewProps> = ({
                   Accepter les propositions
                 </button>
               )}
+              {skipDuplicatesButton}
               <table className="mt-2 w-full table-fixed">
                 <tbody>{view.questionLineIndexes.map(renderQuestionRow)}</tbody>
               </table>

@@ -7,7 +7,8 @@
 import { normalizeUnitName } from './ratioImportNames';
 import type { ImportedTemplateLine, LineMatch } from './orderTemplateProductMatching';
 
-export type LineLink = { kind: 'product'; productId: string } | { kind: 'new' };
+// « skip » : doublon du PDF que l'utilisateur ne veut pas importer (ni produit, ni ligne de trame).
+export type LineLink = { kind: 'product'; productId: string } | { kind: 'new' } | { kind: 'skip' };
 
 export interface DiffProduct {
   id: string;
@@ -108,6 +109,7 @@ export const diffTemplateImport = (input: {
     if (line.article.trim() === '') return;
     const link = input.links[lineIndex];
     if (link === undefined) { unresolvedLineIndexes.push(lineIndex); return; }
+    if (link.kind === 'skip') return;
     if (link.kind === 'new') { added.push(lineIndex); return; }
     const product = productsById.get(link.productId);
     if (!product) { added.push(lineIndex); return; }

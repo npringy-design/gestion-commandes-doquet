@@ -518,6 +518,9 @@ tous les mots sont retrouvés ; « PET L » lu comme un litre ; « Bière 1664 b
   la suivante est demandée ; (B) un produit proposé pour une ligne sans réponse n'est pas listé comme retiré ; (C) une seule
   liste des retraits, celle avec les boutons, le récapitulatif gardant le nombre, l'avertissement et la case ; (D) les échecs
   d'import restent affichés jusqu'à fermeture.
+- **Doublons ignorés (correction du lot 4)** : sur une ligne en double, « Ne pas importer (doublon) » (ni produit, ni ligne
+  de trame, compte comme répondue) ; contrôle : enregistrées + ignorées = lues + gardées ; « N ligne(s) ignorée(s) » ;
+  bouton « Ignorer tous les doublons identiques » (même code et même article que la première occurrence).
 
 ## 17. Lot 4 : retour, ancien code supprimé (réalisé)
 

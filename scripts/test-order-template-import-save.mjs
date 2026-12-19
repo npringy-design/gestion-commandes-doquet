@@ -575,6 +575,56 @@ try {
     assert.equal(parseImportJournal(journal, 'vins'), null);
   }
 
+  // 18. Doublons du PDF : ignorés, reliés ou créés ; bouton « Ignorer tous les doublons identiques ».
+  {
+    const products = [product('f', 'Farine', { searchName: '' }), product('s', 'Sel', { searchName: '' }), product('b', 'Farine bis', { searchName: '' })];
+    // Farine en double au même code, Sel en double avec un autre code.
+    const lines = [lineOf('Farine', 'F1'), lineOf('Sel', 'S1'), lineOf('Farine', 'F1'), lineOf('Sel', 'S2')];
+    const rows = [{ id: 'a', productId: 'f', article: 'Farine', sourceCode: 'F1', origin: 'pdf' }, { id: 'b', productId: 's', article: 'Sel', sourceCode: 'S1', origin: 'pdf' }];
+    const matches = matchImportLines(lines, { products: products.map(({ id, name, searchName }) => ({ id, name, searchName })), rows }, { mode: 'reimport' }).matches;
+    const viewOf = (decisions) => computeImportReview({
+      lines, matches, decisions, keepDecisions: { b: true }, mode: 'reimport', supplierProducts: products, pdfProductIds: ['f', 's'],
+    });
+    const open = viewOf({});
+    assert.deepEqual(open.duplicateArticleLineIndexes, [2, 3]);
+    assert.deepEqual(open.identicalDuplicateLineIndexes, [2], 'Même nom mais code différent : laissé à choisir');
+    assert.equal(open.links[0].productId, 'f', 'La première occurrence reste reliée');
+    assert.equal(open.links[2], undefined, 'Par défaut : à choisir');
+    assert.equal(open.missingAnswers, 2);
+    const afterButton = viewOf({ 2: { kind: 'skip' } });
+    assert.equal(afterButton.links[3], undefined);
+    assert.equal(afterButton.missingAnswers, 1);
+
+    const planOf = (decisions) => {
+      const view = viewOf(decisions);
+      assert.equal(view.missingAnswers, 0);
+      const built = buildImportPlan({
+        supplierId: 'frais', lines, links: view.links, products, keptProductIds: view.keptProductIds,
+        makeProductId, makeRowId, ...clean(lines),
+      });
+      assert.ok(built.ok, 'Aucun blocage au contrôle du nombre de lignes');
+      return { view, plan: built.plan };
+    };
+    const skipped = planOf({ 2: { kind: 'skip' }, 3: { kind: 'skip' } });
+    assert.equal(skipped.view.skippedCount, 2);
+    assert.deepEqual(skipped.view.diff.added, []);
+    assert.deepEqual(skipped.plan.createdProductIds, [], 'Doublon ignoré : aucun produit créé');
+    assert.deepEqual(skipped.plan.result.linkedRows.map((row) => row.productId), ['f', 's', 'b'], 'Deux lignes lues et une gardée');
+
+    const linked = planOf({ 2: { kind: 'product', productId: 'b' }, 3: { kind: 'skip' } });
+    assert.deepEqual(linked.plan.result.linkedRows.map((row) => row.productId), ['f', 's', 'b']);
+    assert.deepEqual(linked.plan.createdProductIds, []);
+
+    const created = planOf({ 2: { kind: 'new' }, 3: { kind: 'skip' } });
+    assert.equal(created.plan.createdProductIds.length, 1, 'Doublon en « Nouveau produit »');
+    assert.equal(created.plan.result.linkedRows.length, 4);
+
+    const read = (name) => readFileSync(join(process.cwd(), 'src', 'components', 'orderTemplate', name), 'utf8');
+    assert.match(read('TemplateLinkPicker.tsx'), /Nouveau produit\s*<\/button>\s*<\/li>\s*\{allowSkip/);
+    assert.match(read('TemplateImportReview.tsx'), /Ignorer tous les doublons identiques/);
+    assert.match(read('TemplateImportReview.tsx'), /ligne\(s\) ignorée\(s\)/);
+  }
+
   console.log('Vérification avant enregistrement : plan unique, produits reliés intacts, journal écrit avant toute modification : OK');
 } finally {
   rmSync(tempDir, { recursive: true, force: true });

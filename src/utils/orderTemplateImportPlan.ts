@@ -6,8 +6,8 @@
 // Le plan ne passe PAS par la synchronisation de l'ancien enregistrement : celle-ci ignore une ligne au
 // même article et relie par nom ou alias une ligne sans produit. Ici :
 //  - « Nouveau produit » crée toujours un nouveau produit, même si un produit porte déjà ce nom ;
-//  - une ligne du PDF n'est jamais ignorée : lignes enregistrées = lignes lues, moins les lignes sans article
-//    vérifiées par l'utilisateur, plus les lignes gardées ; sinon l'enregistrement est bloqué ;
+//  - une ligne du PDF n'est jamais écartée en silence : lignes enregistrées + doublons ignorés = lignes lues,
+//    moins les lignes sans article vérifiées, plus les lignes gardées ; sinon l'enregistrement est bloqué ;
 //  - les produits reliés gardent leur identifiant (donc historique, ratio, stock et liaison d'inventaire) ;
 //    seules leurs unités changent, et seulement si le PDF en donne une qui diffère (normalizeUnitName).
 // =============================================================
@@ -79,10 +79,12 @@ export const buildImportPlan = (input: ImportPlanInput): ImportPlanResult => {
   const unresolvedLineIndexes: number[] = [];
   const linkedCount = new Map<string, number>();
   const filledLines: number[] = [];
+  let skippedCount = 0;
   input.lines.forEach((line, lineIndex) => {
     if (normalizeTemplateProductName(line.article) === '') return;
-    filledLines.push(lineIndex);
     const link = input.links[lineIndex];
+    if (link?.kind === 'skip') { skippedCount += 1; return; }
+    filledLines.push(lineIndex);
     if (link === undefined) { unresolvedLineIndexes.push(lineIndex); return; }
     if (link.kind === 'product' && productsById.has(link.productId)) {
       linkedCount.set(link.productId, (linkedCount.get(link.productId) ?? 0) + 1);
@@ -157,7 +159,7 @@ export const buildImportPlan = (input: ImportPlanInput): ImportPlanResult => {
   const keptNow = removals.filter(product => input.keptProductIds.includes(product.id));
 
   // Aucune ligne perdue : lignes lues, moins les lignes sans article vérifiées, plus les lignes gardées.
-  if (result.linkedRows.length !== input.readRowCount - input.noArticleRowCount + keptNow.length) {
+  if (result.linkedRows.length + skippedCount !== input.readRowCount - input.noArticleRowCount + keptNow.length) {
     return { ok: false, blocked: { unresolvedLineIndexes: [], duplicateProductIds: [], rowCountMismatch: true } };
   }
 

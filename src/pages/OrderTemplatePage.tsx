@@ -134,6 +134,7 @@ const OrderTemplatePage: React.FC<OrderTemplatePageProps> = ({
     showAllSuppliers,
     chooseLink,
     acceptProposals,
+    skipLines,
     setKeep, setSkippedChecked, confirmRemovals,
     saveReview,
   } = useOrderTemplateImportFlow({
@@ -269,6 +270,7 @@ const OrderTemplatePage: React.FC<OrderTemplatePageProps> = ({
               supplierNameOf={supplierNameOf}
               onChooseLink={chooseLink}
               onAcceptProposals={acceptProposals}
+              onSkipLines={skipLines}
               onSetKeep={setKeep}
               onSetSkippedChecked={setSkippedChecked}
               onConfirmRemovals={confirmRemovals}
