@@ -200,7 +200,7 @@ try {
     'Une trame jamais enregistrée reste reconstruite depuis les produits',
   );
   assert.doesNotMatch(pageSource, /Vider le tableau/, 'L’ancien bouton « Vider le tableau » reste supprimé');
-  assert.match(pageSource, /Supprimer la ligne ET le produit de Calcul vente ratio/, 'Supprimer une ligne liée propose de retirer ou garder le produit');
+  assert.match(pageSource, /label: 'Supprimer le produit'/, 'Supprimer une ligne liée supprime aussi le produit, après confirmation');
   assert.doesNotMatch(pageSource, /TemplateSavePlanDialog|synchronizeOrderTemplateProducts|Les garder et les remettre/, 'Ancien enregistrement supprimé');
 
   console.log('Catalogue trames OK : sauvegarde automatique, ligne ajoutée et paramètres ratio conservés.');

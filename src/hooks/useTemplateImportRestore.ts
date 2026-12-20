@@ -10,6 +10,7 @@ import { getImportJournalKey, type ImportJournal } from '../utils/orderTemplateI
 import {
   getOrderLineRestores,
   parseImportJournal,
+  purgeFromImportJournal,
   restoreProducts,
   restoreTemplates,
   summarizeRestore,
@@ -50,6 +51,22 @@ export const useTemplateImportRestore = ({
     return () => { active = false; };
   }, [supplierId, supabaseLoaded]);
 
+  // Journal vidé : plus de retour possible pour ce fournisseur, et plus de copie de ses produits.
+  const forgetSupplier = (target: string) => {
+    const emptied = { version: 1, supplierId: target, restoredAt: new Date().toISOString() };
+    void writeJournalValue(getImportJournalKey(target), emptied, emptied.restoredAt);
+  };
+
+  const forgetProduct = (target: string, productId: string) => {
+    void readJournalValue(target).then(value => {
+      const current = parseImportJournal(value, target);
+      if (!current) return;
+      const purged = purgeFromImportJournal(current, [productId]);
+      setLoaded(purged);
+      void writeJournalValue(getImportJournalKey(target), purged, new Date().toISOString());
+    });
+  };
+
   const confirmRestore = () => {
     if (!journal || !supplierId) return;
     const restored = restoreProducts(products, journal);
@@ -63,8 +80,7 @@ export const useTemplateImportRestore = ({
     setConfirming(false);
     onRestored();
     showToast('✓ Trame d’avant rétablie', 'success');
-    const emptied = { version: 1, supplierId, restoredAt: new Date().toISOString() };
-    void writeJournalValue(getImportJournalKey(supplierId), emptied, emptied.restoredAt);
+    forgetSupplier(supplierId);
   };
 
   let message = '';
@@ -83,5 +99,7 @@ export const useTemplateImportRestore = ({
     askRestore: () => setConfirming(true),
     cancelRestore: () => setConfirming(false),
     confirmRestore,
+    forgetSupplier,
+    forgetProduct,
   };
 };

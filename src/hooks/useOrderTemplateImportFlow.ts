@@ -52,6 +52,7 @@ interface ImportFlowOptions {
   orderLineStates: Record<string, OrderLineState | undefined>;
   updateOrderLineField: (productId: string, field: OrderLineField, value: number | '') => void;
   openNewRatioProducts: (supplierId: string, productIds: string[]) => void;
+  deleteOrderLineForProduct: (productId: string) => void;
   // Ouvre la trame enregistrée du fournisseur (lignes déjà enregistrées : rien à réécrire).
   enterSavedSupplier: (supplierId: SupplierId, rows: OrderTemplateRow[]) => void;
   onSaved: (message: string) => void;
@@ -69,6 +70,7 @@ export const useOrderTemplateImportFlow = ({
   orderLineStates,
   updateOrderLineField,
   openNewRatioProducts,
+  deleteOrderLineForProduct,
   enterSavedSupplier,
   onSaved,
 }: ImportFlowOptions) => {
@@ -335,6 +337,7 @@ export const useOrderTemplateImportFlow = ({
             updateOrderLineField(created.id, 'packaging', created.packaging);
           });
           result.updates.forEach(update => updateOrderLineField(update.id, 'packaging', update.packaging));
+          result.removals.forEach(removed => deleteOrderLineForProduct(removed.id));
         },
         saveTemplate: () => setOrderTemplatesBySupplier(prev => ({ ...prev, [supplierId]: result.linkedRows })),
         openNewProducts: () => openNewRatioProducts(supplierId, result.productIdsToOpen),

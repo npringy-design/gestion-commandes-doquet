@@ -24,8 +24,8 @@ import type { ImportQualityReport } from '../components/orderTemplate/orderTempl
 import TemplateChoiceDialog from '../components/TemplateChoiceDialog';
 import {
   createProductForAddedRow,
+  getProductRemovedWithRow,
   getOrderTemplateSupplierOptions,
-  linkTemplateRowsToExistingProducts,
   mergeTemplateProductChanges,
 } from '../utils/orderTemplateCatalog';
 import { clearSupplierTemplate, getTemplateSupplierStatus, sortTemplateSupplierStatuses } from '../utils/orderTemplateSupplierStatus';
@@ -147,6 +147,7 @@ const OrderTemplatePage: React.FC<OrderTemplatePageProps> = ({
     orderLineStates,
     updateOrderLineField,
     openNewRatioProducts,
+    deleteOrderLineForProduct,
     enterSavedSupplier,
     onSaved: (message) => { resetImportDisplay(); setSavedNotice(message); },
   });
@@ -157,7 +158,7 @@ const OrderTemplatePage: React.FC<OrderTemplatePageProps> = ({
 
   // « Vider la trame » depuis la liste : fournisseur en attente de confirmation.
   const [clearingSupplierId, setClearingSupplierId] = useState('');
-  const clearingRowCount = supplierStatuses.find(status => status.supplierId === clearingSupplierId)?.rowCount ?? 0;
+  const clearingProductCount = supplierStatuses.find(status => status.supplierId === clearingSupplierId)?.productCount ?? 0;
 
   const restore = useTemplateImportRestore({
     canImport,
@@ -191,25 +192,34 @@ const OrderTemplatePage: React.FC<OrderTemplatePageProps> = ({
 
   const performDeleteRow = (id: string, productToRemove?: ProductWithHistory) => {
     userEditedTemplateRef.current = true;
-    if (productToRemove) removeCatalogProducts([productToRemove]);
+    if (productToRemove) {
+      removeCatalogProducts([productToRemove]);
+      deleteOrderLineForProduct(productToRemove.id);
+      restore.forgetProduct(selectedSupplierId, productToRemove.id);
+    }
     setOrderTemplateRows((prev) => prev.filter((row) => row.id !== id));
   };
 
-  // Une ligne liée à un produit de Calcul vente ratio : on demande s'il faut aussi retirer
-  // le produit (avec ses ratios et son historique) ou le garder.
+  // La trame est la source de Calcul vente ratio : supprimer une ligne supprime son produit, après confirmation.
   const deleteRow = (id: string) => {
-    const row = orderTemplateRows.find((candidate) => candidate.id === id);
-    const linkedId = row && selectedSupplierId
-      ? linkTemplateRowsToExistingProducts([row], products, selectedSupplierId)[0].productId
-      : undefined;
-    const linkedProduct = linkedId
-      ? products.find((product) => product.id === linkedId && product.supplierId === selectedSupplierId)
+    const linkedProduct = selectedSupplierId
+      ? getProductRemovedWithRow(orderTemplateRows, id, products, selectedSupplierId)
       : undefined;
     if (linkedProduct) {
       setChoicePrompt({ kind: 'row', rowId: id, productId: linkedProduct.id, productName: linkedProduct.name });
       return;
     }
     performDeleteRow(id);
+  };
+
+  // « Vider la trame » : tous les produits du fournisseur sont supprimés, comme « Tout retirer » à l'import.
+  const clearSupplier = (supplierId: string) => {
+    if (!canImport) return;
+    const removals = products.filter(product => String(product.supplierId || '') === supplierId);
+    setProducts(prev => mergeTemplateProductChanges({ products: prev, updates: [], creations: [], removals, supplierId }));
+    removals.forEach(product => deleteOrderLineForProduct(product.id));
+    setOrderTemplatesBySupplier(prev => clearSupplierTemplate(prev, supplierId));
+    restore.forgetSupplier(supplierId);
   };
 
   const addEmptyRow = () => {
@@ -336,16 +346,11 @@ const OrderTemplatePage: React.FC<OrderTemplatePageProps> = ({
       {choicePrompt?.kind === 'row' && (
         <TemplateChoiceDialog
           title="Supprimer la ligne"
-          message={`« ${choicePrompt.productName} » est dans Calcul vente ratio avec ses ratios et son historique. Faut-il le supprimer aussi (définitif) ou le garder ?`}
+          message={`« ${choicePrompt.productName} » disparaîtra de la trame et de Vente ratio. Ses ventes et ses ratios sont effacés définitivement.`}
           onClose={() => setChoicePrompt(null)}
           actions={[
             {
-              label: 'Supprimer seulement la ligne, garder le produit',
-              variant: 'primary',
-              onClick: () => { const prompt = choicePrompt; setChoicePrompt(null); performDeleteRow(prompt.rowId); },
-            },
-            {
-              label: 'Supprimer la ligne ET le produit de Calcul vente ratio (définitif)',
+              label: 'Supprimer le produit',
               variant: 'dangerOutline',
               onClick: () => {
                 const prompt = choicePrompt;
@@ -360,7 +365,7 @@ const OrderTemplatePage: React.FC<OrderTemplatePageProps> = ({
       {clearingSupplierId !== '' && (
         <TemplateChoiceDialog
           title={`Vider la trame de ${supplierNameOf(clearingSupplierId)} ?`}
-          message={`Les ${clearingRowCount} lignes seront retirées de la trame ; les produits sont conservés.`}
+          message={`Les ${clearingProductCount} produits disparaîtront de la trame et de Vente ratio. Leurs ventes et leurs ratios sont effacés définitivement.`}
           onClose={() => setClearingSupplierId('')}
           actions={[
             {
@@ -369,8 +374,7 @@ const OrderTemplatePage: React.FC<OrderTemplatePageProps> = ({
               onClick: () => {
                 const supplierId = clearingSupplierId;
                 setClearingSupplierId('');
-                if (!canImport) return;
-                setOrderTemplatesBySupplier(prev => clearSupplierTemplate(prev, supplierId));
+                clearSupplier(supplierId);
               },
             },
             { label: 'Annuler', variant: 'cancel', onClick: () => setClearingSupplierId('') },

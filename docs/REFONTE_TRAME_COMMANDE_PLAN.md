@@ -531,9 +531,12 @@ tous les mots sont retrouvés ; « PET L » lu comme un litre ; « Bière 1664 b
   listés, aucun décidé d'avance, chacun disparaît au choix ; « Tout garder » / « Tout retirer ». Plus de « choix par
   défaut », de « Revoir mes choix », de compteur ni de phrase sur l'origine. Un seul bandeau, calculé sur les produits
   sortants au départ (25 %, sans minimum), tant que la liste n'est pas vide. Aucun utilitaire supprimé.
-- **Liste des fournisseurs** : « Voir la trame » (fiche existante, dès qu'il y a des produits ou une trame) et « Vider la
-  trame » (s'il y a des lignes, avec confirmation). Vider n'efface que les lignes : produits, ventes, ratios, liens et stock
-  restent ; état « Pas de trame ». La mémoire des codes et libellés portée par les lignes est perdue.
+- **Liste des fournisseurs** : « Voir la trame » (fiche existante) et « Vider la trame », avec confirmation.
+- **Règle métier (Nicolas, 20/12/2026)** : la trame est la source de Vente ratio. « Vider la trame », « Supprimer » (fiche) et
+  les retraits d'un import effacent le produit, ses ventes, ses ratios et son stock ; il ne reste que le marqueur technique
+  de suppression. Un produit remis repart de zéro et se rattache dans Vente ratio. « Vider » vide aussi le journal d'import
+  du fournisseur ; « Supprimer » en retire le produit. Après un import, « Revenir à la trame d'avant » garde sa copie
+  jusqu'à l'import suivant.
 
 ## 17. Lot 4 : retour, ancien code supprimé (réalisé)
 

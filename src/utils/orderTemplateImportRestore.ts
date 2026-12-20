@@ -90,3 +90,17 @@ export const summarizeRestore = (
   };
   return { createdCount: created.length, createdWithDataCount: created.filter(hasData).length };
 };
+
+// Un produit supprimé à la main est aussi effacé du journal : « Revenir à la trame d'avant » ne le fait pas
+// réapparaître et ses ventes ne restent pas sauvegardées.
+export const purgeFromImportJournal = (journal: ImportJournal, productIds: string[]): ImportJournal => {
+  const gone = new Set(productIds);
+  return {
+    ...journal,
+    previousRows: journal.previousRows?.filter(row => !row.productId || !gone.has(row.productId)) ?? null,
+    touchedProducts: journal.touchedProducts.filter(product => !gone.has(product.id)),
+    createdProductIds: journal.createdProductIds.filter(id => !gone.has(id)),
+    orderStates: Object.fromEntries(Object.entries(journal.orderStates).filter(([id]) => !gone.has(id))),
+    supplierProductOrder: journal.supplierProductOrder.filter(id => !gone.has(id)),
+  };
+};

@@ -325,3 +325,18 @@ export const createProductForAddedRow = ({
     },
   };
 };
+
+// « Supprimer » une ligne : la trame est la source de Calcul vente ratio, le produit part avec sa ligne, sauf si
+// une autre ligne le porte encore.
+export const getProductRemovedWithRow = (
+  rows: OrderTemplateRow[],
+  rowId: string,
+  products: ProductWithHistory[],
+  supplierId: string,
+): ProductWithHistory | undefined => {
+  const row = rows.find(candidate => candidate.id === rowId);
+  if (!row) return undefined;
+  const productId = linkTemplateRowsToExistingProducts([row], products, supplierId)[0].productId;
+  if (!productId || rows.some(candidate => candidate.id !== rowId && candidate.productId === productId)) return undefined;
+  return products.find(product => product.id === productId && String(product.supplierId || '') === supplierId);
+};

@@ -205,7 +205,7 @@ try {
   assert.match(choiceDialog, /primary: [^\n]*bg-\[#2F1D14\]/);
   assert.match(choiceDialog, /dangerOutline: [^\n]*border-\[#B5412D\] bg-white/);
   assert.doesNotMatch(choiceDialog, /danger:|neutral:/, 'plus de bouton définitif plein');
-  assert.match(templatePage, /label: 'Supprimer seulement la ligne, garder le produit',\s*variant: 'primary'[\s\S]*?label: 'Supprimer la ligne ET le produit de Calcul vente ratio \(définitif\)',\s*variant: 'dangerOutline'/);
+  assert.match(templatePage, /label: 'Supprimer le produit',\s*variant: 'dangerOutline'[\s\S]*?label: 'Annuler'/);
 
   console.log('Tableau OK : une ligne par produit, À vérifier = badge, recherche/filtre sans écriture, même panneau depuis cartes et lignes.');
 } finally {

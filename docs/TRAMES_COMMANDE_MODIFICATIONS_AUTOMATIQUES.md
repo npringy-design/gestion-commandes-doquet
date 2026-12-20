@@ -18,7 +18,8 @@ Les produits sont créés par l'enregistrement d'un import PDF (écran « Vérif
 ajoutée avec « Ajouter un produit » : à la sortie de la case « Produit », la ligne retrouve le produit de même nom s'il
 est libre, sinon un produit est créé. Les autres lignes sans produit ne créent rien.
 
-Retirer une ligne de la trame ne supprime pas automatiquement le produit ni son historique.
+La trame est la source de Calcul vente ratio : « Supprimer » une ligne et « Vider la trame » effacent définitivement le
+produit, ses ventes, ses ratios et son stock. Un produit remis repart de zéro.
 
 ## Revenir à la trame d'avant
 
