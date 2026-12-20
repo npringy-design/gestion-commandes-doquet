@@ -807,3 +807,7 @@ Lot développé sur `codex-setup-staging-workflow`, promu sur `main` le 15/12/20
 
 Retour à la trame d'avant, suppression de l'ancien enregistrement, corrections du contrôle à l'écran. Détail :
 `docs/REFONTE_TRAME_COMMANDE_PLAN.md` §16 et §17. `npm run verify` vert. Aucun SQL. Rien sur `main`.
+
+## Promotion de la refonte Trame commande (20/12/2026)
+
+Refonte de la page Trame commande promue sur `main` le 20/12/2026 après validation de Nicolas : commit d10bca2 (avance rapide depuis 8e1dd25), déploiement PROD dpl_819rEeuCYsaRASYMUiBX3kDr3bPC READY. Aucun SQL. Retour arrière du code : dpl_FpJcTVaM5dGv827HCMgVesEN9AQk (8e1dd25) ; les données supprimées par les nouveaux boutons ne reviennent pas avec ce retour.
