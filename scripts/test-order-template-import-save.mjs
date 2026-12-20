@@ -292,7 +292,7 @@ try {
     assert.deepEqual(first.view.diff.added, [], 'Aucune création sans question');
     assert.ok(first.view.missingAnswers >= 3, 'Les 3 articles inconnus demandent une réponse');
     assert.ok(first.view.diff.removed.every((item) => item.kept), 'Aucun retrait par défaut');
-    assert.equal(first.view.removalWarning, null, 'Rien de retiré par défaut : pas d’avertissement');
+    assert.equal(first.view.removalWarning.removedCount, 16, 'Avertissement sur les produits sortants au départ');
     // Réponses : les inconnus sont de nouveaux produits (réponse explicite).
     const answered = { ...first.input.decisions };
     first.matches.forEach((match) => { if (match.level !== 'sure' && answered[match.lineIndex] === undefined && match.lineIndex >= 30) answered[match.lineIndex] = { kind: 'new' }; });
@@ -399,7 +399,7 @@ try {
       lines: [], matches: [], decisions: {}, keepDecisions: {}, mode: 'first', supplierProducts: products, pdfProductIds: getPdfProductIds(rows),
     });
     assert.equal(view.diff.removed.filter((item) => !item.kept).length, 0, '0 retrait par défaut');
-    assert.equal(view.removalWarning, null);
+    assert.equal(view.removalWarning.removedCount, 56);
   }
 
   // 13. Aucune ligne écartée sans le dire : lignes sans article et pages non reconnues bloquent.
@@ -619,64 +619,42 @@ try {
     assert.match(read('TemplateImportReview.tsx'), /ligne\(s\) ignorée\(s\)/);
   }
 
-  // 19. Produits absents du PDF : on décide de chacun ; le choix fait sort le produit de la liste.
+  // 19. Produits sortants : aucun décidé d'avance, chacun disparaît au clic, bandeau stable.
   {
-    const { setKeepDecisions, applyDefaultKeeps, getRemovalSummary } = modules.orderTemplateImportReview;
+    const { setKeepDecisions } = modules.orderTemplateImportReview;
     const products = ['f', 's', 'p', 'm', 'a', 'b', 'c', 'd'].map((id) => product(id, 'Produit ' + id, { searchName: '' }));
-    const viewOf = (keepDecisions, mode = 'reimport') => computeImportReview({
+    const viewOf = (keepDecisions, supplierProducts = products) => computeImportReview({
       lines: [lineOf('Produit f', 'F1')], matches: [{ lineIndex: 0, level: 'sure', preselectedProductId: 'f', candidates: [], reasons: [] }],
-      decisions: {}, keepDecisions, mode, supplierProducts: products,
-      pdfProductIds: mode === 'first' ? [] : ['f', 's', 'p'],
+      decisions: {}, keepDecisions, mode: 'reimport', supplierProducts, pdfProductIds: ['f', 's'],
     });
     const ids = (items) => items.map((item) => item.productId);
-
     const start = viewOf({});
-    assert.deepEqual(ids(start.undecidedRemovals), ['s', 'p', 'm', 'a', 'b', 'c', 'd'], 'Au départ : tout est à décider, même les produits à la main');
-    assert.equal(start.undecidedRemovals.length > 0 && start.missingAnswers === 0, true, 'Seuls les retraits bloquent');
-    assert.equal(getRemovalSummary(start.decidedRemovals), '0 retiré(s), 0 gardé(s)');
-    assert.equal(start.removalWarning.removedCount, 2, 'Avant tout choix : sur les retraits par défaut (2 sur 8)');
-
+    assert.deepEqual(ids(start.undecidedRemovals), ['s', 'p', 'm', 'a', 'b', 'c', 'd'], 'Aucun produit décidé d’avance');
+    assert.equal(start.removalWarning.removedCount, 7);
     const one = setKeepDecisions({}, ['s'], false);
-    assert.ok(!ids(viewOf(one).undecidedRemovals).includes('s'), 'Le produit décidé disparaît de la liste');
-    assert.equal(getRemovalSummary(viewOf(one).decidedRemovals), '1 retiré(s), 0 gardé(s)');
-    assert.equal(viewOf(one).removalWarning, null, 'Après un choix : sur les produits retirés (1 sur 8)');
-
+    assert.deepEqual(ids(viewOf(one).undecidedRemovals), ['p', 'm', 'a', 'b', 'c', 'd'], 'Disparition au clic');
+    const almost = setKeepDecisions(one, ['p', 'm', 'a', 'b', 'c'], true);
+    assert.deepEqual(viewOf(almost).removalWarning, start.removalWarning, 'Bandeau stable tant que la liste n’est pas vide');
     for (const kept of [true, false]) {
-      const all = viewOf(setKeepDecisions(one, ids(viewOf(one).undecidedRemovals), kept));
-      assert.equal(all.undecidedRemovals.length, 0, 'Plus rien à décider : enregistrement possible');
-      assert.equal(getRemovalSummary(all.decidedRemovals), kept ? '1 retiré(s), 6 gardé(s)' : '7 retiré(s), 0 gardé(s)');
-      assert.equal(all.removalWarning === null, kept);
+      const all = viewOf(setKeepDecisions({}, ids(start.undecidedRemovals), kept));
+      assert.equal(all.undecidedRemovals.length, 0, 'Tout garder / Tout retirer vide la liste');
+      assert.equal(all.removalWarning, null);
+      assert.equal(all.keptProductIds.length, kept ? 7 : 0);
     }
-    const defaults = viewOf(applyDefaultKeeps({}, start.undecidedRemovals));
-    assert.equal(defaults.undecidedRemovals.length, 0);
-    assert.equal(getRemovalSummary(defaults.decidedRemovals), '2 retiré(s), 5 gardé(s)', 'Venu du PDF : retiré ; à la main : gardé');
-    const defaultsAfterChoice = applyDefaultKeeps(setKeepDecisions({}, ['s'], true), viewOf({ s: true }).undecidedRemovals);
-    assert.equal(defaultsAfterChoice.s, true, 'Le choix déjà fait n’est pas écrasé');
-    // « Revoir mes choix » : inverser un choix déjà fait.
-    const inverted = viewOf(setKeepDecisions(applyDefaultKeeps({}, start.undecidedRemovals), ['s'], true));
-    assert.equal(getRemovalSummary(inverted.decidedRemovals), '1 retiré(s), 6 gardé(s)');
-    assert.equal(viewOf({}, 'first').undecidedRemovals.length, 7, 'Premier import : à décider aussi');
+    const none = viewOf({}, []);
+    assert.equal(none.diff.removed.length, 0, 'Fournisseur sans produit : aucune liste');
+    assert.equal(none.removalWarning, null);
 
-    const read = (name) => readFileSync(join(process.cwd(), 'src', 'components', 'orderTemplate', name), 'utf8').replace(/\r\n/g, '\n');
-    const shared = read('TemplateAbsentProducts.tsx');
-    ['Tout garder', 'Tout retirer', 'Appliquer les choix par défaut', 'Revoir mes choix', 'grid-cols-[minmax(0,1fr)_12.5rem]', 'w-24', 'break-words']
+    const read = (...parts) => readFileSync(join(process.cwd(), 'src', ...parts), 'utf8').replace(/\r\n/g, '\n');
+    const shared = read('components', 'orderTemplate', 'TemplateAbsentProducts.tsx');
+    ['Tout garder', 'Tout retirer', 'grid-cols-[minmax(0,1fr)_12.5rem]', 'w-24', 'break-words', 'role="alert"']
       .forEach((text) => assert.ok(shared.includes(text), text));
-    assert.ok(shared.indexOf('role="alert"') < shared.indexOf('Tout garder'), 'Bandeau au-dessus de la liste');
-    const screen = read('TemplateImportReview.tsx');
-    assert.equal(screen.match(/\{absentProducts\}/g).length, 2, 'Même composant au premier import et au réimport');
-    assert.match(screen, /view\.undecidedRemovals\.length === 0/);
+    assert.doesNotMatch(shared, /Appliquer les choix par défaut|Revoir mes choix|getRemovalSummary|aria-pressed/);
+    const screen = read('components', 'orderTemplate', 'TemplateImportReview.tsx');
+    assert.doesNotMatch(screen, /retiré par défaut/);
+    assert.match(screen, /view\.undecidedRemovals\.length === 0/, 'Enregistrement bloqué tant que la liste n’est pas vide');
     assert.match(screen, /produit\(s\) à décider\)/);
-    assert.ok(screen.includes('Un produit venu d’un ancien PDF est retiré par défaut ; un produit saisi à la main est gardé par défaut. Choisis pour chacun.'));
-  }
-
-  // 20. Premier import, 20 produits saisis à la main, aucun choix : pas d'avertissement.
-  {
-    const products = Array.from({ length: 20 }, (_, index) => product('h' + index, 'Saisi ' + index));
-    const view = computeImportReview({
-      lines: [], matches: [], decisions: {}, keepDecisions: {}, mode: 'first', supplierProducts: products, pdfProductIds: [],
-    });
-    assert.equal(view.undecidedRemovals.length, 20);
-    assert.equal(view.removalWarning, null);
+    assert.match(read('hooks', 'useOrderTemplateImportFlow.ts'), /const mode: MatchMode = 'reimport';/);
   }
 
   console.log('Vérification avant enregistrement : plan unique, produits reliés intacts, journal écrit avant toute modification : OK');

@@ -349,3 +349,4 @@ Ne jamais mettre la `SUPABASE_SERVICE_ROLE_KEY` dans une variable commencant par
 - Correction du lot 4 : « Retirer » / « Garder » aussi au premier import (composant partagé), phrase des valeurs par défaut corrigée. `npm run verify` vert. Aucun SQL. Rien sur `main`.
 - Correction du lot 4 : produits absents du PDF, liste « reste à décider » avec boutons alignés, « Appliquer les choix par défaut » et « Revoir mes choix » ; case de validation supprimée. `npm run verify` vert. Aucun SQL. Rien sur `main`.
 - Correction du lot 4 : avant tout choix, l'avertissement « le PDF est-il complet ? » porte sur les retraits par défaut et non sur tous les produits absents. `npm run verify` vert. Aucun SQL. Rien sur `main`.
+- Simplification de l'écran de vérification : mêmes règles pour tous les fournisseurs, produits sortants à décider un par un ou en bloc, sans présélection, un seul bandeau stable. `npm run verify` vert. Aucun SQL. Rien sur `main`.

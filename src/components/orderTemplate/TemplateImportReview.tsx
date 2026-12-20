@@ -232,10 +232,9 @@ const TemplateImportReview: React.FC<TemplateImportReviewProps> = ({
             </div>
           )}
           {renderModified()}
-          {diff.removed.length > 0 && (
+          {view.undecidedRemovals.length > 0 && (
             <div className="mt-4">
-              <h3 className="font-black">Produits absents du PDF ({diff.removed.length})</h3>
-              <p className="text-xs text-[#6A432D]">Un produit venu d’un ancien PDF est retiré par défaut ; un produit saisi à la main est gardé par défaut. Choisis pour chacun.</p>
+              <h3 className="font-black">Produits absents du PDF ({view.undecidedRemovals.length})</h3>
               {absentProducts}
             </div>
           )}

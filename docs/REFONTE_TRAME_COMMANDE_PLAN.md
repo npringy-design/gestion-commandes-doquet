@@ -526,6 +526,11 @@ tous les mots sont retrouvés ; « PET L » lu comme un litre ; « Bière 1664 b
   défaut » ; « N retiré(s), M gardé(s) » et « Revoir mes choix ». Enregistrement bloqué tant qu'il reste à décider ; la case
   « Je valide ces retraits » est supprimée. Avertissement en bandeau, sur les retirés (avant tout choix : sur les retraits
   par défaut, lignes venues d'un PDF) ; seuil : 25 % seul, sans minimum.
+- **Simplification (remplace les points précédents sur ces listes, et le §premier import)** : le PDF remplace l'ancienne
+  trame. Mêmes règles pour tous les fournisseurs : même nom repris et nouveaux ajoutés sans question ; produits sortants
+  listés, aucun décidé d'avance, chacun disparaît au choix ; « Tout garder » / « Tout retirer ». Plus de « choix par
+  défaut », de « Revoir mes choix », de compteur ni de phrase sur l'origine. Un seul bandeau, calculé sur les produits
+  sortants au départ (25 %, sans minimum), tant que la liste n'est pas vide. Aucun utilitaire supprimé.
 
 ## 17. Lot 4 : retour, ancien code supprimé (réalisé)
 

@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import React from 'react';
 import type { TemplateImportDiff } from '../../utils/orderTemplateImportDiff';
-import { getRemovalSummary, type RemovalWarning } from '../../utils/orderTemplateImportReview';
+import { type RemovalWarning } from '../../utils/orderTemplateImportReview';
 import { secondaryButtonClass } from './orderTemplateStyles';
 
 interface TemplateAbsentProductsProps {
@@ -20,13 +20,12 @@ const choiceClass = (active: boolean, filled: string, outline: string): string =
 
 // Produits du fournisseur sans ligne dans le PDF : même liste au premier import et au réimport.
 const TemplateAbsentProducts: React.FC<TemplateAbsentProductsProps> = ({
-  undecided, decided, warning, productName, onSetKeep, onApplyDefaults,
+  undecided, warning, productName, onSetKeep,
 }) => {
-  const [reviewing, setReviewing] = useState(false);
   const allIds = undecided.map(item => item.productId);
 
   // Nom à gauche (il passe à la ligne s'il est long), boutons dans une colonne de largeur fixe à droite.
-  const renderRows = (items: TemplateImportDiff['removed'], isDecided: boolean) => (
+  const renderRows = (items: TemplateImportDiff['removed']) => (
     <ul className="mt-1 text-sm">
       {items.map(item => (
         <li key={item.productId} className="grid grid-cols-[minmax(0,1fr)_12.5rem] items-center gap-2 border-t border-[#E2C39B] py-1">
@@ -35,16 +34,14 @@ const TemplateAbsentProducts: React.FC<TemplateAbsentProductsProps> = ({
             <button
               type="button"
               onClick={() => onSetKeep([item.productId], false)}
-              aria-pressed={isDecided && !item.kept}
-              className={choiceClass(isDecided && !item.kept, 'border-[#B5412D] bg-[#B5412D]', 'border-[#B5412D] text-[#B5412D]')}
+              className={choiceClass(false, 'border-[#B5412D] bg-[#B5412D]', 'border-[#B5412D] text-[#B5412D]')}
             >
               Retirer
             </button>
             <button
               type="button"
               onClick={() => onSetKeep([item.productId], true)}
-              aria-pressed={isDecided && item.kept}
-              className={choiceClass(isDecided && item.kept, 'border-green-700 bg-green-700', 'border-green-700 text-green-800')}
+              className={choiceClass(false, 'border-green-700 bg-green-700', 'border-green-700 text-green-800')}
             >
               Garder
             </button>
@@ -66,20 +63,10 @@ const TemplateAbsentProducts: React.FC<TemplateAbsentProductsProps> = ({
           <div className="mt-2 flex flex-wrap gap-2">
             <button type="button" onClick={() => onSetKeep(allIds, true)} className={secondaryButtonClass}>Tout garder</button>
             <button type="button" onClick={() => onSetKeep(allIds, false)} className={secondaryButtonClass}>Tout retirer</button>
-            <button type="button" onClick={onApplyDefaults} className={secondaryButtonClass}>Appliquer les choix par défaut</button>
           </div>
-          {renderRows(undecided, false)}
+          {renderRows(undecided)}
         </>
       )}
-      <p className="mt-2 text-sm font-black">
-        {getRemovalSummary(decided)}
-        {decided.length > 0 && (
-          <button type="button" onClick={() => setReviewing(current => !current)} aria-expanded={reviewing} className="ml-3 underline">
-            Revoir mes choix
-          </button>
-        )}
-      </p>
-      {reviewing && decided.length > 0 && renderRows(decided, true)}
     </>
   );
 };

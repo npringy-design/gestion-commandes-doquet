@@ -24,7 +24,7 @@ import {
   type ImportedTemplateLine,
   type MatchMode,
 } from '../utils/orderTemplateProductMatching';
-import { getPdfProductIds, hasPdfRows } from '../utils/orderTemplateRowOrigin';
+import { getPdfProductIds } from '../utils/orderTemplateRowOrigin';
 import { acceptPreselectedProposals, type LineLink } from '../utils/orderTemplateImportDiff';
 import { applyDefaultKeeps, computeImportReview, setKeepDecisions, type ImportReviewView } from '../utils/orderTemplateImportReview';
 import { buildImportPlan } from '../utils/orderTemplateImportPlan';
@@ -87,9 +87,9 @@ export const useOrderTemplateImportFlow = ({
   // Ouvre l'écran de vérification pour le fournisseur retenu : rapprochement des lignes avec ses produits.
   const startReview = useCallback((imported: ImportedPdf, supplierId: string, recognized: boolean) => {
     const saved = orderTemplatesBySupplier[supplierId];
-    // Premier import : aucune ligne de la trame enregistrée ne vient d'un PDF (une trame saisie à la main, ou
-    // corrigée à la main, reste un premier import).
-    const mode: MatchMode = hasPdfRows(saved) ? 'reimport' : 'first';
+    // Mêmes règles pour tous les fournisseurs, qu'ils aient ou non déjà importé un PDF : produits au même nom
+    // repris, nouveaux ajoutés sans question. Le mode « first » n'est plus utilisé.
+    const mode: MatchMode = 'reimport';
     const knowledge = buildSupplierKnowledge(supplierId, products, saved);
     const matches = matchImportLines(imported.lines, knowledge, { mode }).matches;
     setTargetPrompt(null);
