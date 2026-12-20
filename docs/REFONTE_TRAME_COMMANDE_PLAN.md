@@ -524,8 +524,8 @@ tous les mots sont retrouvés ; « PET L » lu comme un litre ; « Bière 1664 b
 - **Produits absents (réimport et premier import)**, composant `TemplateAbsentProducts` : la liste ne contient que les
   produits à décider ; « Retirer » / « Garder » en colonne fixe ; « Tout garder », « Tout retirer », « Appliquer les choix par
   défaut » ; « N retiré(s), M gardé(s) » et « Revoir mes choix ». Enregistrement bloqué tant qu'il reste à décider ; la case
-  « Je valide ces retraits » est supprimée. Avertissement en bandeau, sur les retirés (sur les absents avant tout choix),
-  seuil inchangé : 25 %.
+  « Je valide ces retraits » est supprimée. Avertissement en bandeau, sur les retirés (avant tout choix : sur les retraits
+  par défaut, lignes venues d'un PDF) ; seuil : 25 % seul, sans minimum.
 
 ## 17. Lot 4 : retour, ancien code supprimé (réalisé)
 

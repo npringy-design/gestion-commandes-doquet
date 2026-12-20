@@ -292,7 +292,7 @@ try {
     assert.deepEqual(first.view.diff.added, [], 'Aucune création sans question');
     assert.ok(first.view.missingAnswers >= 3, 'Les 3 articles inconnus demandent une réponse');
     assert.ok(first.view.diff.removed.every((item) => item.kept), 'Aucun retrait par défaut');
-    assert.equal(first.view.removalWarning.removedCount, 16, 'Avant tout choix : avertissement sur les produits absents');
+    assert.equal(first.view.removalWarning, null, 'Rien de retiré par défaut : pas d’avertissement');
     // Réponses : les inconnus sont de nouveaux produits (réponse explicite).
     const answered = { ...first.input.decisions };
     first.matches.forEach((match) => { if (match.level !== 'sure' && answered[match.lineIndex] === undefined && match.lineIndex >= 30) answered[match.lineIndex] = { kind: 'new' }; });
@@ -399,7 +399,7 @@ try {
       lines: [], matches: [], decisions: {}, keepDecisions: {}, mode: 'first', supplierProducts: products, pdfProductIds: getPdfProductIds(rows),
     });
     assert.equal(view.diff.removed.filter((item) => !item.kept).length, 0, '0 retrait par défaut');
-    assert.equal(view.removalWarning.removedCount, 56, 'Avant tout choix : avertissement sur les produits absents');
+    assert.equal(view.removalWarning, null);
   }
 
   // 13. Aucune ligne écartée sans le dire : lignes sans article et pages non reconnues bloquent.
@@ -634,7 +634,7 @@ try {
     assert.deepEqual(ids(start.undecidedRemovals), ['s', 'p', 'm', 'a', 'b', 'c', 'd'], 'Au départ : tout est à décider, même les produits à la main');
     assert.equal(start.undecidedRemovals.length > 0 && start.missingAnswers === 0, true, 'Seuls les retraits bloquent');
     assert.equal(getRemovalSummary(start.decidedRemovals), '0 retiré(s), 0 gardé(s)');
-    assert.equal(start.removalWarning.removedCount, 7, 'Avant tout choix : sur les produits absents');
+    assert.equal(start.removalWarning.removedCount, 2, 'Avant tout choix : sur les retraits par défaut (2 sur 8)');
 
     const one = setKeepDecisions({}, ['s'], false);
     assert.ok(!ids(viewOf(one).undecidedRemovals).includes('s'), 'Le produit décidé disparaît de la liste');
@@ -667,6 +667,16 @@ try {
     assert.match(screen, /view\.undecidedRemovals\.length === 0/);
     assert.match(screen, /produit\(s\) à décider\)/);
     assert.ok(screen.includes('Un produit venu d’un ancien PDF est retiré par défaut ; un produit saisi à la main est gardé par défaut. Choisis pour chacun.'));
+  }
+
+  // 20. Premier import, 20 produits saisis à la main, aucun choix : pas d'avertissement.
+  {
+    const products = Array.from({ length: 20 }, (_, index) => product('h' + index, 'Saisi ' + index));
+    const view = computeImportReview({
+      lines: [], matches: [], decisions: {}, keepDecisions: {}, mode: 'first', supplierProducts: products, pdfProductIds: [],
+    });
+    assert.equal(view.undecidedRemovals.length, 20);
+    assert.equal(view.removalWarning, null);
   }
 
   console.log('Vérification avant enregistrement : plan unique, produits reliés intacts, journal écrit avant toute modification : OK');

@@ -150,8 +150,8 @@ export const computeImportReview = (input: ImportReviewInput): ImportReviewView 
   });
   const undecidedRemovals = diff.removed.filter(item => input.keepDecisions[item.productId] === undefined);
   const decidedRemovals = diff.removed.filter(item => input.keepDecisions[item.productId] !== undefined);
-  // Avertissement : sur les produits retirés ; tant que rien n'est décidé, sur les produits absents.
-  const removedCount = decidedRemovals.length === 0 ? diff.removed.length : decidedRemovals.filter(item => !item.kept).length;
+  // Avertissement : sur les produits retirés ; tant que rien n'est décidé, sur ceux qui le seraient par défaut.
+  const removedCount = (decidedRemovals.length === 0 ? diff.removed : decidedRemovals).filter(item => !item.kept).length;
   return {
     links,
     diff: { ...diff, unresolvedLineIndexes },
