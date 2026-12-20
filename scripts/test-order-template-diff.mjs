@@ -7,6 +7,7 @@ const { modules, tempDir } = await loadOrderTemplateModules([
   'ratioImportNames',
   'orderTemplateProductMatching',
   'orderTemplateImportDiff',
+  'orderTemplateCatalog',
   'orderTemplateSupplierStatus',
 ]);
 try {

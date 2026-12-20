@@ -9,6 +9,7 @@
 // =============================================================
 
 import type { OrderTemplateRow } from '../types';
+import { isEmptiedTemplate } from './orderTemplateCatalog';
 
 export type TemplateSupplierState = 'toReimport' | 'noTemplate' | 'upToDate';
 
@@ -40,7 +41,7 @@ export const getTemplateSupplierStatus = (input: {
   const productCount = products.filter(product => String(product.supplierId ?? '') === supplierId).length;
   const saved = templatesBySupplier[supplierId];
   const issues = { otherSupplier: 0, deletedOrUnknownProduct: 0, withoutProduct: 0 };
-  if (!Array.isArray(saved) || saved.length === 0) {
+  if (!Array.isArray(saved) || saved.length === 0 || isEmptiedTemplate(saved, products)) {
     return { supplierId, productCount, rowCount: 0, state: 'noTemplate', issues };
   }
   saved.forEach(row => {
@@ -65,11 +66,10 @@ export const sortTemplateSupplierStatuses = (statuses: TemplateSupplierStatus[])
     .map(item => item.status)
 );
 
-// Boutons d'une ligne fournisseur : « Voir la trame » dès qu'il y a des produits ou une trame,
-// « Vider la trame » aussi : elle supprime les produits du fournisseur et ses lignes.
-export const getTemplateRowActions = (status: Pick<TemplateSupplierStatus, 'productCount' | 'rowCount'>) => ({
-  canView: status.productCount > 0 || status.rowCount > 0,
-  canClear: status.productCount > 0 || status.rowCount > 0,
+// Boutons d'une ligne fournisseur : seulement s'il y a au moins un produit dans sa trame.
+export const getTemplateRowActions = (status: Pick<TemplateSupplierStatus, 'rowCount'>) => ({
+  canView: status.rowCount > 0,
+  canClear: status.rowCount > 0,
 });
 
 // Lignes d'un fournisseur vidées (trame vide voulue, jamais reconstruite depuis les produits). La suppression

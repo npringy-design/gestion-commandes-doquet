@@ -102,6 +102,14 @@ export const keepRemovedProductsInTemplate = (
 // Lignes à afficher pour un fournisseur : sa trame enregistrée, sinon une trame
 // reconstruite depuis ses produits. Jamais le tableau de travail en cours, qui
 // peut appartenir à un autre fournisseur après un changement d'onglet ailleurs.
+// Trame dont toutes les lignes désignent des produits supprimés : elle ne contient plus aucun produit et se
+// comporte comme une absence de trame, même si ses lignes sont encore enregistrées.
+export const isEmptiedTemplate = (rows: OrderTemplateRow[], products: Array<{ id: string }>): boolean => {
+  if (rows.length === 0) return false;
+  const ids = new Set(products.map(product => product.id));
+  return rows.every(row => Boolean(row.productId) && !ids.has(row.productId as string));
+};
+
 export const resolveTemplateRowsForSupplier = (
   catalog: Record<string, OrderTemplateRow[] | undefined>,
   products: ProductWithHistory[],
@@ -111,7 +119,7 @@ export const resolveTemplateRowsForSupplier = (
   // Une trame enregistrée vide (« Vider la trame », dernière ligne supprimée) est un
   // état voulu : seule une trame jamais enregistrée est reconstruite depuis les produits.
   const rows = Array.isArray(savedRows) ? savedRows : buildTemplateRowsFromProducts(products, supplierId);
-  return rows.map(row => ({ ...row }));
+  return isEmptiedTemplate(rows, products) ? [] : rows.map(row => ({ ...row }));
 };
 
 // L'ancienne trame unique ne se migre que tant qu'aucun fournisseur n'a de

@@ -537,6 +537,9 @@ tous les mots sont retrouvés ; « PET L » lu comme un litre ; « Bière 1664 b
   de suppression. Un produit remis repart de zéro et se rattache dans Vente ratio. « Vider » vide aussi le journal d'import
   du fournisseur ; « Supprimer » en retire le produit. Après un import, « Revenir à la trame d'avant » garde sa copie
   jusqu'à l'import suivant.
+- **Affichage d'une trame vidée** : une trame dont toutes les lignes désignent des produits supprimés vaut « Pas de
+  trame » (étiquette, place, fiche vide), même si ses lignes sont encore enregistrées. Boutons seulement s'il y a au moins
+  une ligne. « À réimporter » reste pour les lignes sans produit, celles d'un autre fournisseur ou une trame en partie supprimée.
 
 ## 17. Lot 4 : retour, ancien code supprimé (réalisé)
 

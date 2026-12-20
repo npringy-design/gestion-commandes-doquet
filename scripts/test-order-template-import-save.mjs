@@ -678,7 +678,6 @@ try {
     const status = getTemplateSupplierStatus({ supplierId: 'frais', products: afterClear, templatesBySupplier: cleared });
     assert.deepEqual([status.state, status.productCount], ['noTemplate', 0]);
     assert.deepEqual(getTemplateRowActions(status), { canView: false, canClear: false });
-    assert.equal(getTemplateRowActions({ productCount: 2, rowCount: 0 }).canClear, true);
 
     // Réimport du même PDF : produits neufs, sans doublon ni ancienne vente.
     const matches = matchImportLines(lines, { products: [], rows: [] }, { mode: 'reimport' }).matches;
@@ -711,6 +710,37 @@ try {
     assert.match(page, /removals\.forEach\(product => deleteOrderLineForProduct\(product\.id\)\);/);
     assert.match(page, /restore\.forgetSupplier\(supplierId\)/);
     assert.match(read('hooks', 'useOrderTemplateImportFlow.ts'), /result\.removals\.forEach\(removed => deleteOrderLineForProduct/);
+  }
+
+  // 21. Après « Vider la trame » : comme un fournisseur sans trame, avant et après rechargement.
+  {
+    const { getTemplateSupplierStatus, getTemplateRowActions, sortTemplateSupplierStatuses } = modules.orderTemplateSupplierStatus;
+    const { resolveTemplateRowsForSupplier } = modules.orderTemplateCatalog;
+    const products = [product('z', 'Vin', { supplierId: 'vins' })];
+    const ghost = [{ id: 'a', productId: 'supprime-1', article: 'Farine', origin: 'pdf' }, { id: 'b', productId: 'supprime-2', article: 'Sel', origin: 'pdf' }];
+    const vins = [{ id: 'v', productId: 'z', article: 'Vin' }];
+    // Juste après (lignes vidées) et après rechargement (lignes restées enregistrées).
+    for (const frais of [[], ghost]) {
+      const templatesBySupplier = JSON.parse(JSON.stringify({ frais, vins }));
+      const statuses = ['vins', 'maison', 'frais'].map((supplierId) => getTemplateSupplierStatus({ supplierId, products, templatesBySupplier }));
+      const [, never, emptied] = statuses;
+      assert.deepEqual({ ...emptied, supplierId: 'maison' }, never, 'Identique à un fournisseur sans trame');
+      assert.deepEqual(getTemplateRowActions(emptied), { canView: false, canClear: false });
+      assert.deepEqual(sortTemplateSupplierStatuses(statuses).map((item) => item.supplierId), ['maison', 'frais', 'vins'], 'Pas remonté en tête');
+      assert.deepEqual(resolveTemplateRowsForSupplier(templatesBySupplier, products, 'frais'), []);
+    }
+    // « À réimporter » reste pour les lignes sans produit et une trame en partie seulement supprimée.
+    const partly = getTemplateSupplierStatus({ supplierId: 'vins', products, templatesBySupplier: { vins: [...vins, ghost[0]] } });
+    assert.equal(partly.state, 'toReimport');
+    const unlinked = getTemplateSupplierStatus({ supplierId: 'vins', products, templatesBySupplier: { vins: [{ id: 'x', article: 'Sans produit' }] } });
+    assert.equal(unlinked.state, 'toReimport');
+    // Réimport sur des lignes restées : comme un fournisseur neuf.
+    const lines = [lineOf('Farine', 'F'), lineOf('Sel', 'S')];
+    const matches = matchImportLines(lines, { products: [], rows: ghost }, { mode: 'reimport' }).matches;
+    const view = computeImportReview({ lines, matches, decisions: {}, keepDecisions: {}, mode: 'reimport', supplierProducts: [], pdfProductIds: [] });
+    assert.deepEqual([view.missingAnswers, view.diff.added.length], [0, 2]);
+    const built = buildImportPlan({ supplierId: 'frais', lines, links: view.links, products, keptProductIds: [], makeProductId, makeRowId, ...clean(lines) });
+    assert.equal(built.plan.result.linkedRows.length, 2);
   }
 
   console.log('Vérification avant enregistrement : plan unique, produits reliés intacts, journal écrit avant toute modification : OK');
