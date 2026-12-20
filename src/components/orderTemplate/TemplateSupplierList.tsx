@@ -1,6 +1,6 @@
 import React from 'react';
 import type { SupplierConfig } from '../../types';
-import type { TemplateSupplierStatus } from '../../utils/orderTemplateSupplierStatus';
+import { getTemplateRowActions, type TemplateSupplierStatus } from '../../utils/orderTemplateSupplierStatus';
 import type { ColumnRole } from '../../utils/orderTemplateColumnRoles';
 import TemplateColumnConfirm from './TemplateColumnConfirm';
 import TemplateSupplierAlert from './TemplateSupplierAlert';
@@ -11,7 +11,7 @@ import {
   type PendingImport,
   type ProcessingStep,
 } from './orderTemplateTypes';
-import { cardClass, primaryButtonClass } from './orderTemplateStyles';
+import { cardClass, primaryButtonClass, secondaryButtonClass } from './orderTemplateStyles';
 
 interface TemplateSupplierListProps {
   canImport: boolean;
@@ -30,6 +30,7 @@ interface TemplateSupplierListProps {
   supplierStatuses: TemplateSupplierStatus[];
   supplierNameOf: (supplierId: string) => string;
   onOpenSupplier: (supplierId: string) => void;
+  onClearSupplier: (supplierId: string) => void;
   onChangeRole: (columnIndex: number, role: ColumnRole) => void;
   onConfirmColumns: () => void;
   onCancelImport: () => void;
@@ -44,7 +45,7 @@ interface TemplateSupplierListProps {
 const TemplateSupplierList: React.FC<TemplateSupplierListProps> = ({
   canImport, isProcessing, step, statusLabel, analysisProgress, fileInputRef, onFileInputChange, onDropFile,
   isDragging, setIsDragging, pendingImport, targetPrompt, supplierOptions, supplierStatuses, supplierNameOf,
-  onOpenSupplier, onChangeRole, onConfirmColumns, onCancelImport, onImportRecognized, onChooseSupplier,
+  onOpenSupplier, onClearSupplier, onChangeRole, onConfirmColumns, onCancelImport, onImportRecognized, onChooseSupplier,
   onShowAllSuppliers, onChooseAnotherPdf, onEditColumns,
 }) => {
   const toReviewCount = supplierStatuses.filter(status => status.state !== 'upToDate').length;
@@ -130,7 +131,8 @@ const TemplateSupplierList: React.FC<TemplateSupplierListProps> = ({
                 <tr className="border-b-2 border-[#E2C39B]">
                   <th className="pb-3 pr-4 font-black text-[#2F1D14]">Fournisseur</th>
                   <th className="pb-3 pr-4 font-black text-[#2F1D14]">Produits</th>
-                  <th className="pb-3 font-black text-[#2F1D14]">Trame</th>
+                  <th className="pb-3 pr-4 font-black text-[#2F1D14]">Trame</th>
+                  <th className="w-[19rem] pb-3"><span className="sr-only">Actions</span></th>
                 </tr>
               </thead>
               <tbody>
@@ -147,10 +149,35 @@ const TemplateSupplierList: React.FC<TemplateSupplierListProps> = ({
                       </button>
                     </td>
                     <td className="py-2 pr-4 font-semibold text-[#6A432D]">{status.productCount}</td>
-                    <td className="py-2">
+                    <td className="py-2 pr-4">
                       <span className={`rounded-full px-3 py-1 text-xs font-black ${TEMPLATE_STATE_CLASSES[status.state]}`}>
                         {TEMPLATE_STATE_LABELS[status.state]}
                       </span>
+                    </td>
+                    <td className="py-2">
+                      {/* Deux emplacements de largeur fixe : les boutons restent alignés d'une ligne à l'autre. */}
+                      <div className="grid w-[19rem] grid-cols-2 gap-2">
+                        {getTemplateRowActions(status).canView ? (
+                          <button
+                            type="button"
+                            onClick={() => onOpenSupplier(status.supplierId)}
+                            disabled={!canImport}
+                            className={secondaryButtonClass}
+                          >
+                            Voir la trame
+                          </button>
+                        ) : <span />}
+                        {getTemplateRowActions(status).canClear ? (
+                          <button
+                            type="button"
+                            onClick={() => onClearSupplier(status.supplierId)}
+                            disabled={!canImport}
+                            className={secondaryButtonClass}
+                          >
+                            Vider la trame
+                          </button>
+                        ) : <span />}
+                      </div>
                     </td>
                   </tr>
                 ))}

@@ -28,7 +28,7 @@ import {
   linkTemplateRowsToExistingProducts,
   mergeTemplateProductChanges,
 } from '../utils/orderTemplateCatalog';
-import { getTemplateSupplierStatus, sortTemplateSupplierStatuses } from '../utils/orderTemplateSupplierStatus';
+import { clearSupplierTemplate, getTemplateSupplierStatus, sortTemplateSupplierStatuses } from '../utils/orderTemplateSupplierStatus';
 
 interface OrderTemplatePageProps {
   setView: (v: View) => void;
@@ -154,6 +154,10 @@ const OrderTemplatePage: React.FC<OrderTemplatePageProps> = ({
   const [choicePrompt, setChoicePrompt] = useState<
     { kind: 'row'; rowId: string; productId: string; productName: string } | null
   >(null);
+
+  // « Vider la trame » depuis la liste : fournisseur en attente de confirmation.
+  const [clearingSupplierId, setClearingSupplierId] = useState('');
+  const clearingRowCount = supplierStatuses.find(status => status.supplierId === clearingSupplierId)?.rowCount ?? 0;
 
   const restore = useTemplateImportRestore({
     canImport,
@@ -299,6 +303,7 @@ const OrderTemplatePage: React.FC<OrderTemplatePageProps> = ({
               supplierStatuses={supplierStatuses}
               supplierNameOf={supplierNameOf}
               onOpenSupplier={(supplierId) => openSupplierTemplate(supplierId as SupplierId)}
+              onClearSupplier={setClearingSupplierId}
               onChangeRole={changeColumnRole}
               onConfirmColumns={confirmImport}
               onCancelImport={cancelImport}
@@ -349,6 +354,26 @@ const OrderTemplatePage: React.FC<OrderTemplatePageProps> = ({
               },
             },
             { label: 'Annuler', variant: 'cancel', onClick: () => setChoicePrompt(null) },
+          ]}
+        />
+      )}
+      {clearingSupplierId !== '' && (
+        <TemplateChoiceDialog
+          title={`Vider la trame de ${supplierNameOf(clearingSupplierId)} ?`}
+          message={`Les ${clearingRowCount} lignes seront retirées de la trame ; les produits sont conservés.`}
+          onClose={() => setClearingSupplierId('')}
+          actions={[
+            {
+              label: 'Vider la trame',
+              variant: 'dangerOutline',
+              onClick: () => {
+                const supplierId = clearingSupplierId;
+                setClearingSupplierId('');
+                if (!canImport) return;
+                setOrderTemplatesBySupplier(prev => clearSupplierTemplate(prev, supplierId));
+              },
+            },
+            { label: 'Annuler', variant: 'cancel', onClick: () => setClearingSupplierId('') },
           ]}
         />
       )}

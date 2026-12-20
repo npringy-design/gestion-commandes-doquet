@@ -64,3 +64,17 @@ export const sortTemplateSupplierStatuses = (statuses: TemplateSupplierStatus[])
     ))
     .map(item => item.status)
 );
+
+// Boutons d'une ligne fournisseur : « Voir la trame » dès qu'il y a des produits ou une trame,
+// « Vider la trame » seulement s'il y a des lignes à retirer.
+export const getTemplateRowActions = (status: Pick<TemplateSupplierStatus, 'productCount' | 'rowCount'>) => ({
+  canView: status.productCount > 0 || status.rowCount > 0,
+  canClear: status.rowCount > 0,
+});
+
+// « Vider la trame » : seules les lignes de ce fournisseur sont effacées (trame vide voulue, jamais
+// reconstruite depuis les produits). Produits, ventes, ratios, liens et stock ne sont pas touchés.
+export const clearSupplierTemplate = (
+  templatesBySupplier: Record<string, OrderTemplateRow[]>,
+  supplierId: string,
+): Record<string, OrderTemplateRow[]> => ({ ...templatesBySupplier, [supplierId]: [] });

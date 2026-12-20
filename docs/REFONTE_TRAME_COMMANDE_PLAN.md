@@ -531,6 +531,9 @@ tous les mots sont retrouvés ; « PET L » lu comme un litre ; « Bière 1664 b
   listés, aucun décidé d'avance, chacun disparaît au choix ; « Tout garder » / « Tout retirer ». Plus de « choix par
   défaut », de « Revoir mes choix », de compteur ni de phrase sur l'origine. Un seul bandeau, calculé sur les produits
   sortants au départ (25 %, sans minimum), tant que la liste n'est pas vide. Aucun utilitaire supprimé.
+- **Liste des fournisseurs** : « Voir la trame » (fiche existante, dès qu'il y a des produits ou une trame) et « Vider la
+  trame » (s'il y a des lignes, avec confirmation). Vider n'efface que les lignes : produits, ventes, ratios, liens et stock
+  restent ; état « Pas de trame ». La mémoire des codes et libellés portée par les lignes est perdue.
 
 ## 17. Lot 4 : retour, ancien code supprimé (réalisé)
 
