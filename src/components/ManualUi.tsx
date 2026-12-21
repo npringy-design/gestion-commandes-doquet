@@ -97,6 +97,17 @@ export const SectionHeader: React.FC<{ title: string; subtitle: string; level?: 
   );
 };
 
+// Ligne d'un document du site : nom, ligne grise d'état et bouton de dépôt à droite.
+export const DocumentRow: React.FC<{ title: string; status: string; action?: React.ReactNode }> = ({ title, status, action }) => (
+  <div className="flex items-center justify-between gap-4 py-3">
+    <div className="min-w-0">
+      <h3 className="text-base font-black text-[#2F1D14]">{title}</h3>
+      <p className="mt-0.5 text-sm text-[#9A806A]">{status}</p>
+    </div>
+    {action ? <div className="shrink-0">{action}</div> : null}
+  </div>
+);
+
 export const headerButtonClass =
   'inline-flex cursor-pointer items-center gap-2 rounded-md bg-[#512A16] px-3 py-2 text-sm font-bold text-white hover:bg-[#3A2116] disabled:cursor-not-allowed disabled:opacity-50';
 

@@ -17,7 +17,7 @@ import {
   IconButton,
   ItemCard,
   RefreshIcon,
-  SectionHeader,
+  DocumentRow,
   SnowflakeIcon,
   Tag,
   TrashIcon,
@@ -186,10 +186,11 @@ const ManuelsSection: React.FC = () => {
   );
 
   return (
-    <section className="mt-6 rounded-[24px] border border-[#C89245]/55 bg-white/90 p-4 shadow-sm md:p-6">
-      <SectionHeader
+    <section className="rounded-[24px] border border-[#D8AE77] bg-[#FFF7EA] p-6 shadow-[0_14px_30px_rgba(80,38,18,0.12)]">
+      <h2 className="text-lg font-black text-[#2F1D14]">Documents du site</h2>
+      <DocumentRow
         title="Manuels opératoires"
-        subtitle="Fiches techniques et process du site, consultables depuis la recherche de l’accueil."
+        status={manuels.length === 0 ? 'Aucun manuel déposé' : `${manuels.length} manuel${manuels.length > 1 ? 's' : ''} déposé${manuels.length > 1 ? 's' : ''}`}
         action={canManage ? depositButton : null}
       />
       {busy ? <p className="mt-2 text-sm font-bold text-[#8A4B1F]">{busy}</p> : null}
@@ -262,17 +263,7 @@ const ManuelsSection: React.FC = () => {
       ) : null}
 
       <div className="mt-4 space-y-2">
-        {manuels.length === 0 ? (
-          <div className="rounded-xl border-2 border-dashed border-[#E2C79B] bg-[#FFFBF2] p-6 text-center">
-            <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-xl bg-[#F5ECD9] text-[#8A4B1F]">
-              <DocumentIcon />
-            </div>
-            <p className="mt-3 text-sm font-semibold text-[#512A16]">
-              Dépose ton premier manuel pour le rendre consultable depuis l’accueil.
-            </p>
-            {canManage ? <div className="mt-3 flex justify-center">{depositButton}</div> : null}
-          </div>
-        ) : (
+        {manuels.length === 0 ? null : (
           manuels.map((manuel) => {
             const visual = posteVisual(manuel.poste);
             const fichesLabel = `${manuel.nb_fiches} fiche${manuel.nb_fiches > 1 ? 's' : ''}`;

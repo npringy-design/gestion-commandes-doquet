@@ -567,7 +567,7 @@ const StatsPage: React.FC<StatsPageProps> = ({
       <div className="mx-auto max-w-7xl">
         <main className="p-4 md:p-6">
           {/* En-tête */}
-          <div className="mb-6 flex flex-col gap-4 rounded-[24px] border border-[#C89245]/55 bg-[linear-gradient(135deg,#3A2116_0%,#69331F_58%,#A85F2A_100%)] p-4 shadow-[0_18px_42px_rgba(54,24,12,0.18)] xl:flex-row xl:items-center xl:justify-between [&>h1]:hidden">
+          <div className="mb-6 flex flex-col gap-4 rounded-[24px] border border-[#C89245]/55 bg-[linear-gradient(135deg,#3A2116_0%,#69331F_58%,#A85F2A_100%)] p-4 shadow-[0_18px_42px_rgba(54,24,12,0.18)] [&>h1]:hidden">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
               <h1 className="text-3xl font-black tracking-tight text-[#FFF7EA]">Paramètres</h1>
               <AppNavTile
@@ -587,7 +587,7 @@ const StatsPage: React.FC<StatsPageProps> = ({
             </div>
             <h1 className="text-2xl font-bold text-gray-900">Paramètres</h1>
 
-            <div className="grid gap-2 sm:grid-cols-3 xl:min-w-[560px] [&>button:nth-child(-n+2)]:hidden">
+            <div className="grid grid-cols-5 gap-2 [&>button:nth-child(-n+2)]:hidden [&>button]:w-full [&>button]:justify-center">
               <button
                 type="button"
                 onClick={() => setView('home')}
@@ -610,7 +610,6 @@ const StatsPage: React.FC<StatsPageProps> = ({
                 type="button"
                 onClick={() => canOpenRatios && setView('ratios')}
                 disabled={!canOpenRatios}
-                eyebrow="Calcul"
                 size="md"
               >
                 Vente ratio
@@ -620,7 +619,6 @@ const StatsPage: React.FC<StatsPageProps> = ({
                 type="button"
                 onClick={() => canOpenRatios && setView('prep_ratios')}
                 disabled={!canOpenRatios}
-                eyebrow="Calcul"
                 size="md"
               >
                 Production
@@ -630,7 +628,6 @@ const StatsPage: React.FC<StatsPageProps> = ({
                 type="button"
                 onClick={() => canOpenRatios && setView('take_rate')}
                 disabled={!canOpenRatios}
-                eyebrow="Suivi"
                 size="md"
               >
                 Taux de prise
@@ -640,7 +637,6 @@ const StatsPage: React.FC<StatsPageProps> = ({
                 type="button"
                 onClick={() => canOpenRatios && setView('order_template')}
                 disabled={!canOpenRatios}
-                eyebrow="Import"
                 size="md"
               >
                 Trame commande
@@ -649,7 +645,6 @@ const StatsPage: React.FC<StatsPageProps> = ({
               <AppNavTile
                 type="button"
                 onClick={() => setView('tutorials')}
-                eyebrow="Aide"
                 size="md"
               >
                 Tutoriels
@@ -703,7 +698,10 @@ const StatsPage: React.FC<StatsPageProps> = ({
                   const productionImported = !!prepImportsByMonth[month.key];
                   const importCount = Number(inventoryImported) + Number(productionImported);
                   const statusColor =
-                    importCount === 2 ? 'bg-green-500' : importCount === 1 ? 'bg-orange-500' : 'bg-red-500';
+                    importCount === 2 ? 'bg-green-500' : importCount === 1 ? 'bg-amber-500' : 'bg-gray-300';
+                  const statusTextColor = isSelected
+                    ? importCount === 2 ? 'text-green-300' : importCount === 1 ? 'text-amber-300' : 'text-gray-300'
+                    : importCount === 2 ? 'text-green-700' : importCount === 1 ? 'text-amber-700' : 'text-gray-400';
                   const statusLabel = importCount === 2 ? 'Complet' : importCount === 1 ? 'Partiel' : 'Vide';
 
                   return (
@@ -719,7 +717,7 @@ const StatsPage: React.FC<StatsPageProps> = ({
                     >
                       <span className={`h-2.5 w-2.5 rounded-full ${statusColor}`} />
                       <span className="min-w-0 flex-1">{month.label}</span>
-                      <span className={`text-xs font-black uppercase tracking-wide ${isSelected ? 'text-[#F1C27B]' : 'text-[#9A806A]'}`}>{statusLabel}</span>
+                      <span className={`text-xs font-black uppercase tracking-wide ${statusTextColor}`}>{statusLabel}</span>
                     </button>
                   );
                 })}
@@ -730,12 +728,17 @@ const StatsPage: React.FC<StatsPageProps> = ({
             {/* Section chiffres */}
             <section className="rounded-[24px] border border-[#D8AE77] bg-[#FFF7EA] p-6 shadow-[0_14px_30px_rgba(80,38,18,0.12)] [&_label]:font-black [&_label]:text-[#6A432D]">
               <div className="mb-4 flex items-center justify-between">
-                <h2 className="text-lg font-black text-[#2F1D14]">Chiffres du mois</h2>
+                <h2 className="text-lg font-black text-[#2F1D14]">
+                  {(() => {
+                    const name = selectedMonth.label.toLowerCase();
+                    return /^[aeiouyâéèêîôû]/.test(name) ? `Chiffres d'${name}` : `Chiffres de ${name}`;
+                  })()}
+                </h2>
                 <span
-                  className={`rounded-full px-3 py-1 text-xs font-semibold ${
+                  className={`rounded-full px-3 py-1 text-xs font-black uppercase tracking-wide ${
                     selectedHasNumbers
-                      ? 'bg-[#E8F0DE] text-[#4D613C]'
-                      : 'bg-[#F6DEB1] text-[#7B4B2A]'
+                      ? 'bg-green-100 text-green-800'
+                      : 'bg-amber-100 text-amber-900'
                   }`}
                 >
                   {selectedHasNumbers ? '✓ Complété' : 'À saisir'}
@@ -770,98 +773,68 @@ const StatsPage: React.FC<StatsPageProps> = ({
             <div className="grid gap-6 lg:grid-cols-1">
               {/* Imports */}
               <section className="rounded-[24px] border border-[#D8AE77] bg-[#FFF7EA] p-6 shadow-[0_14px_30px_rgba(80,38,18,0.12)]">
-                <h2 className="mb-4 text-lg font-black text-[#2F1D14]">Imports fichiers</h2>
+                <h2 className="mb-4 text-lg font-black text-[#2F1D14]">Imports de fichiers</h2>
 
                 <div className="grid gap-4 md:grid-cols-2">
-                  {/* Inventaire */}
-                  <div className="rounded-[18px] border-2 border-[#E2C39B] bg-[#FFFDF8] p-4 shadow-[0_8px_18px_rgba(80,38,18,0.08)]">
-                    <div className="mb-3 flex items-start justify-between">
-                      <div>
-                        <h3 className="font-black text-[#2F1D14]">Inventaire</h3>
-                        <div className="mt-1 flex items-center gap-2">
-                          <span
-                            className={`h-2 w-2 rounded-full ${
-                              selectedHasImport ? 'bg-green-500' : 'bg-gray-300'
-                            }`}
-                          />
-                          <span className="text-sm font-bold text-[#6A432D]">
-                            {selectedHasImport ? 'Importé' : 'Non importé'}
-                          </span>
-                        </div>
-                        {selectedHasImport && selectedInventoryPeriodLabel && (
-                          <p className="mt-0.5 text-xs text-[#9A806A]">
-                            {selectedInventoryPeriodLabel}
-                          </p>
-                        )}
+                  {[
+                    {
+                      key: 'inventory',
+                      title: 'Inventaire',
+                      imported: selectedHasImport,
+                      periodLabel: selectedInventoryPeriodLabel,
+                      onImport: () => canImport && setModalState({ month: selectedMonth.key, target: 'inventory' }),
+                      onRemove: () => removeInventoryForMonth(selectedMonth.key),
+                    },
+                    {
+                      key: 'production',
+                      title: 'Production',
+                      imported: selectedProductionImported,
+                      periodLabel: selectedProductionPeriodLabel,
+                      onImport: () => canImport && setModalState({ month: selectedMonth.key, target: 'production' }),
+                      onRemove: () => removeProductionImportForMonth(selectedMonth.key),
+                    },
+                  ].map((card) => (
+                    <div
+                      key={card.key}
+                      className="flex min-h-[148px] flex-col rounded-[18px] border-2 border-[#E2C39B] bg-[#FFFDF8] p-4 shadow-[0_8px_18px_rgba(80,38,18,0.08)]"
+                    >
+                      <h3 className="text-base font-black text-[#2F1D14]">{card.title}</h3>
+                      <div className="mt-1 flex items-center gap-2">
+                        <span className={`h-2 w-2 rounded-full ${card.imported ? 'bg-green-500' : 'bg-gray-300'}`} />
+                        <span className={`text-sm font-bold ${card.imported ? 'text-green-700' : 'text-gray-500'}`}>
+                          {card.imported ? 'Importé' : 'Non importé'}
+                        </span>
                       </div>
-                      <button
-                        onClick={() => canImport && setModalState({ month: selectedMonth.key, target: 'inventory' })}
-                        disabled={!canImport}
-                        className={`rounded-lg px-4 py-2 text-sm font-semibold transition ${
-                          canImport
-                            ? 'bg-[#C86F24] text-white shadow-[0_4px_0_#8B431C] hover:bg-[#B85F1D]'
-                            : 'cursor-not-allowed bg-[#F4E8D8] text-[#9A806A]'
-                        }`}
-                      >
-                        {selectedHasImport ? 'Modifier' : 'Importer'}
-                      </button>
-                    </div>
+                      <p className="mt-0.5 min-h-[1rem] text-xs text-[#9A806A]">
+                        {card.imported && card.periodLabel ? card.periodLabel : ''}
+                      </p>
 
-                    {selectedHasImport && (
-                      <button
-                        onClick={() => removeInventoryForMonth(selectedMonth.key)}
-                        disabled={!canRemoveImport}
-                        className="w-full rounded-lg border-2 border-[#E7B7A0] bg-[#FFF1EA] px-4 py-2 text-sm font-black text-[#9B3F21] transition hover:bg-white disabled:cursor-not-allowed disabled:opacity-50"
-                      >
-                        Supprimer
-                      </button>
-                    )}
-                  </div>
-
-                  {/* Production */}
-                  <div className="rounded-[18px] border-2 border-[#E2C39B] bg-[#FFFDF8] p-4 shadow-[0_8px_18px_rgba(80,38,18,0.08)]">
-                    <div className="mb-3 flex items-start justify-between">
-                      <div>
-                        <h3 className="font-black text-[#2F1D14]">Production</h3>
-                        <div className="mt-1 flex items-center gap-2">
-                          <span
-                            className={`h-2 w-2 rounded-full ${
-                              selectedProductionImported ? 'bg-green-500' : 'bg-gray-300'
-                            }`}
-                          />
-                          <span className="text-sm font-bold text-[#6A432D]">
-                            {selectedProductionImported ? 'Importé' : 'Non importé'}
-                          </span>
-                        </div>
-                        {selectedProductionImported && selectedProductionPeriodLabel && (
-                          <p className="mt-0.5 text-xs text-[#9A806A]">
-                            {selectedProductionPeriodLabel}
-                          </p>
+                      <div className="mt-auto flex items-center justify-end gap-4 pt-3">
+                        {card.imported && (
+                          <button
+                            type="button"
+                            onClick={card.onRemove}
+                            disabled={!canRemoveImport}
+                            className="text-sm font-bold text-red-600 transition hover:text-red-800 hover:underline disabled:cursor-not-allowed disabled:opacity-50"
+                          >
+                            Supprimer
+                          </button>
                         )}
+                        <button
+                          type="button"
+                          onClick={card.onImport}
+                          disabled={!canImport}
+                          className={`rounded-lg px-4 py-2 text-sm font-semibold transition ${
+                            canImport
+                              ? 'bg-[#C86F24] text-white shadow-[0_4px_0_#8B431C] hover:bg-[#B85F1D]'
+                              : 'cursor-not-allowed bg-[#F4E8D8] text-[#9A806A]'
+                          }`}
+                        >
+                          {card.imported ? 'Modifier' : 'Importer'}
+                        </button>
                       </div>
-                      <button
-                        onClick={() => canImport && setModalState({ month: selectedMonth.key, target: 'production' })}
-                        disabled={!canImport}
-                        className={`rounded-lg px-4 py-2 text-sm font-semibold transition ${
-                          canImport
-                            ? 'bg-[#C86F24] text-white shadow-[0_4px_0_#8B431C] hover:bg-[#B85F1D]'
-                            : 'cursor-not-allowed bg-[#F4E8D8] text-[#9A806A]'
-                        }`}
-                      >
-                        {selectedProductionImported ? 'Modifier' : 'Importer'}
-                      </button>
                     </div>
-
-                    {selectedProductionImported && (
-                      <button
-                        onClick={() => removeProductionImportForMonth(selectedMonth.key)}
-                        disabled={!canRemoveImport}
-                        className="w-full rounded-lg border-2 border-[#E7B7A0] bg-[#FFF1EA] px-4 py-2 text-sm font-black text-[#9B3F21] transition hover:bg-white disabled:cursor-not-allowed disabled:opacity-50"
-                      >
-                        Supprimer
-                      </button>
-                    )}
-                  </div>
+                  ))}
                 </div>
               </section>
 

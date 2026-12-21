@@ -541,6 +541,10 @@ tous les mots sont retrouvés ; « PET L » lu comme un litre ; « Bière 1664 b
   trame » (étiquette, place, fiche vide), même si ses lignes sont encore enregistrées. Boutons seulement s'il y a au moins
   une ligne. « À réimporter » reste pour les lignes sans produit, celles d'un autre fournisseur ou une trame en partie supprimée.
 
+### Page Paramètres : simplification visuelle (hors refonte, TEST uniquement)
+
+Mise en page seule, sans changement de logique, de données ni de libellés de boutons : en-tête avec les 5 raccourcis sur une ligne sans libellés de catégorie ; colonne des mois (points et mots d'état Complet / Partiel / Vide en vert, ambre, gris) ; titre « Chiffres de [mois] » avec badge vert ou ambre ; cartes Inventaire et Production de même structure (état, actions en bas à droite, « Supprimer » en texte rouge visible seulement si importé) ; « Manuels opératoires » et « Allergènes » regroupés sous « Documents du site », une ligne par document, un seul bouton de dépôt. Fichiers : StatsPage.tsx, ManuelsSection.tsx, AllergenesSection.tsx, ManualUi.tsx. À valider à l'écran sur TEST.
+
 ## 17. Lot 4 : retour, ancien code supprimé (réalisé)
 
 - « Revenir à la trame d'avant » sur la trame d'un fournisseur, à partir du journal du dernier import (lu à la demande, sans

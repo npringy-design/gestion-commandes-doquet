@@ -27,7 +27,7 @@ import {
   EyeIcon,
   IconButton,
   ItemCard,
-  SectionHeader,
+  DocumentRow,
   Tag,
   UploadIcon,
   headerButtonClass,
@@ -151,11 +151,10 @@ const AllergenesSection: React.FC = () => {
   );
 
   return (
-    <div className="mt-8 border-t border-[#E2C79B] pt-6">
-      <SectionHeader
-        level={3}
+    <div className="mt-2 border-t border-[#E2C79B]">
+      <DocumentRow
         title="Allergènes"
-        subtitle="Guide officiel des allergènes du site. Un nouveau dépôt remplace le précédent."
+        status={current ? 'Guide déposé' : 'Aucun guide déposé'}
         action={canManage ? depositButton : null}
       />
       {busy ? <p className="mt-2 text-sm font-bold text-[#8A4B1F]">{busy}</p> : null}
@@ -295,15 +294,7 @@ const AllergenesSection: React.FC = () => {
               </div>
             ) : null}
           </>
-        ) : (
-          <div className="rounded-xl border-2 border-dashed border-[#E2C79B] bg-[#FFFBF2] p-6 text-center">
-            <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-xl bg-red-100 text-red-600">
-              <AlertTriangleIcon />
-            </div>
-            <p className="mt-3 text-sm font-semibold text-[#512A16]">Aucun guide des allergènes déposé pour ce site.</p>
-            {canManage ? <div className="mt-3 flex justify-center">{depositButton}</div> : null}
-          </div>
-        )}
+        ) : null}
       </div>
     </div>
   );
