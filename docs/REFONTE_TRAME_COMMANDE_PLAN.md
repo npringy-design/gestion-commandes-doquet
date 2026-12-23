@@ -545,6 +545,17 @@ tous les mots sont retrouvés ; « PET L » lu comme un litre ; « Bière 1664 b
 
 Mise en page seule, sans changement de logique, de données ni de libellés de boutons : en-tête avec les 5 raccourcis sur une ligne sans libellés de catégorie ; colonne des mois (points et mots d'état Complet / Partiel / Vide en vert, ambre, gris) ; titre « Chiffres de [mois] » avec badge vert ou ambre ; cartes Inventaire et Production de même structure (état, actions en bas à droite, « Supprimer » en texte rouge visible seulement si importé) ; « Manuels opératoires » et « Allergènes » regroupés sous « Documents du site », une ligne par document, un seul bouton de dépôt. Fichiers : StatsPage.tsx, ManuelsSection.tsx, AllergenesSection.tsx, ManualUi.tsx. À valider à l'écran sur TEST.
 
+### Page Taux de prise : analyse d'après le classeur de référence (hors refonte, TEST uniquement)
+
+- Classeur de marge : colonnes facultatives « Catégorie », « Sous-famille » et « TVA » (10 ou 20) ; sans elles, import inchangé et la famille sert de catégorie.
+- Ventes : COMPTE_SEUL sur les lignes à PRIX_PLU > 0. Exclus : suffixe L / LIV, « (M) » ou M, carafe, canette, « Coupe 1 boule », catégories de caisse « enfant » et « livraison ».
+- Non repérables : bouteilles plastique (vente à emporter) ; plats et desserts enfants quand l'export n'a pas CATEGORIE.
+- Marge : PV TTC ÷ (1 + TVA) − coût avec la carte actuelle ; sans TVA, « Marge inconnue ». Les marges saisies à la main en euros ou en % n'entrent pas dans cette analyse.
+- Choix à confirmer : catégories comptées dans le TOTAL et seuil (85 %) réglés à l'écran, mémorisés sur le poste seulement.
+- « Produits or » : donnée absente de l'appli, non créée.
+- L'ancienne liste mensuelle reste accessible par « Détail par produit » (règles de marge inchangées).
+- Reste à faire : après import de juillet à octobre et du classeur de marge complété, comparer avec le classeur de référence.
+
 ## 17. Lot 4 : retour, ancien code supprimé (réalisé)
 
 - « Revenir à la trame d'avant » sur la trame d'un fournisseur, à partir du journal du dernier import (lu à la demande, sans

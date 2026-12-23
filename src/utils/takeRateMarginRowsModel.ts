@@ -11,6 +11,10 @@ export type TakeRateMarginCatalogSource = {
   section: string;
   // Libellés de vente de la colonne facultative « Libellé caisse » du classeur.
   cashLabels?: string[];
+  // Colonnes facultatives « Catégorie », « Sous-famille » et « TVA » (10 ou 20).
+  category?: string;
+  subFamily?: string;
+  vatRate?: number;
 };
 
 export type TakeRateMarginMappingRow = {
@@ -25,6 +29,9 @@ export type TakeRateMarginMappingRow = {
   marginSource?: 'auto' | 'manual' | '';
   matchedMarginLabel?: string;
   matchedMarginSheet?: string;
+  category?: string;
+  subFamily?: string;
+  vatRate?: string;
 };
 
 const formatDecimal = (value: number | null): string =>
@@ -73,6 +80,9 @@ export const buildTakeRateRowsFromMarginCatalog = <Row extends TakeRateMarginMap
       marginSource: 'auto',
       matchedMarginLabel: item.label,
       matchedMarginSheet: item.sourceSheet,
+      ...(item.category ? { category: item.category } : {}),
+      ...(item.subFamily ? { subFamily: item.subFamily } : {}),
+      ...(item.vatRate ? { vatRate: String(item.vatRate) } : {}),
     };
   });
 };

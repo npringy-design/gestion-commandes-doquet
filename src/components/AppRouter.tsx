@@ -21,7 +21,7 @@ const UserManagementPage = lazy(() => import('../pages/UserManagementPage'));
 const PrepSheetPage = lazy(() => import('../pages/PrepSheetPage'));
 const PrepRatiosPage = lazy(() => import('../pages/PrepRatiosPage'));
 const TakeRatePage = lazy(() => import('../pages/TakeRatePage'));
-const TakeRateResultsPage = lazy(() => import('../pages/TakeRateResultsPage'));
+const TakeRateAnalysisPage = lazy(() => import('../pages/TakeRateAnalysisPage'));
 const ProductMixPage = lazy(() => import('../pages/ProductMixPage'));
 const OrderTemplatePage = lazy(() => import('../pages/OrderTemplatePage'));
 const TutorialsPage = lazy(() => import('../pages/TutorialsPage'));
@@ -469,10 +469,11 @@ const AppRouter: React.FC<AppRouterProps> = ({
       return renderWithShell(<AccessDenied message="Cette section est réservée aux rôles autorisés pour ce module." />);
     }
     return renderLazyPage(
-      <TakeRateResultsPage
+      <TakeRateAnalysisPage
         setView={setView}
         prepImportsByMonth={state.prepImportsByMonth}
         covers={state.covers}
+        setCovers={canAccessStatsPage(profile) ? state.setCovers : undefined}
         salesHtByMonth={state.salesHtByMonth}
       />,
       'Chargement de la feuille taux de prise…'

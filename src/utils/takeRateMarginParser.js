@@ -34,6 +34,14 @@ const splitCashLabels = (value) => {
     });
 };
 
+// Colonne facultative « TVA » : 10 ou 20 uniquement (« 20 % » ou 0,2 acceptés). Toute autre valeur = inconnue.
+const toVatRate = (value) => {
+  const parsed = toNumber(value);
+  if (parsed === null) return null;
+  const percent = parsed > 0 && parsed < 1 ? Math.round(parsed * 100) : parsed;
+  return percent === 10 || percent === 20 ? percent : null;
+};
+
 const findWorkbookSheetName = (sheetNames, expectedName) => {
   const expectedNormalized = normalize(expectedName);
   return (
@@ -99,7 +107,11 @@ export const parseMarginCatalogFromWorkbook = (workbook, XLSX) => {
     (header) => header.includes('produit') && !isCashLabelHeader(header)
   );
   const cashLabelsCol = findColumn((header) => isCashLabelHeader(header));
-  const familyCol = findColumn((header) => header.includes('famille'));
+  const familyCol = findColumn((header) => header.includes('famille') && !header.startsWith('sous'));
+  // Colonnes facultatives de rangement et de TVA : sans elles, l'import est inchangé.
+  const categoryCol = findColumn((header) => header === 'categorie');
+  const subFamilyCol = findColumn((header) => header === 'sous famille' || header === 'sousfamille');
+  const vatCol = findColumn((header) => header === 'tva' || header === 'taux tva' || header === 'taux de tva');
   const costCol = findColumn(
     (header) => header === 'cr',
     (header) => header.includes('cout') && header.includes('revient'),
@@ -139,6 +151,9 @@ export const parseMarginCatalogFromWorkbook = (workbook, XLSX) => {
       const marginEuro = marginEuroCol === -1 ? null : toNumber(row[marginEuroCol]);
       const marginPercent = marginPercentCol === -1 ? null : toNumber(row[marginPercentCol]);
       const cashLabels = cashLabelsCol === -1 ? [] : splitCashLabels(row[cashLabelsCol]);
+      const category = categoryCol === -1 ? '' : cellText(row[categoryCol]);
+      const subFamily = subFamilyCol === -1 ? '' : cellText(row[subFamilyCol]);
+      const vatRate = vatCol === -1 ? null : toVatRate(row[vatCol]);
       const rowNumber = headerIndex + index + 2;
 
       return {
@@ -151,6 +166,9 @@ export const parseMarginCatalogFromWorkbook = (workbook, XLSX) => {
         sourceSheet: actualSheetName,
         section: family,
         ...(cashLabels.length > 0 ? { cashLabels } : {}),
+        ...(category ? { category } : {}),
+        ...(subFamily ? { subFamily } : {}),
+        ...(vatRate !== null ? { vatRate } : {}),
       };
     })
     .filter(Boolean);

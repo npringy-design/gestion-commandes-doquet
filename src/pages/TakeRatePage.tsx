@@ -74,6 +74,9 @@ export interface TakeRateMappingRow {
   marginSource?: 'auto' | 'manual' | '';
   matchedMarginLabel?: string;
   matchedMarginSheet?: string;
+  category?: string;
+  subFamily?: string;
+  vatRate?: string;
 }
 
 interface TakeRatePageProps {
@@ -104,6 +107,9 @@ const normalizeRow = (row: any): TakeRateMappingRow => ({
   marginSource: row.marginSource === 'manual' || row.marginSource === 'auto' ? row.marginSource : '',
   matchedMarginLabel: String(row.matchedMarginLabel ?? ''),
   matchedMarginSheet: String(row.matchedMarginSheet ?? ''),
+  ...(row.category ? { category: String(row.category) } : {}),
+  ...(row.subFamily ? { subFamily: String(row.subFamily) } : {}),
+  ...(row.vatRate ? { vatRate: String(row.vatRate) } : {}),
 });
 
 const readStoredBaseRows = () => {

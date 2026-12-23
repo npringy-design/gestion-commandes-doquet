@@ -184,6 +184,9 @@ export const buildTakeRateMarginImportPlan = <Row extends TakeRateMarginMappingR
       if (!sameNumber(previous.costHt, row.costHt)) changes.push(`coût ${previous.costHt || '—'} → ${row.costHt || '—'}`);
       if (!sameNumber(previous.sellPriceHt, row.sellPriceHt)) changes.push(`prix ${previous.sellPriceHt || '—'} → ${row.sellPriceHt || '—'}`);
       if (normalizeTakeRateKey(previous.family) !== normalizeTakeRateKey(row.family)) changes.push(`famille ${previous.family || '—'} → ${row.family || '—'}`);
+      if ((previous.category ?? '') !== (row.category ?? '')) changes.push(`catégorie ${previous.category || '—'} → ${row.category || '—'}`);
+      if ((previous.subFamily ?? '') !== (row.subFamily ?? '')) changes.push(`sous-famille ${previous.subFamily || '—'} → ${row.subFamily || '—'}`);
+      if ((previous.vatRate ?? '') !== (row.vatRate ?? '')) changes.push(`TVA ${previous.vatRate || '—'} → ${row.vatRate || '—'}`);
       if (changes.length > 0) updated.push({ label: row.label, changes });
       else unchangedCount += 1;
     }
