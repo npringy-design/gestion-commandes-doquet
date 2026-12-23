@@ -811,3 +811,7 @@ Retour à la trame d'avant, suppression de l'ancien enregistrement, corrections 
 ## Promotion de la refonte Trame commande (20/12/2026)
 
 Refonte de la page Trame commande promue sur `main` le 20/12/2026 après validation de Nicolas : commit d10bca2 (avance rapide depuis 8e1dd25), déploiement PROD dpl_819rEeuCYsaRASYMUiBX3kDr3bPC READY. Aucun SQL. Retour arrière du code : dpl_FpJcTVaM5dGv827HCMgVesEN9AQk (8e1dd25) ; les données supprimées par les nouveaux boutons ne reviennent pas avec ce retour.
+
+## Taux de prise : filtre de catégories et sélecteur de période (23/12/2026, TEST)
+
+Page « Taux de prise » : (1) un clic sur une catégorie isole celle-ci quand toutes sont actives, puis ajoute ou retire ; plus aucune active = retour à « toutes » ; bouton « Tout ». Même réglage stocké (`takeRateAnalysisView`). (2) Sélecteur de période (3 derniers mois par défaut, 6 derniers mois, année en cours, tout, du mois X au mois Y) qui pilote couverts, indicateurs, synthèse, courbe et marges. Au-delà de 6 mois : colonnes compactes, défilement horizontal, première colonne et Tendance / Moyenne / Évol. figées. Courbe en barres jusqu'à 3 mois, en ligne au-delà. Aucun calcul, aucune règle d'exclusion ni marge modifiés. `npm run verify` vert. Aucun SQL. Rien sur `main`. Note : le « §16 » du plan de refonte Trame commande ne concerne pas cette page ; la mise à jour est faite ici.
