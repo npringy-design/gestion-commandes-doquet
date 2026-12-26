@@ -360,3 +360,5 @@ Ne jamais mettre la `SUPABASE_SERVICE_ROLE_KEY` dans une variable commencant par
 - Page Taux de prise : clic sur une catégorie = isole (bouton « Tout »), sélecteur de période (3 derniers mois par défaut) pilotant couverts, indicateurs, synthèse (colonnes compactes et figées au-delà de 6 mois), courbe (barres jusqu'à 3 mois, ligne au-delà) et marges. `npm run verify` vert. Aucun SQL. Rien sur `main`.
 
 - Page Taux de prise : simplification visuelle maximale (chiffre clé, couverts repliés, tableau unique avec dépliage par catégorie, marge et produits à suivre repliés), sans changement de calcul. `npm run verify` vert. Aucun SQL. Rien sur `main`.
+
+- Page Taux de prise : plats exclus d'office du tableau et du total, explication sous le titre, chiffre clé pour 100 couverts, badges des catégories en baisse, ligne de lecture, produit « à pousser » au dépliage. Affichage uniquement. `npm run verify` vert. Aucun SQL. Rien sur `main`.

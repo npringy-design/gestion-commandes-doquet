@@ -15,6 +15,7 @@ import {
 } from '../utils/takeRateCloudModel';
 import {
   buildTakeRateAnalysis,
+  takeRateCategoryOf,
   DEFAULT_HIGH_MARGIN_THRESHOLD,
   isExcludedTakeRateSale,
   readTakeRateAloneSales,
@@ -59,6 +60,13 @@ const format = (value: number, digits: number) =>
 const percent = (value: number | null) => (value === null ? '' : `${format(value, 1)} %`);
 const euro = (value: number | null, digits = 0) => (value === null ? '—' : `${format(value, digits)} €`);
 const ratio = (value: number | null) => (value === null ? '—' : `${format(value * 100, 1)} %`);
+// Catégories de plats : exclues d'office du tableau, du total et du chiffre clé (visibles dans « Détail par produit »).
+const DISH_CATEGORIES = ['boeuf', 'burger', 'poisson', 'ribs et co', 'salade', 'tartines', 'menu'];
+const normalizeCategory = (name: string) =>
+  name.toLowerCase().replace(/œ/g, 'oe').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim();
+const signed = (value: number | null, digits: number) =>
+  value === null ? '—' : `${value < 0 ? '−' : '+'}${format(Math.abs(value), digits)}`;
+
 const monthName = (key: string) => {
   const label = MONTHS_DISPLAY_CONFIG.find(month => month.key === key)?.label ?? key;
   return label.charAt(0) + label.slice(1).toLowerCase();
@@ -127,12 +135,12 @@ const CoversInput: React.FC<{ value: number; disabled: boolean; label: string; o
   );
 };
 
-const arrow = (value: number | null, digits: number, scale = 1) => {
+const arrow = (value: number | null, digits: number, scale = 1, unit = ' pt') => {
   if (value === null) return <span className="text-[#8A6418]">—</span>;
   if (Math.abs(value) < 0.05 / scale) return <span className="text-[#8A6418]">= 0</span>;
   return (
     <span className={value > 0 ? 'text-green-700' : 'text-red-700'}>
-      {value > 0 ? '▲' : '▼'} {format(Math.abs(value) / scale, digits)}{scale === 1 ? ' pt' : ''}
+      {value > 0 ? '▲' : '▼'} {format(Math.abs(value) / scale, digits)}{unit}
     </span>
   );
 };
@@ -144,10 +152,11 @@ const SeriesRow: React.FC<{
   open?: boolean;
   onToggle?: () => void;
   compact?: boolean;
-  perCover?: boolean;
-}> = ({ name, series, level, open, onToggle, compact, perCover }) => {
-  const digits = perCover ? 2 : 1;
-  const scale = perCover ? 100 : 1;
+  total?: boolean;
+  tag?: string;
+}> = ({ name, series, level, open, onToggle, compact, total, tag }) => {
+  const digits = total ? 0 : 1;
+  const scale = 1;
   const value = (rate: number | null) => (rate === null ? '—' : format(rate / scale, digits));
   const sticky = compact ? 'sticky z-10' : '';
   return (
@@ -158,10 +167,11 @@ const SeriesRow: React.FC<{
             <span className="inline-block w-4 text-[#C86F24]">{open ? '▾' : '▸'}</span>{name}
           </button>
         ) : name}
+        {tag ? <span className="ml-3 text-[12px] font-bold text-red-700">{tag}</span> : null}
       </td>
       {series.rates.map((rate, index) => <td key={index} className={cell}>{value(rate)}</td>)}
       <td className={`${cell} bg-inherit ${sticky}`} style={compact ? { right: EVOL_W, minWidth: AVG_W } : undefined}>{value(series.average)}</td>
-      <td className={`${cell} bg-inherit ${sticky}`} style={compact ? { right: 0, minWidth: EVOL_W } : undefined}>{arrow(series.evolution, digits, scale)}</td>
+      <td className={`${cell} bg-inherit ${sticky}`} style={compact ? { right: 0, minWidth: EVOL_W } : undefined}>{arrow(series.evolution, digits, scale, total ? '' : ' pt')}</td>
     </tr>
   );
 };
@@ -257,7 +267,16 @@ const TakeRateAnalysisPage: React.FC<Props> = ({ setView, prepImportsByMonth, co
     return allMonths;
   }, [allMonths, period, customFrom, customTo]);
 
+  const dishCategories = useMemo(
+    () => Array.from(new Set<string>(rows.map(row => takeRateCategoryOf(row)))).filter(name => DISH_CATEGORIES.includes(normalizeCategory(name))),
+    [rows],
+  );
   const analysis = useMemo(
+    () => buildTakeRateAnalysis({ rows, months, threshold: settings.threshold, excludedCategories: [...settings.excluded, ...dishCategories] }),
+    [rows, months, settings, dishCategories],
+  );
+  // Section repliée « Marge et produits à suivre » : inchangée, plats compris.
+  const fullAnalysis = useMemo(
     () => buildTakeRateAnalysis({ rows, months, threshold: settings.threshold, excludedCategories: settings.excluded }),
     [rows, months, settings],
   );
@@ -274,15 +293,21 @@ const TakeRateAnalysisPage: React.FC<Props> = ({ setView, prepImportsByMonth, co
     );
   }
 
-  const { total, totalMargin } = analysis;
+  const { total } = analysis;
+  const { totalMargin } = fullAnalysis;
   const lastRate = total.rates[total.rates.length - 1] ?? null;
   const lastMonth = months[months.length - 1] ?? allMonths[allMonths.length - 1];
   const compact = months.length > COMPACT_FROM;
   const periodLabel = months.length > 0 ? `${monthName(months[0].key)} → ${monthName(months[months.length - 1].key)}` : '';
   const coversEntered = months.filter(month => month.covers > 0).length;
-  const watched = analysis.products
+  const watched = fullAnalysis.products
     .filter(product => profileFilter === 'all' || product.profile === profileFilter)
     .sort((a, b) => b.periodQty - a.periodQty);
+  const falling = analysis.categories
+    .filter(category => category.evolution !== null && category.evolution <= -0.05)
+    .sort((a, b) => (a.evolution ?? 0) - (b.evolution ?? 0));
+  const readingCategory = analysis.categories[0];
+  const readingRate = readingCategory ? readingCategory.rates[readingCategory.rates.length - 1] ?? null : null;
   const linkClass = 'text-[13px] font-bold text-[#C86F24] underline-offset-2 hover:underline';
 
   return (
@@ -290,7 +315,12 @@ const TakeRateAnalysisPage: React.FC<Props> = ({ setView, prepImportsByMonth, co
       <main className="mx-auto flex w-full max-w-[1280px] flex-col gap-5 px-6 py-5 xl:px-8">
         <AppNavTile onClick={() => setView('home')} eyebrow="Retour" icon="home" size="sm">Accueil</AppNavTile>
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h1 className="text-[26px] font-black leading-tight text-[#1D120D]">Taux de prise</h1>
+          <div>
+            <h1 className="text-[26px] font-black leading-tight text-[#1D120D]">Taux de prise</h1>
+            <p className="mt-1 max-w-[640px] text-[13px] font-semibold text-[#8A6418]">
+              Pour 100 couverts, combien de boissons, apéros, desserts et cafés sont vendus. Sert à voir sur quelles ventes il reste du potentiel.
+            </p>
+          </div>
           {allMonths.length > 0 ? (
             <div className="flex flex-wrap items-center gap-2">
               <select value={period} onChange={event => setPeriod(event.target.value as Period)} aria-label="Période" className="rounded-[14px] bg-white px-4 py-2 text-[13px] font-semibold">
@@ -333,12 +363,25 @@ const TakeRateAnalysisPage: React.FC<Props> = ({ setView, prepImportsByMonth, co
         ) : (
           <>
             <section aria-label="Chiffre clé">
-              <p className="text-[13px] font-semibold text-[#8A6418]">Articles par couvert en {lastMonth ? monthName(lastMonth.key) : '—'}</p>
+              <p className="text-[13px] font-semibold text-[#8A6418]">En {lastMonth ? monthName(lastMonth.key) : '—'}, pour 100 couverts</p>
               <p className="mt-1 flex flex-wrap items-baseline gap-x-4 text-[#1D120D]">
-                <span className="text-[44px] font-black leading-none">{lastRate === null ? '—' : format(lastRate / 100, 2)}</span>
-                <span className="text-[13px] font-bold">{arrow(total.evolution, 2, 100)} <span className="font-semibold text-[#8A6418]">sur un mois</span></span>
-                <span className="text-[13px] font-semibold text-[#8A6418]">moyenne de la période : {total.average === null ? '—' : format(total.average / 100, 2)}</span>
+                <span className="text-[44px] font-black leading-none">{lastRate === null ? '—' : `${format(Math.round(lastRate), 0)} articles`}</span>
+                <span className={`text-[13px] font-bold ${total.evolution === null || Math.round(total.evolution) === 0 ? 'text-[#8A6418]' : total.evolution > 0 ? 'text-green-700' : 'text-red-700'}`}>
+                  {signed(total.evolution === null ? null : Math.round(total.evolution), 0)} <span className="font-semibold text-[#8A6418]">sur un mois</span>
+                </span>
+                <span className="text-[13px] font-semibold text-[#8A6418]">moyenne de la période : {total.average === null ? '—' : format(Math.round(total.average), 0)}</span>
               </p>
+            </section>
+
+            <section aria-label="En baisse ce mois-ci" className="flex flex-wrap items-center gap-2">
+              <p className="text-[13px] font-bold text-[#1D120D]">En baisse ce mois-ci : où aller chercher de la vente</p>
+              {falling.length === 0 ? (
+                <span className="text-[13px] font-semibold text-[#8A6418]">Aucune catégorie en baisse ce mois-ci.</span>
+              ) : falling.map(category => (
+                <span key={category.name} className="rounded-full bg-red-100 px-3 py-1 text-[12px] font-bold text-red-700">
+                  {category.name} {signed(category.evolution, 1)}
+                </span>
+              ))}
             </section>
 
             <section aria-label="Couverts par mois">
@@ -371,11 +414,11 @@ const TakeRateAnalysisPage: React.FC<Props> = ({ setView, prepImportsByMonth, co
                 <thead>
                   <tr className="text-[11px] font-bold normal-case text-[#A97718]">
                     <th className={`px-3 pt-1 text-left bg-[#FFF7E2] ${compact ? 'sticky left-0 z-20 min-w-[230px]' : ''}`} />
-                    <th colSpan={months.length} className="px-3 pt-1 text-left font-bold">Taux en %</th>
+                    <th colSpan={months.length} className="px-3 pt-1 text-left font-bold">Articles vendus pour 100 couverts</th>
                     <th colSpan={2} className={`bg-[#FFF7E2] ${compact ? 'sticky right-0 z-20' : ''}`} style={compact ? { minWidth: AVG_W + EVOL_W } : undefined} />
                   </tr>
                   <tr className={titleClass}>
-                    <th className={`px-3 py-2 text-left bg-[#FFF7E2] ${compact ? 'sticky left-0 z-20 min-w-[230px]' : ''}`}>Catégorie</th>
+                    <th className={`px-3 py-2 text-left bg-[#FFF7E2] ${compact ? 'sticky left-0 z-20 min-w-[230px]' : ''}`}>Pour 100 couverts</th>
                     {months.map(month => <th key={month.key} className={cell}>{shortMonth(month.key)}</th>)}
                     <th className={`${cell} bg-[#FFF7E2] ${compact ? 'sticky z-20' : ''}`} style={compact ? { right: EVOL_W, minWidth: AVG_W } : undefined}>Moy.</th>
                     <th className={`${cell} bg-[#FFF7E2] ${compact ? 'sticky z-20' : ''}`} style={compact ? { right: 0, minWidth: EVOL_W } : undefined}>Évol.</th>
@@ -384,17 +427,18 @@ const TakeRateAnalysisPage: React.FC<Props> = ({ setView, prepImportsByMonth, co
                 <tbody>
                   {analysis.categories.map(category => {
                     const isOpen = openCat === category.name;
-                    const products = category.families.flatMap(family => family.products);
+                    const products = category.families.flatMap(family => family.products)
+                      .sort((x, y) => (x.rates[x.rates.length - 1] ?? 0) - (y.rates[y.rates.length - 1] ?? 0));
                     const curveMax = Math.max(1, ...category.rates.map(rate => rate ?? 0));
                     return (
                       <React.Fragment key={category.name}>
                         <SeriesRow level={0} compact={compact} name={category.name} series={category} open={isOpen} onToggle={() => setOpenCat(isOpen ? '' : category.name)} />
                         {isOpen ? (
                           <>
-                            {products.map(product => <SeriesRow key={product.id} level={2} compact={compact} name={product.name} series={product} />)}
+                            {products.map(product => <SeriesRow key={product.id} level={2} compact={compact} name={product.name} series={product} tag={products.length >= 2 && product === products[0] ? '▼ à pousser' : undefined} />)}
                             <tr className="bg-[#FFFBF0]">
                               <td colSpan={months.length + 3} className="px-5 pb-4 pt-2">
-                                <p className="text-[12px] font-semibold text-[#8A6418]">{category.name} : taux de prise par mois (%)</p>
+                                <p className="text-[12px] font-semibold text-[#8A6418]">{category.name} : articles vendus pour 100 couverts, par mois</p>
                                 {months.length <= 3 ? (
                                   <div className="mt-2 flex items-end gap-4" style={{ height: 160 }}>
                                     {months.map((month, index) => {
@@ -418,10 +462,15 @@ const TakeRateAnalysisPage: React.FC<Props> = ({ setView, prepImportsByMonth, co
                       </React.Fragment>
                     );
                   })}
-                  <SeriesRow level={0} compact={compact} perCover name="Total (articles par couvert)" series={total} />
+                  <SeriesRow level={0} compact={compact} total name="Total articles" series={total} />
                 </tbody>
               </table>
             </section>
+            {readingCategory && readingRate !== null && lastMonth ? (
+              <p className="text-[12px] font-semibold text-[#8A6418]">
+                Lecture : {format(readingRate, 1)} en {monthName(lastMonth.key).toLowerCase()} pour {readingCategory.name} = {format(Math.round(readingRate), 0)} « {readingCategory.name} » vendus pour 100 couverts.
+              </p>
+            ) : null}
 
             <div className="flex flex-wrap items-center gap-6">
               <button type="button" onClick={() => setShowMore(value => !value)} aria-expanded={showMore} className={linkClass}>
@@ -462,7 +511,7 @@ const TakeRateAnalysisPage: React.FC<Props> = ({ setView, prepImportsByMonth, co
                       </tr>
                     </thead>
                     <tbody>
-                      {analysis.categories.map(category => <MarginRow key={category.name} name={category.name} line={category.margin} />)}
+                      {fullAnalysis.categories.map(category => <MarginRow key={category.name} name={category.name} line={category.margin} />)}
                       <MarginRow name="Total" line={totalMargin} strong />
                     </tbody>
                   </table>
