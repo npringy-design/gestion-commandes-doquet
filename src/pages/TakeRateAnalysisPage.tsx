@@ -59,9 +59,6 @@ const format = (value: number, digits: number) =>
 const percent = (value: number | null) => (value === null ? '' : `${format(value, 1)} %`);
 const euro = (value: number | null, digits = 0) => (value === null ? '—' : `${format(value, digits)} €`);
 const ratio = (value: number | null) => (value === null ? '—' : `${format(value * 100, 1)} %`);
-const points = (value: number | null) => (value === null ? '—' : `${value > 0 ? '+' : ''}${format(value, 1)} pt`);
-const trendColor = (value: number | null) =>
-  value === null || value === 0 ? 'text-[#8A6418]' : value > 0 ? 'text-green-700' : 'text-red-700';
 const monthName = (key: string) => {
   const label = MONTHS_DISPLAY_CONFIG.find(month => month.key === key)?.label ?? key;
   return label.charAt(0) + label.slice(1).toLowerCase();
@@ -75,30 +72,12 @@ const shortMonth = (key: string) => SHORT_MONTHS[key] ?? monthName(key);
 
 type Period = 'last3' | 'last6' | 'year' | 'all' | 'custom';
 const COMPACT_FROM = 6;
-const TREND_W = 96;
 const AVG_W = 80;
 const EVOL_W = 72;
 
-const cardClass = 'rounded-[22px] border border-[#E7C990] bg-[#FFF7E2]';
+const cardClass = 'rounded-[22px] bg-[#FFF7E2]';
 const titleClass = 'text-[10px] font-black uppercase tracking-[0.16em] text-[#A97718]';
 const cell = 'px-3 py-2 text-right whitespace-nowrap';
-
-const Sparkline: React.FC<{ values: Array<number | null>; width?: number; height?: number }> = ({ values, width = 80, height = 22 }) => {
-  const known = values.filter((value): value is number => value !== null);
-  if (known.length < 2) return null;
-  const min = Math.min(...known);
-  const span = Math.max(...known) - min || 1;
-  const step = width / Math.max(values.length - 1, 1);
-  const line = values
-    .map((value, index) => (value === null ? null : `${index * step},${height - 2 - ((value - min) / span) * (height - 4)}`))
-    .filter(Boolean)
-    .join(' ');
-  return (
-    <svg width={width} height={height} aria-hidden="true" className="inline-block overflow-visible">
-      <polyline points={line} fill="none" stroke="#C86F24" strokeWidth="2" strokeLinejoin="round" />
-    </svg>
-  );
-};
 
 const LineChart: React.FC<{ labels: string[]; values: Array<number | null>; max: number }> = ({ labels, values, max }) => {
   const width = 800;
@@ -148,36 +127,44 @@ const CoversInput: React.FC<{ value: number; disabled: boolean; label: string; o
   );
 };
 
+const arrow = (value: number | null, digits: number, scale = 1) => {
+  if (value === null) return <span className="text-[#8A6418]">—</span>;
+  if (Math.abs(value) < 0.05 / scale) return <span className="text-[#8A6418]">= 0</span>;
+  return (
+    <span className={value > 0 ? 'text-green-700' : 'text-red-700'}>
+      {value > 0 ? '▲' : '▼'} {format(Math.abs(value) / scale, digits)}{scale === 1 ? ' pt' : ''}
+    </span>
+  );
+};
+
 const SeriesRow: React.FC<{
   name: string;
   series: TakeRateSeries;
-  level: 0 | 1 | 2;
+  level: 0 | 2;
   open?: boolean;
   onToggle?: () => void;
-  showQty?: boolean;
   compact?: boolean;
-}> = ({ name, series, level, open, onToggle, showQty, compact }) => (
-  <tr className={`border-t border-[#EFD9AC] ${level === 0 ? 'bg-[#FFF7E2] font-black' : level === 1 ? 'bg-[#FFF2D2] font-bold' : 'bg-[#FFFBF0]'}`}>
-    <td
-      className={`px-3 py-2 text-left bg-inherit ${compact ? 'sticky left-0 z-10 min-w-[230px] shadow-[2px_0_0_#EFD9AC]' : ''} ${level === 1 ? 'pl-8' : level === 2 ? 'pl-12' : ''}`}
-    >
-      {onToggle ? (
-        <button type="button" onClick={onToggle} aria-expanded={open} className="text-left font-[inherit] hover:underline">
-          <span className="inline-block w-4">{open ? '▾' : '▸'}</span>{name}
-        </button>
-      ) : name}
-    </td>
-    {series.rates.map((rate, index) => (
-      <td key={index} className={cell}>
-        {percent(rate) || '—'}
-        {showQty && !compact ? <span className="ml-1 text-[11px] font-normal text-[#A97718]">({format(series.qty[index], 0)})</span> : null}
+  perCover?: boolean;
+}> = ({ name, series, level, open, onToggle, compact, perCover }) => {
+  const digits = perCover ? 2 : 1;
+  const scale = perCover ? 100 : 1;
+  const value = (rate: number | null) => (rate === null ? '—' : format(rate / scale, digits));
+  const sticky = compact ? 'sticky z-10' : '';
+  return (
+    <tr className={`border-t border-[#F0DDB4] ${level === 0 ? 'bg-[#FFF7E2] font-bold' : 'bg-[#FFFBF0] text-[13px]'}`}>
+      <td className={`px-3 py-2 text-left bg-inherit ${compact ? 'sticky left-0 z-10 min-w-[230px]' : ''} ${level === 2 ? 'pl-9' : ''}`}>
+        {onToggle ? (
+          <button type="button" onClick={onToggle} aria-expanded={open} className="text-left font-[inherit] hover:text-[#C86F24]">
+            <span className="inline-block w-4 text-[#C86F24]">{open ? '▾' : '▸'}</span>{name}
+          </button>
+        ) : name}
       </td>
-    ))}
-    <td className={`${cell} bg-inherit ${compact ? 'sticky z-10' : ''}`} style={compact ? { right: EVOL_W + AVG_W, minWidth: TREND_W } : undefined}><Sparkline values={series.rates} /></td>
-    <td className={`${cell} bg-inherit ${compact ? 'sticky z-10' : ''}`} style={compact ? { right: EVOL_W, minWidth: AVG_W } : undefined}>{percent(series.average) || '—'}</td>
-    <td className={`${cell} bg-inherit ${trendColor(series.evolution)} ${compact ? 'sticky z-10' : ''}`} style={compact ? { right: 0, minWidth: EVOL_W } : undefined}>{points(series.evolution)}</td>
-  </tr>
-);
+      {series.rates.map((rate, index) => <td key={index} className={cell}>{value(rate)}</td>)}
+      <td className={`${cell} bg-inherit ${sticky}`} style={compact ? { right: EVOL_W, minWidth: AVG_W } : undefined}>{value(series.average)}</td>
+      <td className={`${cell} bg-inherit ${sticky}`} style={compact ? { right: 0, minWidth: EVOL_W } : undefined}>{arrow(series.evolution, digits, scale)}</td>
+    </tr>
+  );
+};
 
 const MarginRow: React.FC<{ name: string; line: TakeRateMarginLine; strong?: boolean }> = ({ name, line, strong }) => (
   <tr className={`border-t border-[#EFD9AC] ${strong ? 'bg-[#FFF2D2] font-black' : ''}`}>
@@ -198,8 +185,9 @@ const TakeRateAnalysisPage: React.FC<Props> = ({ setView, prepImportsByMonth, co
   const [loading, setLoading] = useState(true);
   const [detail, setDetail] = useState(false);
   const [settings, setSettings] = useState(readSettings);
-  const [open, setOpen] = useState<Set<string>>(new Set());
-  const [curve, setCurve] = useState('');
+  const [openCat, setOpenCat] = useState('');
+  const [editCovers, setEditCovers] = useState(false);
+  const [showMore, setShowMore] = useState(false);
   const [profileFilter, setProfileFilter] = useState('all');
   const [period, setPeriod] = useState<Period>('last3');
   const [customFrom, setCustomFrom] = useState('');
@@ -286,55 +274,54 @@ const TakeRateAnalysisPage: React.FC<Props> = ({ setView, prepImportsByMonth, co
     );
   }
 
-  const toggle = (id: string) => setOpen(current => {
-    const next = new Set(current);
-    if (next.has(id)) next.delete(id);
-    else next.add(id);
-    return next;
-  });
-
   const { total, totalMargin } = analysis;
   const lastRate = total.rates[total.rates.length - 1] ?? null;
   const lastMonth = months[months.length - 1] ?? allMonths[allMonths.length - 1];
   const compact = months.length > COMPACT_FROM;
   const periodLabel = months.length > 0 ? `${monthName(months[0].key)} → ${monthName(months[months.length - 1].key)}` : '';
-  const activeCategories = analysis.allCategories.filter(name => !settings.excluded.includes(name));
-  const selectCategory = (name: string) => {
-    // Toutes actives : un clic isole la catégorie.
-    if (activeCategories.length === analysis.allCategories.length) {
-      saveSettings({ ...settings, excluded: analysis.allCategories.filter(item => item !== name) });
-      return;
-    }
-    const excluded = activeCategories.includes(name) ? [...settings.excluded, name] : settings.excluded.filter(item => item !== name);
-    // Plus aucune active : retour à « toutes ».
-    saveSettings({ ...settings, excluded: analysis.allCategories.every(item => excluded.includes(item)) ? [] : excluded });
-  };
-  const curveSeries = analysis.categories.find(category => category.name === curve) ?? total;
-  const curveMax = Math.max(1, ...curveSeries.rates.map(rate => rate ?? 0));
+  const coversEntered = months.filter(month => month.covers > 0).length;
   const watched = analysis.products
     .filter(product => profileFilter === 'all' || product.profile === profileFilter)
     .sort((a, b) => b.periodQty - a.periodQty);
+  const linkClass = 'text-[13px] font-bold text-[#C86F24] underline-offset-2 hover:underline';
 
   return (
     <div className="min-h-screen bg-[#F8DEA3] text-[#2E1B12]">
-      <main className="mx-auto flex w-full max-w-[1480px] flex-col gap-5 px-6 py-5 xl:px-8">
-        <div className="flex flex-wrap items-end justify-between gap-4">
-          <div className="flex flex-col items-start gap-3">
-            <AppNavTile onClick={() => setView('home')} eyebrow="Retour" icon="home" size="sm">Accueil</AppNavTile>
-            <h1 className="text-[26px] font-black leading-tight text-[#1D120D]">Taux de prise</h1>
-          </div>
-          <button type="button" onClick={() => setDetail(true)} className="rounded-full border border-[#E2BE7F] bg-[#FFF4D9] px-4 py-2 text-[12px] font-black uppercase tracking-[0.06em] text-[#7A5A22] hover:bg-[#F7E0AD]">
-            Détail par produit
-          </button>
+      <main className="mx-auto flex w-full max-w-[1280px] flex-col gap-5 px-6 py-5 xl:px-8">
+        <AppNavTile onClick={() => setView('home')} eyebrow="Retour" icon="home" size="sm">Accueil</AppNavTile>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h1 className="text-[26px] font-black leading-tight text-[#1D120D]">Taux de prise</h1>
+          {allMonths.length > 0 ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <select value={period} onChange={event => setPeriod(event.target.value as Period)} aria-label="Période" className="rounded-[14px] bg-white px-4 py-2 text-[13px] font-semibold">
+                <option value="last3">3 derniers mois</option>
+                <option value="last6">6 derniers mois</option>
+                <option value="year">Année en cours</option>
+                <option value="all">Tout</option>
+                <option value="custom">Du mois X au mois Y</option>
+              </select>
+              {period === 'custom' ? (
+                <>
+                  <select value={customFrom || allMonths[0].key} onChange={event => setCustomFrom(event.target.value)} aria-label="Premier mois" className="rounded-[14px] bg-white px-3 py-2 text-[13px] font-semibold">
+                    {allMonths.map(month => <option key={month.key} value={month.key}>{monthName(month.key)}</option>)}
+                  </select>
+                  <span className="text-[12px] text-[#8A6418]">→</span>
+                  <select value={customTo || allMonths[allMonths.length - 1].key} onChange={event => setCustomTo(event.target.value)} aria-label="Dernier mois" className="rounded-[14px] bg-white px-3 py-2 text-[13px] font-semibold">
+                    {allMonths.map(month => <option key={month.key} value={month.key}>{monthName(month.key)}</option>)}
+                  </select>
+                </>
+              ) : null}
+            </div>
+          ) : null}
         </div>
 
         {unreadable.length > 0 ? (
-          <p role="alert" className="rounded-[18px] border border-[#E5C27A] bg-[#FFF6DE] px-5 py-3 text-[12px] font-bold text-[#7A5410]">
+          <p role="alert" className="rounded-[18px] bg-[#FFF6DE] px-5 py-3 text-[12px] font-bold text-[#7A5410]">
             Mois non repris (le fichier n’a pas les colonnes PRIX_PLU et COMPTE_SEUL) : {unreadable.join(', ')}.
           </p>
         ) : null}
         {duplicates.length > 0 ? (
-          <p role="alert" className="rounded-[18px] border border-[#E5C27A] bg-[#FFF6DE] px-5 py-3 text-[12px] font-bold text-[#7A5410]">
+          <p role="alert" className="rounded-[18px] bg-[#FFF6DE] px-5 py-3 text-[12px] font-bold text-[#7A5410]">
             Ventes comptées pour plusieurs produits : {duplicates.slice(0, 5).map(describeDuplicateTakeRateLink).join(' ; ')}. À corriger dans le paramétrage.
           </p>
         ) : null}
@@ -345,218 +332,177 @@ const TakeRateAnalysisPage: React.FC<Props> = ({ setView, prepImportsByMonth, co
           </p>
         ) : (
           <>
-            <div className="flex flex-wrap items-center gap-2">
-              <span className={titleClass}>Période</span>
-              <select value={period} onChange={event => setPeriod(event.target.value as Period)} aria-label="Période" className="rounded-[14px] border border-[#E2BE7F] bg-white px-4 py-2 text-[13px] font-semibold">
-                <option value="last3">3 derniers mois</option>
-                <option value="last6">6 derniers mois</option>
-                <option value="year">Année en cours</option>
-                <option value="all">Tout</option>
-                <option value="custom">Du mois X au mois Y</option>
-              </select>
-              {period === 'custom' ? (
-                <>
-                  <span className="text-[12px] font-bold text-[#7A5A22]">Du</span>
-                  <select value={customFrom || allMonths[0].key} onChange={event => setCustomFrom(event.target.value)} aria-label="Premier mois" className="rounded-[14px] border border-[#E2BE7F] bg-white px-3 py-2 text-[13px] font-semibold">
-                    {allMonths.map(month => <option key={month.key} value={month.key}>{monthName(month.key)}</option>)}
-                  </select>
-                  <span className="text-[12px] font-bold text-[#7A5A22]">au</span>
-                  <select value={customTo || allMonths[allMonths.length - 1].key} onChange={event => setCustomTo(event.target.value)} aria-label="Dernier mois" className="rounded-[14px] border border-[#E2BE7F] bg-white px-3 py-2 text-[13px] font-semibold">
-                    {allMonths.map(month => <option key={month.key} value={month.key}>{monthName(month.key)}</option>)}
-                  </select>
-                </>
-              ) : null}
-            </div>
-
-            <section className={`${cardClass} grid gap-x-3 gap-y-3 px-5 py-4`} style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(92px, 1fr))' }} aria-label="Couverts par mois">
-              {months.map(month => (
-                <label key={month.key} className="flex flex-col">
-                  <span className={titleClass}>{shortMonth(month.key)}</span>
-                  <CoversInput
-                    label={`Couverts ${monthName(month.key)}`}
-                    value={month.covers}
-                    disabled={!setCovers || frozenMonths[month.key]?.covers !== undefined}
-                    onSave={value => setCovers?.(current => ({ ...current, [month.key]: value }))}
-                  />
-                </label>
-              ))}
+            <section aria-label="Chiffre clé">
+              <p className="text-[13px] font-semibold text-[#8A6418]">Articles par couvert en {lastMonth ? monthName(lastMonth.key) : '—'}</p>
+              <p className="mt-1 flex flex-wrap items-baseline gap-x-4 text-[#1D120D]">
+                <span className="text-[44px] font-black leading-none">{lastRate === null ? '—' : format(lastRate / 100, 2)}</span>
+                <span className="text-[13px] font-bold">{arrow(total.evolution, 2, 100)} <span className="font-semibold text-[#8A6418]">sur un mois</span></span>
+                <span className="text-[13px] font-semibold text-[#8A6418]">moyenne de la période : {total.average === null ? '—' : format(total.average / 100, 2)}</span>
+              </p>
             </section>
 
-            <div className="grid gap-4 md:grid-cols-4">
-              {[
-                {
-                  title: `Articles par couvert (${lastMonth ? monthName(lastMonth.key) : '—'})`,
-                  value: lastRate === null ? '—' : format(lastRate / 100, 2),
-                  note: `${points(total.evolution)} sur un mois`,
-                },
-                { title: 'Moyenne sur la période', value: total.average === null ? '—' : format(total.average / 100, 2), note: 'article par couvert' },
-                { title: 'Marge générée (HT)', value: euro(totalMargin.total), note: `marge moyenne ${ratio(totalMargin.pct)}` },
-                { title: 'Marge par couvert', value: euro(totalMargin.perCover, 2), note: `${euro(totalMargin.perArticle, 2)} par article` },
-              ].map(card => (
-                <div key={card.title} className={`${cardClass} px-5 py-4`}>
-                  <p className={titleClass}>{card.title}</p>
-                  <p className="mt-2 text-[24px] font-black text-[#1D120D]">{card.value}</p>
-                  <p className="text-[12px] font-bold text-[#8A6418]">{card.note}</p>
-                </div>
-              ))}
-            </div>
-            {totalMargin.unknownQty > 0 ? (
-              <p className="text-[12px] font-bold text-[#B45309]">
-                {format(totalMargin.unknownQty, 0)} article(s) sans marge (coût, prix ou TVA absent du classeur de marge) : hors des marges.
+            <section aria-label="Couverts par mois">
+              <p className="text-[13px] font-semibold text-[#8A6418]">
+                Couverts saisis : {coversEntered} mois sur {months.length}{' '}
+                <button type="button" onClick={() => setEditCovers(value => !value)} aria-expanded={editCovers} className={linkClass}>
+                  {editCovers ? 'masquer' : 'modifier'}
+                </button>
               </p>
-            ) : null}
-
-            <div className="flex flex-wrap items-center gap-2">
-              <span className={titleClass}>Catégories comptées</span>
-              <button
-                type="button"
-                onClick={() => saveSettings({ ...settings, excluded: [] })}
-                disabled={settings.excluded.length === 0}
-                className="rounded-full border border-[#2C1A10] bg-white px-3 py-1 text-[12px] font-black uppercase text-[#2C1A10] disabled:opacity-40"
-              >
-                Tout
-              </button>
-              {analysis.allCategories.map(name => {
-                const counted = !settings.excluded.includes(name);
-                return (
-                  <button
-                    key={name}
-                    type="button"
-                    aria-pressed={counted}
-                    onClick={() => selectCategory(name)}
-                    className={`rounded-full border px-3 py-1 text-[12px] font-bold ${counted ? 'border-[#2C1A10] bg-[#2C1A10] text-white' : 'border-[#E2BE7F] bg-[#FFF4D9] text-[#A97718] line-through'}`}
-                  >
-                    {name}
-                  </button>
-                );
-              })}
-            </div>
+              {editCovers ? (
+                <div className={`${cardClass} mt-2 grid gap-x-3 gap-y-3 px-5 py-4`} style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(92px, 1fr))' }}>
+                  {months.map(month => (
+                    <label key={month.key} className="flex flex-col">
+                      <span className={titleClass}>{shortMonth(month.key)}</span>
+                      <CoversInput
+                        label={`Couverts ${monthName(month.key)}`}
+                        value={month.covers}
+                        disabled={!setCovers || frozenMonths[month.key]?.covers !== undefined}
+                        onSave={value => setCovers?.(current => ({ ...current, [month.key]: value }))}
+                      />
+                    </label>
+                  ))}
+                </div>
+              ) : null}
+            </section>
 
             <section className={`${cardClass} overflow-x-auto`}>
               <p className={`${titleClass} px-4 pt-4`}>Synthèse par catégorie</p>
               <table className="mt-2 w-full text-[13px]">
                 <thead>
+                  <tr className="text-[11px] font-bold normal-case text-[#A97718]">
+                    <th className={`px-3 pt-1 text-left bg-[#FFF7E2] ${compact ? 'sticky left-0 z-20 min-w-[230px]' : ''}`} />
+                    <th colSpan={months.length} className="px-3 pt-1 text-left font-bold">Taux en %</th>
+                    <th colSpan={2} className={`bg-[#FFF7E2] ${compact ? 'sticky right-0 z-20' : ''}`} style={compact ? { minWidth: AVG_W + EVOL_W } : undefined} />
+                  </tr>
                   <tr className={titleClass}>
-                    <th className={`px-3 py-2 text-left bg-[#FFF7E2] ${compact ? 'sticky left-0 z-20 min-w-[230px] shadow-[2px_0_0_#EFD9AC]' : ''}`}>Catégorie › Sous-famille › Produit</th>
-                    {months.map(month => <th key={month.key} className={cell}>{compact ? shortMonth(month.key) : monthName(month.key)}</th>)}
-                    <th className={`${cell} bg-[#FFF7E2] ${compact ? 'sticky z-20' : ''}`} style={compact ? { right: EVOL_W + AVG_W, minWidth: TREND_W } : undefined}>Tendance</th>
-                    <th className={`${cell} bg-[#FFF7E2] ${compact ? 'sticky z-20' : ''}`} style={compact ? { right: EVOL_W, minWidth: AVG_W } : undefined}>Moyenne</th>
+                    <th className={`px-3 py-2 text-left bg-[#FFF7E2] ${compact ? 'sticky left-0 z-20 min-w-[230px]' : ''}`}>Catégorie</th>
+                    {months.map(month => <th key={month.key} className={cell}>{shortMonth(month.key)}</th>)}
+                    <th className={`${cell} bg-[#FFF7E2] ${compact ? 'sticky z-20' : ''}`} style={compact ? { right: EVOL_W, minWidth: AVG_W } : undefined}>Moy.</th>
                     <th className={`${cell} bg-[#FFF7E2] ${compact ? 'sticky z-20' : ''}`} style={compact ? { right: 0, minWidth: EVOL_W } : undefined}>Évol.</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {analysis.categories.map(category => (
-                    <React.Fragment key={category.name}>
-                      <SeriesRow compact={compact} level={0} name={category.name} series={category} open={open.has(category.name)} onToggle={() => toggle(category.name)} />
-                      {open.has(category.name) ? category.families.map(family => {
-                        const familyId = `${category.name}/${family.name}`;
-                        const products = family.products.map(product => (
-                          <SeriesRow compact={compact} key={product.id} level={2} name={product.name} series={product} showQty />
-                        ));
-                        if (!family.name) return <React.Fragment key={familyId}>{products}</React.Fragment>;
-                        return (
-                          <React.Fragment key={familyId}>
-                            <SeriesRow compact={compact} level={1} name={family.name} series={family} showQty open={open.has(familyId)} onToggle={() => toggle(familyId)} />
-                            {open.has(familyId) ? products : null}
-                          </React.Fragment>
-                        );
-                      }) : null}
-                    </React.Fragment>
-                  ))}
-                  <SeriesRow compact={compact} level={0} name={total.name} series={total} showQty />
-                </tbody>
-              </table>
-            </section>
-
-            <section className={`${cardClass} px-5 py-4`}>
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <p className={titleClass}>Courbe du taux de prise</p>
-                <select value={curve} onChange={event => setCurve(event.target.value)} aria-label="Catégorie de la courbe" className="rounded-[14px] border border-[#E2BE7F] bg-white px-4 py-2 text-[13px] font-semibold">
-                  <option value="">{total.name}</option>
-                  {analysis.categories.map(category => <option key={category.name} value={category.name}>{category.name}</option>)}
-                </select>
-              </div>
-              {months.length <= 3 ? (
-                <div className="mt-4 flex items-end gap-4" style={{ height: 180 }}>
-                  {months.map((month, index) => {
-                    const rate = curveSeries.rates[index];
+                  {analysis.categories.map(category => {
+                    const isOpen = openCat === category.name;
+                    const products = category.families.flatMap(family => family.products);
+                    const curveMax = Math.max(1, ...category.rates.map(rate => rate ?? 0));
                     return (
-                      <div key={month.key} className="flex h-full flex-1 flex-col items-center justify-end gap-1">
-                        <span className="text-[12px] font-black">{percent(rate) || '—'}</span>
-                        <div className="w-full max-w-[56px] rounded-t-md bg-[#C86F24]" style={{ height: `${((rate ?? 0) / curveMax) * 130}px` }} />
-                        <span className="text-[11px] font-bold text-[#8A6418]">{shortMonth(month.key)}</span>
-                      </div>
+                      <React.Fragment key={category.name}>
+                        <SeriesRow level={0} compact={compact} name={category.name} series={category} open={isOpen} onToggle={() => setOpenCat(isOpen ? '' : category.name)} />
+                        {isOpen ? (
+                          <>
+                            {products.map(product => <SeriesRow key={product.id} level={2} compact={compact} name={product.name} series={product} />)}
+                            <tr className="bg-[#FFFBF0]">
+                              <td colSpan={months.length + 3} className="px-5 pb-4 pt-2">
+                                <p className="text-[12px] font-semibold text-[#8A6418]">{category.name} : taux de prise par mois (%)</p>
+                                {months.length <= 3 ? (
+                                  <div className="mt-2 flex items-end gap-4" style={{ height: 160 }}>
+                                    {months.map((month, index) => {
+                                      const rate = category.rates[index];
+                                      return (
+                                        <div key={month.key} className="flex h-full flex-1 flex-col items-center justify-end gap-1">
+                                          <span className="text-[12px] font-black">{percent(rate) || '—'}</span>
+                                          <div className="w-full max-w-[56px] rounded-t-md bg-[#C86F24]" style={{ height: `${((rate ?? 0) / curveMax) * 110}px` }} />
+                                          <span className="text-[11px] font-bold text-[#8A6418]">{shortMonth(month.key)}</span>
+                                        </div>
+                                      );
+                                    })}
+                                  </div>
+                                ) : (
+                                  <LineChart labels={months.map(month => shortMonth(month.key))} values={category.rates} max={curveMax} />
+                                )}
+                              </td>
+                            </tr>
+                          </>
+                        ) : null}
+                      </React.Fragment>
                     );
                   })}
-                </div>
-              ) : (
-                <LineChart labels={months.map(month => shortMonth(month.key))} values={curveSeries.rates} max={curveMax} />
-              )}
-            </section>
-
-            <section className={`${cardClass} overflow-x-auto`}>
-              <div className="flex flex-wrap items-center justify-between gap-3 px-4 pt-4">
-                <p className={titleClass}>Marge × taux de prise (période : {periodLabel})</p>
-                <label className="text-[12px] font-bold text-[#7A5A22]">
-                  Seuil forte marge (%)
-                  <input
-                    type="number"
-                    min={0}
-                    max={100}
-                    value={Math.round(settings.threshold * 100)}
-                    onChange={event => saveSettings({ ...settings, threshold: Math.min(100, Math.max(0, Number(event.target.value) || 0)) / 100 })}
-                    className="ml-2 w-20 rounded-[12px] border border-[#E2BE7F] bg-white px-2 py-1 text-right"
-                  />
-                </label>
-              </div>
-              <table className="mt-2 w-full text-[13px]">
-                <thead>
-                  <tr className={titleClass}>
-                    {['Catégorie', 'Qté', 'Taux', 'Marge totale', 'Marge %', 'Marge € / article', 'Marge € / couvert', 'Part forte marge'].map((heading, index) => (
-                      <th key={heading} className={index === 0 ? 'px-3 py-2 text-left' : cell}>{heading}</th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {analysis.categories.map(category => <MarginRow key={category.name} name={category.name} line={category.margin} />)}
-                  <MarginRow name="Total" line={totalMargin} strong />
+                  <SeriesRow level={0} compact={compact} perCover name="Total (articles par couvert)" series={total} />
                 </tbody>
               </table>
             </section>
 
-            <section className={`${cardClass} overflow-x-auto`}>
-              <div className="flex flex-wrap items-center justify-between gap-3 px-4 pt-4">
-                <p className={titleClass}>Produits à suivre</p>
-                <select value={profileFilter} onChange={event => setProfileFilter(event.target.value)} aria-label="Profil" className="rounded-[14px] border border-[#E2BE7F] bg-white px-4 py-2 text-[13px] font-semibold">
-                  <option value="all">Tous les profils</option>
-                  {Object.entries(TAKE_RATE_PROFILE_LABELS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-                </select>
-              </div>
-              <div className="max-h-[480px] overflow-y-auto">
-                <table className="mt-2 w-full text-[13px]">
-                  <thead>
-                    <tr className={titleClass}>
-                      <th className="px-3 py-2 text-left">Produit</th>
-                      <th className="px-3 py-2 text-left">Catégorie</th>
-                      <th className="px-3 py-2 text-left">Profil</th>
-                      <th className={cell}>Marge %</th>
-                      <th className={cell}>Taux {lastMonth ? monthName(lastMonth.key) : ''}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {watched.map(product => (
-                      <tr key={product.id} className="border-t border-[#EFD9AC]">
-                        <td className="px-3 py-2 font-bold">{product.name}</td>
-                        <td className="px-3 py-2 text-[#8A6418]">{product.category}</td>
-                        <td className="px-3 py-2">{TAKE_RATE_PROFILE_LABELS[product.profile]}</td>
-                        <td className={cell}>{ratio(product.margin?.pct ?? null)}</td>
-                        <td className={cell}>{percent(product.rates[product.rates.length - 1] ?? null) || '—'}</td>
+            <div className="flex flex-wrap items-center gap-6">
+              <button type="button" onClick={() => setShowMore(value => !value)} aria-expanded={showMore} className={linkClass}>
+                {showMore ? '▾' : '▸'} Marge et produits à suivre
+              </button>
+              <button type="button" onClick={() => setDetail(true)} className={linkClass}>Détail par produit</button>
+            </div>
+
+            {showMore ? (
+              <>
+                {totalMargin.unknownQty > 0 ? (
+                  <p className="text-[12px] font-bold text-[#B45309]">
+                    {format(totalMargin.unknownQty, 0)} article(s) sans marge (coût, prix ou TVA absent du classeur de marge) : hors des marges.
+                  </p>
+                ) : null}
+
+                <section className={`${cardClass} overflow-x-auto`}>
+                  <div className="flex flex-wrap items-center justify-between gap-3 px-4 pt-4">
+                    <p className={titleClass}>Marge × taux de prise (période : {periodLabel})</p>
+                    <label className="text-[12px] font-bold text-[#7A5A22]">
+                      Seuil forte marge (%)
+                      <input
+                        type="number"
+                        min={0}
+                        max={100}
+                        value={Math.round(settings.threshold * 100)}
+                        onChange={event => saveSettings({ ...settings, threshold: Math.min(100, Math.max(0, Number(event.target.value) || 0)) / 100 })}
+                        className="ml-2 w-20 rounded-[12px] bg-white px-2 py-1 text-right"
+                      />
+                    </label>
+                  </div>
+                  <table className="mt-2 w-full text-[13px]">
+                    <thead>
+                      <tr className={titleClass}>
+                        {['Catégorie', 'Qté', 'Taux', 'Marge totale', 'Marge %', 'Marge € / article', 'Marge € / couvert', 'Part forte marge'].map((heading, index) => (
+                          <th key={heading} className={index === 0 ? 'px-3 py-2 text-left' : cell}>{heading}</th>
+                        ))}
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </section>
+                    </thead>
+                    <tbody>
+                      {analysis.categories.map(category => <MarginRow key={category.name} name={category.name} line={category.margin} />)}
+                      <MarginRow name="Total" line={totalMargin} strong />
+                    </tbody>
+                  </table>
+                </section>
+
+                <section className={`${cardClass} overflow-x-auto`}>
+                  <div className="flex flex-wrap items-center justify-between gap-3 px-4 pt-4">
+                    <p className={titleClass}>Produits à suivre</p>
+                    <select value={profileFilter} onChange={event => setProfileFilter(event.target.value)} aria-label="Profil" className="rounded-[14px] bg-white px-4 py-2 text-[13px] font-semibold">
+                      <option value="all">Tous les profils</option>
+                      {Object.entries(TAKE_RATE_PROFILE_LABELS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+                    </select>
+                  </div>
+                  <div className="max-h-[480px] overflow-y-auto">
+                    <table className="mt-2 w-full text-[13px]">
+                      <thead>
+                        <tr className={titleClass}>
+                          <th className="px-3 py-2 text-left">Produit</th>
+                          <th className="px-3 py-2 text-left">Catégorie</th>
+                          <th className="px-3 py-2 text-left">Profil</th>
+                          <th className={cell}>Marge %</th>
+                          <th className={cell}>Taux {lastMonth ? monthName(lastMonth.key) : ''}</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {watched.map(product => (
+                          <tr key={product.id} className="border-t border-[#EFD9AC]">
+                            <td className="px-3 py-2 font-bold">{product.name}</td>
+                            <td className="px-3 py-2 text-[#8A6418]">{product.category}</td>
+                            <td className="px-3 py-2">{TAKE_RATE_PROFILE_LABELS[product.profile]}</td>
+                            <td className={cell}>{ratio(product.margin?.pct ?? null)}</td>
+                            <td className={cell}>{percent(product.rates[product.rates.length - 1] ?? null) || '—'}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </section>
+              </>
+            ) : null}
           </>
         )}
       </main>
