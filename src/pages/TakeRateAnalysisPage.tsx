@@ -198,6 +198,7 @@ const TakeRateAnalysisPage: React.FC<Props> = ({ setView, prepImportsByMonth, co
   const [openCat, setOpenCat] = useState('');
   const [editCovers, setEditCovers] = useState(false);
   const [showMore, setShowMore] = useState(false);
+  const [showAllProducts, setShowAllProducts] = useState(false);
   const [profileFilter, setProfileFilter] = useState('all');
   const [period, setPeriod] = useState<Period>('last3');
   const [customFrom, setCustomFrom] = useState('');
@@ -412,11 +413,6 @@ const TakeRateAnalysisPage: React.FC<Props> = ({ setView, prepImportsByMonth, co
               <p className={`${titleClass} px-4 pt-4`}>Synthèse par catégorie</p>
               <table className="mt-2 w-full text-[13px]">
                 <thead>
-                  <tr className="text-[11px] font-bold normal-case text-[#A97718]">
-                    <th className={`px-3 pt-1 text-left bg-[#FFF7E2] ${compact ? 'sticky left-0 z-20 min-w-[230px]' : ''}`} />
-                    <th colSpan={months.length} className="px-3 pt-1 text-left font-bold">Articles vendus pour 100 couverts</th>
-                    <th colSpan={2} className={`bg-[#FFF7E2] ${compact ? 'sticky right-0 z-20' : ''}`} style={compact ? { minWidth: AVG_W + EVOL_W } : undefined} />
-                  </tr>
                   <tr className={titleClass}>
                     <th className={`px-3 py-2 text-left bg-[#FFF7E2] ${compact ? 'sticky left-0 z-20 min-w-[230px]' : ''}`}>Pour 100 couverts</th>
                     {months.map(month => <th key={month.key} className={cell}>{shortMonth(month.key)}</th>)}
@@ -432,10 +428,17 @@ const TakeRateAnalysisPage: React.FC<Props> = ({ setView, prepImportsByMonth, co
                     const curveMax = Math.max(1, ...category.rates.map(rate => rate ?? 0));
                     return (
                       <React.Fragment key={category.name}>
-                        <SeriesRow level={0} compact={compact} name={category.name} series={category} open={isOpen} onToggle={() => setOpenCat(isOpen ? '' : category.name)} />
+                        <SeriesRow level={0} compact={compact} name={category.name} series={category} open={isOpen} onToggle={() => { setOpenCat(isOpen ? '' : category.name); setShowAllProducts(false); }} />
                         {isOpen ? (
                           <>
-                            {products.map(product => <SeriesRow key={product.id} level={2} compact={compact} name={product.name} series={product} tag={products.length >= 2 && product === products[0] ? '▼ à pousser' : undefined} />)}
+                            {(showAllProducts ? products : products.slice(0, 5)).map(product => <SeriesRow key={product.id} level={2} compact={compact} name={product.name} series={product} tag={products.length >= 2 && product === products[0] ? '▼ à pousser' : undefined} />)}
+                            {products.length > 5 && !showAllProducts ? (
+                              <tr className="bg-[#FFFBF0]">
+                                <td colSpan={months.length + 3} className="py-2 pl-9">
+                                  <button type="button" onClick={() => setShowAllProducts(true)} className={linkClass}>Voir les {products.length - 5} autres</button>
+                                </td>
+                              </tr>
+                            ) : null}
                             <tr className="bg-[#FFFBF0]">
                               <td colSpan={months.length + 3} className="px-5 pb-4 pt-2">
                                 <p className="text-[12px] font-semibold text-[#8A6418]">{category.name} : articles vendus pour 100 couverts, par mois</p>
@@ -468,7 +471,7 @@ const TakeRateAnalysisPage: React.FC<Props> = ({ setView, prepImportsByMonth, co
             </section>
             {readingCategory && readingRate !== null && lastMonth ? (
               <p className="text-[12px] font-semibold text-[#8A6418]">
-                Lecture : {format(readingRate, 1)} en {monthName(lastMonth.key).toLowerCase()} pour {readingCategory.name} = {format(Math.round(readingRate), 0)} « {readingCategory.name} » vendus pour 100 couverts.
+                Lecture : {format(readingRate, 1)} en {monthName(lastMonth.key).toLowerCase()} pour {readingCategory.name} = environ {format(Math.round(readingRate), 0)} ventes {readingCategory.name} pour 100 couverts.
               </p>
             ) : null}
 
