@@ -57,7 +57,7 @@ const readSettings = (): { threshold: number; excluded: string[] } => {
 
 const format = (value: number, digits: number) =>
   new Intl.NumberFormat('fr-FR', { minimumFractionDigits: digits, maximumFractionDigits: digits }).format(value);
-const percent = (value: number | null) => (value === null ? '' : `${format(value, 1)} %`);
+const percent = (value: number | null) => (value === null ? '' : format(value, 1));
 const euro = (value: number | null, digits = 0) => (value === null ? '—' : `${format(value, digits)} €`);
 const ratio = (value: number | null) => (value === null ? '—' : `${format(value * 100, 1)} %`);
 // Catégories de plats : exclues d'office du tableau, du total et du chiffre clé (visibles dans « Détail par produit »).
@@ -135,7 +135,7 @@ const CoversInput: React.FC<{ value: number; disabled: boolean; label: string; o
   );
 };
 
-const arrow = (value: number | null, digits: number, scale = 1, unit = ' pt') => {
+const arrow = (value: number | null, digits: number, scale = 1, unit = '') => {
   if (value === null) return <span className="text-[#8A6418]">—</span>;
   if (Math.abs(value) < 0.05 / scale) return <span className="text-[#8A6418]">= 0</span>;
   return (
@@ -160,18 +160,21 @@ const SeriesRow: React.FC<{
   const value = (rate: number | null) => (rate === null ? '—' : format(rate / scale, digits));
   const sticky = compact ? 'sticky z-10' : '';
   return (
-    <tr className={`border-t border-[#F0DDB4] ${level === 0 ? 'bg-[#FFF7E2] font-bold' : 'bg-[#FFFBF0] text-[13px]'}`}>
+    <tr
+      onClick={onToggle}
+      className={`border-t border-[#F0DDB4] ${level === 0 ? `${open ? 'bg-[#FBE9BE]' : 'bg-[#FFF7E2]'} font-bold` : 'bg-[#FFFBF0] text-[13px]'} ${onToggle ? 'cursor-pointer hover:bg-[#FBEFD0]' : ''}`}
+    >
       <td className={`px-3 py-2 text-left bg-inherit ${compact ? 'sticky left-0 z-10 min-w-[230px]' : ''} ${level === 2 ? 'pl-9' : ''}`}>
         {onToggle ? (
-          <button type="button" onClick={onToggle} aria-expanded={open} className="text-left font-[inherit] hover:text-[#C86F24]">
-            <span className="inline-block w-4 text-[#C86F24]">{open ? '▾' : '▸'}</span>{name}
+          <button type="button" aria-expanded={open} className="flex items-center gap-2 text-left font-[inherit]">
+            <span aria-hidden="true" className={`inline-block w-4 text-[16px] leading-none text-[#C86F24] transition-transform ${open ? 'rotate-90' : ''}`}>▸</span>{name}
           </button>
         ) : name}
         {tag ? <span className="ml-3 text-[12px] font-bold text-red-700">{tag}</span> : null}
       </td>
       {series.rates.map((rate, index) => <td key={index} className={cell}>{value(rate)}</td>)}
       <td className={`${cell} bg-inherit ${sticky}`} style={compact ? { right: EVOL_W, minWidth: AVG_W } : undefined}>{value(series.average)}</td>
-      <td className={`${cell} bg-inherit ${sticky}`} style={compact ? { right: 0, minWidth: EVOL_W } : undefined}>{arrow(series.evolution, digits, scale, total ? '' : ' pt')}</td>
+      <td className={`${cell} bg-inherit ${sticky}`} style={compact ? { right: 0, minWidth: EVOL_W } : undefined}>{arrow(series.evolution, digits, scale)}</td>
     </tr>
   );
 };
@@ -199,6 +202,7 @@ const TakeRateAnalysisPage: React.FC<Props> = ({ setView, prepImportsByMonth, co
   const [editCovers, setEditCovers] = useState(false);
   const [showMore, setShowMore] = useState(false);
   const [showAllProducts, setShowAllProducts] = useState(false);
+  const [showZeroProducts, setShowZeroProducts] = useState(false);
   const [profileFilter, setProfileFilter] = useState('all');
   const [period, setPeriod] = useState<Period>('last3');
   const [customFrom, setCustomFrom] = useState('');
@@ -301,6 +305,9 @@ const TakeRateAnalysisPage: React.FC<Props> = ({ setView, prepImportsByMonth, co
   const compact = months.length > COMPACT_FROM;
   const periodLabel = months.length > 0 ? `${monthName(months[0].key)} → ${monthName(months[months.length - 1].key)}` : '';
   const coversEntered = months.filter(month => month.covers > 0).length;
+  const missingCovers = months.filter(month => month.covers <= 0);
+  const previousMonth = months.length >= 2 ? months[months.length - 2] : undefined;
+  const monthHead = (key: string) => (compact ? shortMonth(key) : monthName(key));
   const watched = fullAnalysis.products
     .filter(product => profileFilter === 'all' || product.profile === profileFilter)
     .sort((a, b) => b.periodQty - a.periodQty);
@@ -319,7 +326,7 @@ const TakeRateAnalysisPage: React.FC<Props> = ({ setView, prepImportsByMonth, co
           <div>
             <h1 className="text-[26px] font-black leading-tight text-[#1D120D]">Taux de prise</h1>
             <p className="mt-1 max-w-[640px] text-[13px] font-semibold text-[#8A6418]">
-              Pour 100 couverts, combien de boissons, apéros, desserts et cafés sont vendus. Sert à voir sur quelles ventes il reste du potentiel.
+              Pour 100 couverts (1 couvert = 1 client à table), combien de boissons, apéros, desserts et cafés sont vendus. Sert à voir sur quelles ventes il reste du potentiel.
             </p>
           </div>
           {allMonths.length > 0 ? (
@@ -329,7 +336,7 @@ const TakeRateAnalysisPage: React.FC<Props> = ({ setView, prepImportsByMonth, co
                 <option value="last6">6 derniers mois</option>
                 <option value="year">Année en cours</option>
                 <option value="all">Tout</option>
-                <option value="custom">Du mois X au mois Y</option>
+                <option value="custom">Choisir les mois…</option>
               </select>
               {period === 'custom' ? (
                 <>
@@ -374,10 +381,10 @@ const TakeRateAnalysisPage: React.FC<Props> = ({ setView, prepImportsByMonth, co
               </p>
             </section>
 
-            <section aria-label="En baisse ce mois-ci" className="flex flex-wrap items-center gap-2">
-              <p className="text-[13px] font-bold text-[#1D120D]">En baisse ce mois-ci : où aller chercher de la vente</p>
+            <section aria-label="À surveiller" className="flex flex-wrap items-center gap-2">
+              <p className="text-[13px] font-bold text-[#1D120D]">{previousMonth ? `À surveiller : en recul depuis ${monthName(previousMonth.key)}` : 'À surveiller'}</p>
               {falling.length === 0 ? (
-                <span className="text-[13px] font-semibold text-[#8A6418]">Aucune catégorie en baisse ce mois-ci.</span>
+                <span className="text-[13px] font-semibold text-[#8A6418]">Aucune catégorie en recul.</span>
               ) : falling.map(category => (
                 <span key={category.name} className="rounded-full bg-red-100 px-3 py-1 text-[12px] font-bold text-red-700">
                   {category.name} {signed(category.evolution, 1)}
@@ -385,16 +392,30 @@ const TakeRateAnalysisPage: React.FC<Props> = ({ setView, prepImportsByMonth, co
               ))}
             </section>
 
-            <section aria-label="Couverts par mois">
+            <section aria-label="Couverts par mois" className="flex flex-col gap-2">
               <p className="text-[13px] font-semibold text-[#8A6418]">
-                Couverts saisis : {coversEntered} mois sur {months.length}{' '}
+                Période : {months.length > 0 ? `${monthName(months[0].key)} à ${monthName(months[months.length - 1].key)}` : '—'}
+                {' · '}Couverts saisis : {coversEntered} mois sur {months.length}{' '}
                 <button type="button" onClick={() => setEditCovers(value => !value)} aria-expanded={editCovers} className={linkClass}>
                   {editCovers ? 'masquer' : 'modifier'}
                 </button>
               </p>
+              {missingCovers.map(month => (
+                <div key={month.key} className="flex flex-wrap items-center gap-3 rounded-[16px] bg-orange-100 px-4 py-3 text-[13px] font-bold text-orange-800">
+                  <span>Saisis les couverts de {monthName(month.key)} pour voir les résultats de ce mois</span>
+                  <span className="w-28">
+                    <CoversInput
+                      label={`Couverts ${monthName(month.key)}`}
+                      value={month.covers}
+                      disabled={!setCovers || frozenMonths[month.key]?.covers !== undefined}
+                      onSave={value => setCovers?.(current => ({ ...current, [month.key]: value }))}
+                    />
+                  </span>
+                </div>
+              ))}
               {editCovers ? (
-                <div className={`${cardClass} mt-2 grid gap-x-3 gap-y-3 px-5 py-4`} style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(92px, 1fr))' }}>
-                  {months.map(month => (
+                <div className={`${cardClass} grid gap-x-3 gap-y-3 px-5 py-4`} style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(92px, 1fr))' }}>
+                  {months.filter(month => month.covers > 0).map(month => (
                     <label key={month.key} className="flex flex-col">
                       <span className={titleClass}>{shortMonth(month.key)}</span>
                       <CoversInput
@@ -415,51 +436,76 @@ const TakeRateAnalysisPage: React.FC<Props> = ({ setView, prepImportsByMonth, co
                 <thead>
                   <tr className={titleClass}>
                     <th className={`px-3 py-2 text-left bg-[#FFF7E2] ${compact ? 'sticky left-0 z-20 min-w-[230px]' : ''}`}>Pour 100 couverts</th>
-                    {months.map(month => <th key={month.key} className={cell}>{shortMonth(month.key)}</th>)}
-                    <th className={`${cell} bg-[#FFF7E2] ${compact ? 'sticky z-20' : ''}`} style={compact ? { right: EVOL_W, minWidth: AVG_W } : undefined}>Moy.</th>
-                    <th className={`${cell} bg-[#FFF7E2] ${compact ? 'sticky z-20' : ''}`} style={compact ? { right: 0, minWidth: EVOL_W } : undefined}>Évol.</th>
+                    {months.map(month => <th key={month.key} className={cell}>{monthHead(month.key)}</th>)}
+                    <th className={`${cell} bg-[#FFF7E2] ${compact ? 'sticky z-20' : ''}`} style={compact ? { right: EVOL_W, minWidth: AVG_W } : undefined}>Moyenne<span className="block text-[10px] font-semibold normal-case tracking-normal">des mois saisis</span></th>
+                    <th className={`${cell} bg-[#FFF7E2] ${compact ? 'sticky z-20' : ''}`} style={compact ? { right: 0, minWidth: EVOL_W } : undefined}>Évolution<span className="block text-[10px] font-semibold normal-case tracking-normal">vs mois précédent</span></th>
                   </tr>
                 </thead>
                 <tbody>
                   {analysis.categories.map(category => {
                     const isOpen = openCat === category.name;
-                    const products = category.families.flatMap(family => family.products)
-                      .sort((x, y) => (x.rates[x.rates.length - 1] ?? 0) - (y.rates[y.rates.length - 1] ?? 0));
+                    const products = category.families.flatMap(family => family.products);
+                    const lastOf = (series: TakeRateSeries) => series.rates[series.rates.length - 1] ?? 0;
+                    const isZero = (series: TakeRateSeries) => series.rates.every(rate => rate === null || rate < 0.05);
+                    const declining = products
+                      .filter(product => product.evolution !== null && product.evolution < 0)
+                      .sort((x, y) => (x.evolution ?? 0) - (y.evolution ?? 0))
+                      .slice(0, 5);
+                    const rest = products.filter(product => !declining.includes(product) && !isZero(product)).sort((x, y) => lastOf(y) - lastOf(x));
+                    const noSales = products.filter(isZero);
                     const curveMax = Math.max(1, ...category.rates.map(rate => rate ?? 0));
+                    const showCurve = category.rates.filter(rate => rate !== null).length >= 3;
+                    const stoppedTag = (product: TakeRateSeries) => {
+                      const prev = product.rates[product.rates.length - 2];
+                      return lastMonth && previousMonth && product.rates[product.rates.length - 1] === 0 && prev !== null && prev !== undefined && prev > 0
+                        ? `Aucune vente en ${monthName(lastMonth.key)} (${format(prev, 1)} en ${monthName(previousMonth.key)})`
+                        : undefined;
+                    };
                     return (
                       <React.Fragment key={category.name}>
-                        <SeriesRow level={0} compact={compact} name={category.name} series={category} open={isOpen} onToggle={() => { setOpenCat(isOpen ? '' : category.name); setShowAllProducts(false); }} />
+                        <SeriesRow level={0} compact={compact} name={category.name} series={category} open={isOpen} onToggle={() => { setOpenCat(isOpen ? '' : category.name); setShowAllProducts(false); setShowZeroProducts(false); }} />
                         {isOpen ? (
                           <>
-                            {(showAllProducts ? products : products.slice(0, 5)).map(product => <SeriesRow key={product.id} level={2} compact={compact} name={product.name} series={product} tag={products.length >= 2 && product === products[0] ? '▼ à pousser' : undefined} />)}
-                            {products.length > 5 && !showAllProducts ? (
+                            {showCurve ? (
                               <tr className="bg-[#FFFBF0]">
-                                <td colSpan={months.length + 3} className="py-2 pl-9">
-                                  <button type="button" onClick={() => setShowAllProducts(true)} className={linkClass}>Voir les {products.length - 5} autres</button>
+                                <td colSpan={months.length + 3} className="px-5 pb-3 pt-2">
+                                  <p className="text-[12px] font-semibold text-[#8A6418]">{category.name} : articles pour 100 couverts, par mois</p>
+                                  {months.length <= 3 ? (
+                                    <div className="mt-2 flex items-end gap-4" style={{ height: 160 }}>
+                                      {months.map((month, index) => {
+                                        const rate = category.rates[index];
+                                        return (
+                                          <div key={month.key} className="flex h-full flex-1 flex-col items-center justify-end gap-1">
+                                            <span className="text-[12px] font-black">{percent(rate) || '—'}</span>
+                                            <div className="w-full max-w-[56px] rounded-t-md bg-[#C86F24]" style={{ height: `${((rate ?? 0) / curveMax) * 110}px` }} />
+                                            <span className="text-[11px] font-bold text-[#8A6418]">{shortMonth(month.key)}</span>
+                                          </div>
+                                        );
+                                      })}
+                                    </div>
+                                  ) : (
+                                    <LineChart labels={months.map(month => shortMonth(month.key))} values={category.rates} max={curveMax} />
+                                  )}
                                 </td>
                               </tr>
                             ) : null}
-                            <tr className="bg-[#FFFBF0]">
-                              <td colSpan={months.length + 3} className="px-5 pb-4 pt-2">
-                                <p className="text-[12px] font-semibold text-[#8A6418]">{category.name} : articles vendus pour 100 couverts, par mois</p>
-                                {months.length <= 3 ? (
-                                  <div className="mt-2 flex items-end gap-4" style={{ height: 160 }}>
-                                    {months.map((month, index) => {
-                                      const rate = category.rates[index];
-                                      return (
-                                        <div key={month.key} className="flex h-full flex-1 flex-col items-center justify-end gap-1">
-                                          <span className="text-[12px] font-black">{percent(rate) || '—'}</span>
-                                          <div className="w-full max-w-[56px] rounded-t-md bg-[#C86F24]" style={{ height: `${((rate ?? 0) / curveMax) * 110}px` }} />
-                                          <span className="text-[11px] font-bold text-[#8A6418]">{shortMonth(month.key)}</span>
-                                        </div>
-                                      );
-                                    })}
-                                  </div>
-                                ) : (
-                                  <LineChart labels={months.map(month => shortMonth(month.key))} values={category.rates} max={curveMax} />
-                                )}
-                              </td>
-                            </tr>
+                            {declining.length === 0 ? (
+                              <tr className="bg-[#FFFBF0]"><td colSpan={months.length + 3} className="py-2 pl-9 text-[13px] font-semibold text-[#8A6418]">Aucun produit en recul.</td></tr>
+                            ) : declining.map(product => <SeriesRow key={product.id} level={2} compact={compact} name={product.name} series={product} tag={stoppedTag(product)} />)}
+                            {showAllProducts ? rest.map(product => <SeriesRow key={product.id} level={2} compact={compact} name={product.name} series={product} />) : rest.length > 0 ? (
+                              <tr className="bg-[#FFFBF0]">
+                                <td colSpan={months.length + 3} className="py-2 pl-9">
+                                  <button type="button" onClick={() => setShowAllProducts(true)} className={linkClass}>Voir tous les produits</button>
+                                </td>
+                              </tr>
+                            ) : null}
+                            {noSales.length > 0 ? (showZeroProducts ? noSales.map(product => <SeriesRow key={product.id} level={2} compact={compact} name={product.name} series={product} />) : (
+                              <tr className="bg-[#FFFBF0]">
+                                <td colSpan={months.length + 3} className="py-2 pl-9">
+                                  <button type="button" onClick={() => setShowZeroProducts(true)} className={linkClass}>Afficher les produits sans vente</button>
+                                </td>
+                              </tr>
+                            )) : null}
                           </>
                         ) : null}
                       </React.Fragment>

@@ -364,3 +364,5 @@ Ne jamais mettre la `SUPABASE_SERVICE_ROLE_KEY` dans une variable commencant par
 - Page Taux de prise : plats exclus d'office du tableau et du total, explication sous le titre, chiffre clé pour 100 couverts, badges des catégories en baisse, ligne de lecture, produit « à pousser » au dépliage. Affichage uniquement. `npm run verify` vert. Aucun SQL. Rien sur `main`.
 
 - Page Taux de prise : catégorie dépliée limitée aux 5 produits les moins vendus (lien « Voir les N autres »), phrase de lecture reformulée, libellé du dessus du tableau supprimé. Affichage uniquement. `npm run verify` vert. Rien sur `main`.
+
+- Page Taux de prise : retouches de clarté pour débutants (sans % ni pt, mois complets, Moyenne / Évolution, période, couverts manquants en orange, À surveiller, dépliage par produits en recul, chevron). Affichage uniquement. `npm run verify` vert. Aucun SQL. Rien sur `main`.
