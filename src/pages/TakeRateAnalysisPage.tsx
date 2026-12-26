@@ -154,13 +154,16 @@ const SeriesRow: React.FC<{
   compact?: boolean;
   total?: boolean;
   tag?: string;
-}> = ({ name, series, level, open, onToggle, compact, total, tag }) => {
+  single?: boolean;
+  anchor?: string;
+}> = ({ name, series, level, open, onToggle, compact, total, tag, single, anchor }) => {
   const digits = total ? 0 : 1;
   const scale = 1;
   const value = (rate: number | null) => (rate === null ? '—' : format(rate / scale, digits));
   const sticky = compact ? 'sticky z-10' : '';
   return (
     <tr
+      id={anchor}
       onClick={onToggle}
       className={`border-t border-[#F0DDB4] ${level === 0 ? `${open ? 'bg-[#FBE9BE]' : 'bg-[#FFF7E2]'} font-bold` : 'bg-[#FFFBF0] text-[13px]'} ${onToggle ? 'cursor-pointer hover:bg-[#FBEFD0]' : ''}`}
     >
@@ -172,8 +175,10 @@ const SeriesRow: React.FC<{
         ) : name}
         {tag ? <span className="ml-3 text-[12px] font-bold text-red-700">{tag}</span> : null}
       </td>
-      {series.rates.map((rate, index) => <td key={index} className={cell}>{value(rate)}</td>)}
-      <td className={`${cell} bg-inherit ${sticky}`} style={compact ? { right: EVOL_W, minWidth: AVG_W } : undefined}>{value(series.average)}</td>
+      {single
+        ? <td className={cell}>{value(series.rates[series.rates.length - 1] ?? null)}</td>
+        : series.rates.map((rate, index) => <td key={index} className={cell}>{value(rate)}</td>)}
+      {single ? null : <td className={`${cell} bg-inherit ${sticky}`} style={compact ? { right: EVOL_W, minWidth: AVG_W } : undefined}>{value(series.average)}</td>}
       <td className={`${cell} bg-inherit ${sticky}`} style={compact ? { right: 0, minWidth: EVOL_W } : undefined}>{arrow(series.evolution, digits, scale)}</td>
     </tr>
   );
@@ -203,6 +208,7 @@ const TakeRateAnalysisPage: React.FC<Props> = ({ setView, prepImportsByMonth, co
   const [showMore, setShowMore] = useState(false);
   const [showAllProducts, setShowAllProducts] = useState(false);
   const [showZeroProducts, setShowZeroProducts] = useState(false);
+  const [showAllMonths, setShowAllMonths] = useState(false);
   const [profileFilter, setProfileFilter] = useState('all');
   const [period, setPeriod] = useState<Period>('last3');
   const [customFrom, setCustomFrom] = useState('');
@@ -302,7 +308,8 @@ const TakeRateAnalysisPage: React.FC<Props> = ({ setView, prepImportsByMonth, co
   const { totalMargin } = fullAnalysis;
   const lastRate = total.rates[total.rates.length - 1] ?? null;
   const lastMonth = months[months.length - 1] ?? allMonths[allMonths.length - 1];
-  const compact = months.length > COMPACT_FROM;
+  const compact = showAllMonths && months.length > COMPACT_FROM;
+  const colCount = showAllMonths ? months.length + 3 : 3;
   const periodLabel = months.length > 0 ? `${monthName(months[0].key)} → ${monthName(months[months.length - 1].key)}` : '';
   const coversEntered = months.filter(month => month.covers > 0).length;
   const missingCovers = months.filter(month => month.covers <= 0);
@@ -311,9 +318,47 @@ const TakeRateAnalysisPage: React.FC<Props> = ({ setView, prepImportsByMonth, co
   const watched = fullAnalysis.products
     .filter(product => profileFilter === 'all' || product.profile === profileFilter)
     .sort((a, b) => b.periodQty - a.periodQty);
-  const falling = analysis.categories
-    .filter(category => category.evolution !== null && category.evolution <= -0.05)
-    .sort((a, b) => (a.evolution ?? 0) - (b.evolution ?? 0));
+  const hasPrevious = months.length >= 2 && total.rates[total.rates.length - 2] !== null && total.rates[total.rates.length - 1] !== null;
+  const withEvolution = hasPrevious ? analysis.categories.filter(category => category.evolution !== null) : [];
+  const rising = withEvolution.filter(category => (category.evolution ?? 0) >= 0.05).sort((a, b) => (b.evolution ?? 0) - (a.evolution ?? 0));
+  const falling = withEvolution.filter(category => (category.evolution ?? 0) <= -0.05).sort((a, b) => (a.evolution ?? 0) - (b.evolution ?? 0));
+  const joinNames = (names: string[]) => (names.length <= 1 ? names.join('') : `${names.slice(0, -1).join(', ')} et ${names[names.length - 1]}`);
+  const summarySentence = (() => {
+    if (!lastMonth) return '';
+    const last = monthName(lastMonth.key);
+    if (!hasPrevious || !previousMonth) return `En ${last}, vous vendez ${format(Math.round(lastRate ?? 0), 0)} articles pour 100 couverts.`;
+    const gap = Math.round(total.evolution ?? 0);
+    const prev = monthName(previousMonth.key);
+    const parts: string[] = [];
+    if (gap === 0) parts.push(`En ${last}, vous vendez autant d'articles qu'en ${prev} pour 100 couverts.`);
+    else parts.push(`En ${last}, vous vendez ${Math.abs(gap) === 1 ? '1 article' : `${format(Math.abs(gap), 0)} articles`} de ${gap > 0 ? 'plus' : 'moins'} qu'en ${prev} pour 100 couverts.`);
+    if (rising.length > 0) {
+      parts.push(rising.length === withEvolution.length ? 'Toutes les catégories sont en progression.' : `Belle progression sur ${joinNames(rising.slice(0, 3).map(category => category.name))}.`);
+    }
+    if (falling.length > 0) {
+      const shown = falling.slice(0, 3).map(category => category.name);
+      const others = falling.length - shown.length;
+      const names = others > 0 ? `${shown.join(', ')} et ${others} autre${others > 1 ? 's' : ''}` : joinNames(shown);
+      parts.push(`${names} ${falling.length === 1 ? 'est' : 'sont'} un peu en retrait.`);
+    }
+    return parts.join(' ');
+  })();
+  const jumpToCategory = (name: string, index: number) => {
+    setOpenCat(name);
+    setShowAllProducts(false);
+    setShowZeroProducts(false);
+    window.setTimeout(() => document.getElementById(`taux-cat-${index}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 60);
+  };
+  const pills = (list: typeof falling, tone: string) => list.slice(0, 4).map(category => (
+    <button
+      key={category.name}
+      type="button"
+      onClick={() => jumpToCategory(category.name, analysis.categories.indexOf(category))}
+      className={`rounded-full px-3 py-1 text-[12px] font-bold ${tone}`}
+    >
+      {category.name} <span className={(category.evolution ?? 0) < 0 ? 'text-red-700' : 'text-green-700'}>{signed(category.evolution, 1)}</span>
+    </button>
+  ));
   const readingCategory = analysis.categories[0];
   const readingRate = readingCategory ? readingCategory.rates[readingCategory.rates.length - 1] ?? null : null;
   const linkClass = 'text-[13px] font-bold text-[#C86F24] underline-offset-2 hover:underline';
@@ -370,27 +415,39 @@ const TakeRateAnalysisPage: React.FC<Props> = ({ setView, prepImportsByMonth, co
           </p>
         ) : (
           <>
-            <section aria-label="Chiffre clé">
-              <p className="text-[13px] font-semibold text-[#8A6418]">En {lastMonth ? monthName(lastMonth.key) : '—'}, pour 100 couverts</p>
-              <p className="mt-1 flex flex-wrap items-baseline gap-x-4 text-[#1D120D]">
-                <span className="text-[44px] font-black leading-none">{lastRate === null ? '—' : `${format(Math.round(lastRate), 0)} articles`}</span>
-                <span className={`text-[13px] font-bold ${total.evolution === null || Math.round(total.evolution) === 0 ? 'text-[#8A6418]' : total.evolution > 0 ? 'text-green-700' : 'text-red-700'}`}>
-                  {signed(total.evolution === null ? null : Math.round(total.evolution), 0)} <span className="font-semibold text-[#8A6418]">sur un mois</span>
-                </span>
-                <span className="text-[13px] font-semibold text-[#8A6418]">moyenne de la période : {total.average === null ? '—' : format(Math.round(total.average), 0)}</span>
-              </p>
-            </section>
+            <div className="grid gap-4 md:grid-cols-2">
+              <section aria-label="Chiffre clé" className={`${cardClass} px-6 py-5`}>
+                <p className="text-[44px] font-black leading-none text-[#1D120D]">{lastRate === null ? '—' : `${format(Math.round(lastRate), 0)} articles`}</p>
+                <p className="mt-2 text-[14px] font-semibold text-[#2E1B12]">pour 100 couverts en {lastMonth ? monthName(lastMonth.key) : '—'}</p>
+                {hasPrevious && previousMonth ? (
+                  <p className={`mt-1 text-[13px] font-bold ${Math.round(total.evolution ?? 0) === 0 ? 'text-[#8A6418]' : (total.evolution ?? 0) > 0 ? 'text-green-700' : 'text-red-700'}`}>
+                    {Math.round(total.evolution ?? 0) === 0 ? '=' : (total.evolution ?? 0) > 0 ? '▲' : '▼'} {signed(Math.round(total.evolution ?? 0), 0)}{' '}
+                    <span className="font-semibold text-[#8A6418]">par rapport à {monthName(previousMonth.key)}</span>
+                  </p>
+                ) : null}
+                <p className="mt-1 text-[12px] font-semibold text-[#8A6418]">moyenne de la période : {total.average === null ? '—' : format(Math.round(total.average), 0)}</p>
+              </section>
+              <section aria-label="En un mot" className="flex items-center rounded-[22px] bg-[#EEF6E4] px-6 py-5">
+                <p className="text-[15px] leading-relaxed text-[#2E1B12]">{summarySentence}</p>
+              </section>
+            </div>
 
-            <section aria-label="À surveiller" className="flex flex-wrap items-center gap-2">
-              <p className="text-[13px] font-bold text-[#1D120D]">{previousMonth ? `À surveiller : en recul depuis ${monthName(previousMonth.key)}` : 'À surveiller'}</p>
-              {falling.length === 0 ? (
-                <span className="text-[13px] font-semibold text-[#8A6418]">Aucune catégorie en recul.</span>
-              ) : falling.map(category => (
-                <span key={category.name} className="rounded-full bg-red-100 px-3 py-1 text-[12px] font-bold text-red-700">
-                  {category.name} {signed(category.evolution, 1)}
-                </span>
-              ))}
-            </section>
+            {hasPrevious && previousMonth ? (
+              <div className="grid gap-4 md:grid-cols-2">
+                <section aria-label="En progression" className="rounded-[18px] bg-[#EEF6E4] px-5 py-4">
+                  <p className="text-[13px] font-bold text-[#1D120D]">En progression</p>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    {rising.length === 0 ? <span className="text-[13px] font-semibold text-[#8A6418]">Aucune catégorie en progression.</span> : pills(rising, 'bg-white text-[#2E1B12]')}
+                  </div>
+                </section>
+                <section aria-label="En retrait" className="rounded-[18px] bg-[#FDF0D5] px-5 py-4">
+                  <p className="text-[13px] font-bold text-[#1D120D]">En retrait par rapport à {monthName(previousMonth.key)}</p>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    {falling.length === 0 ? <span className="text-[13px] font-semibold text-[#8A6418]">Aucune catégorie en retrait.</span> : pills(falling, 'bg-white text-[#2E1B12]')}
+                  </div>
+                </section>
+              </div>
+            ) : null}
 
             <section aria-label="Couverts par mois" className="flex flex-col gap-2">
               <p className="text-[13px] font-semibold text-[#8A6418]">
@@ -431,13 +488,18 @@ const TakeRateAnalysisPage: React.FC<Props> = ({ setView, prepImportsByMonth, co
             </section>
 
             <section className={`${cardClass} overflow-x-auto`}>
-              <p className={`${titleClass} px-4 pt-4`}>Synthèse par catégorie</p>
+              <div className="flex flex-wrap items-center justify-between gap-3 px-4 pt-4">
+                <p className={titleClass}>Synthèse par catégorie</p>
+                <button type="button" onClick={() => setShowAllMonths(value => !value)} className={linkClass}>
+                  {showAllMonths ? 'Masquer les autres mois' : 'Voir tous les mois'}
+                </button>
+              </div>
               <table className="mt-2 w-full text-[13px]">
                 <thead>
                   <tr className={titleClass}>
                     <th className={`px-3 py-2 text-left bg-[#FFF7E2] ${compact ? 'sticky left-0 z-20 min-w-[230px]' : ''}`}>Pour 100 couverts</th>
-                    {months.map(month => <th key={month.key} className={cell}>{monthHead(month.key)}</th>)}
-                    <th className={`${cell} bg-[#FFF7E2] ${compact ? 'sticky z-20' : ''}`} style={compact ? { right: EVOL_W, minWidth: AVG_W } : undefined}>Moyenne<span className="block text-[10px] font-semibold normal-case tracking-normal">des mois saisis</span></th>
+                    {(showAllMonths ? months : months.slice(-1)).map(month => <th key={month.key} className={cell}>{monthHead(month.key)}</th>)}
+                    {showAllMonths ? <th className={`${cell} bg-[#FFF7E2] ${compact ? 'sticky z-20' : ''}`} style={compact ? { right: EVOL_W, minWidth: AVG_W } : undefined}>Moyenne<span className="block text-[10px] font-semibold normal-case tracking-normal">des mois saisis</span></th> : null}
                     <th className={`${cell} bg-[#FFF7E2] ${compact ? 'sticky z-20' : ''}`} style={compact ? { right: 0, minWidth: EVOL_W } : undefined}>Évolution<span className="block text-[10px] font-semibold normal-case tracking-normal">vs mois précédent</span></th>
                   </tr>
                 </thead>
@@ -463,12 +525,24 @@ const TakeRateAnalysisPage: React.FC<Props> = ({ setView, prepImportsByMonth, co
                     };
                     return (
                       <React.Fragment key={category.name}>
-                        <SeriesRow level={0} compact={compact} name={category.name} series={category} open={isOpen} onToggle={() => { setOpenCat(isOpen ? '' : category.name); setShowAllProducts(false); setShowZeroProducts(false); }} />
+                        <SeriesRow single={!showAllMonths} anchor={`taux-cat-${analysis.categories.indexOf(category)}`} level={0} compact={compact} name={category.name} series={category} open={isOpen} onToggle={() => { setOpenCat(isOpen ? '' : category.name); setShowAllProducts(false); setShowZeroProducts(false); }} />
                         {isOpen ? (
                           <>
+                            <tr className="bg-[#FFFBF0]">
+                              <td colSpan={colCount} className="px-5 pb-1 pt-3 text-[13px] font-semibold text-[#2E1B12]">
+                                {lastRate === null || category.rates[category.rates.length - 1] === null ? null : (
+                                  <>
+                                    {format(category.rates[category.rates.length - 1] ?? 0, 1)} pour 100 couverts en {lastMonth ? monthName(lastMonth.key) : ''}.
+                                    {previousMonth && category.evolution !== null
+                                      ? ` ${Math.abs(category.evolution) < 0.05 ? 'Stable' : category.evolution > 0 ? 'Hausse' : 'Baisse'}${Math.abs(category.evolution) < 0.05 ? '' : ` de ${format(Math.abs(category.evolution), 1)}`} par rapport à ${monthName(previousMonth.key)}.`
+                                      : ''}
+                                  </>
+                                )}
+                              </td>
+                            </tr>
                             {showCurve ? (
                               <tr className="bg-[#FFFBF0]">
-                                <td colSpan={months.length + 3} className="px-5 pb-3 pt-2">
+                                <td colSpan={colCount} className="px-5 pb-3 pt-2">
                                   <p className="text-[12px] font-semibold text-[#8A6418]">{category.name} : articles pour 100 couverts, par mois</p>
                                   {months.length <= 3 ? (
                                     <div className="mt-2 flex items-end gap-4" style={{ height: 160 }}>
@@ -490,18 +564,18 @@ const TakeRateAnalysisPage: React.FC<Props> = ({ setView, prepImportsByMonth, co
                               </tr>
                             ) : null}
                             {declining.length === 0 ? (
-                              <tr className="bg-[#FFFBF0]"><td colSpan={months.length + 3} className="py-2 pl-9 text-[13px] font-semibold text-[#8A6418]">Aucun produit en recul.</td></tr>
-                            ) : declining.map(product => <SeriesRow key={product.id} level={2} compact={compact} name={product.name} series={product} tag={stoppedTag(product)} />)}
-                            {showAllProducts ? rest.map(product => <SeriesRow key={product.id} level={2} compact={compact} name={product.name} series={product} />) : rest.length > 0 ? (
+                              <tr className="bg-[#FFFBF0]"><td colSpan={colCount} className="py-2 pl-9 text-[13px] font-semibold text-[#8A6418]">Aucun produit en recul.</td></tr>
+                            ) : declining.map(product => <SeriesRow single={!showAllMonths} key={product.id} level={2} compact={compact} name={product.name} series={product} tag={stoppedTag(product)} />)}
+                            {showAllProducts ? rest.map(product => <SeriesRow single={!showAllMonths} key={product.id} level={2} compact={compact} name={product.name} series={product} />) : rest.length > 0 ? (
                               <tr className="bg-[#FFFBF0]">
-                                <td colSpan={months.length + 3} className="py-2 pl-9">
+                                <td colSpan={colCount} className="py-2 pl-9">
                                   <button type="button" onClick={() => setShowAllProducts(true)} className={linkClass}>Voir tous les produits</button>
                                 </td>
                               </tr>
                             ) : null}
-                            {noSales.length > 0 ? (showZeroProducts ? noSales.map(product => <SeriesRow key={product.id} level={2} compact={compact} name={product.name} series={product} />) : (
+                            {noSales.length > 0 ? (showZeroProducts ? noSales.map(product => <SeriesRow single={!showAllMonths} key={product.id} level={2} compact={compact} name={product.name} series={product} />) : (
                               <tr className="bg-[#FFFBF0]">
-                                <td colSpan={months.length + 3} className="py-2 pl-9">
+                                <td colSpan={colCount} className="py-2 pl-9">
                                   <button type="button" onClick={() => setShowZeroProducts(true)} className={linkClass}>Afficher les produits sans vente</button>
                                 </td>
                               </tr>
@@ -511,7 +585,7 @@ const TakeRateAnalysisPage: React.FC<Props> = ({ setView, prepImportsByMonth, co
                       </React.Fragment>
                     );
                   })}
-                  <SeriesRow level={0} compact={compact} total name="Total articles" series={total} />
+                  <SeriesRow single={!showAllMonths} level={0} compact={compact} total name="Total articles" series={total} />
                 </tbody>
               </table>
             </section>
